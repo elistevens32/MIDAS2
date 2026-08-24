@@ -1,0 +1,40 @@
+# Dependencies
+node_modules/
+dist/
+coverage/
+
+# Build outputs
+*.min.js
+*.bundle.js
+
+# Generated files
+*.d.ts
+*.js.map
+
+# Configuration files
+package-lock.json
+yarn.lock
+
+# Documentation
+docs/
+cursor_ref/
+
+# Data directories
+public/
+views/
+backups/
+logs/
+raw-data/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Test outputs (if you want to ignore them)
+# *.test.js
+# *.spec.js
+
+# Markdown (optional - uncomment if you want to format markdown)
+# *.md
+

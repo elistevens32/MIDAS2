@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>MIDAS.app - ADMIN</title>
+    <%- include('../partials/header') %>
+    <!-- Include Chart.js library -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        .chart-container {
+            width: 100%;
+            height: 400px;
+            position: relative;
+        }
+    </style>
+</head>
+<body id="page-top">
+    <div id="wrapper">
+        <%- include('../partials/sidebar') %>
+        <div id="content-wrapper" class="d-flex flex-column">
+            <div id="content">
+                <%- include('../partials/topbar') %>
+                <div class="container-fluid">
+                    
+                    <div class="card shadow mb-4">
+                        <div class="card-body">
+                          <h1>Option Cycle Dates</h1>
+                            <div class="table-responsive">
+                              <table class="table table-bordered" id="dataTable" width="100%" cellspacing="0">
+                                <thead>
+                                  <tr>
+                                    <th>Year</th>
+                                    <th>Month</th>
+                                    <th>Third Friday</th>
+                                    <th>Month 1 Open</th>
+                                    <th>Month 2 Open</th>
+                                    <th>Month 3 Open</th>
+                                    <th>Month 4 Open</th>
+                                    <th>Month 5 Open</th>
+                                    <th>Month 6 Open</th>
+                                    <th>Month 7 Open</th>
+                                    <th>Month 8 Open</th>
+                                    <th>Month 9 Open</th>
+                                    <th>Month 10 Open</th>
+                                    <th>Month 11 Open</th>
+                                    <th>Month 12 Open</th>
+                                  </tr>
+                                </thead>
+                                <tfoot>
+                                  <tr>
+                                    <th>Year</th>
+                                    <th>Month</th>
+                                    <th>Third Friday</th>
+                                    <th>Month 1 Open</th>
+                                    <th>Month 2 Open</th>
+                                    <th>Month 3 Open</th>
+                                    <th>Month 4 Open</th>
+                                    <th>Month 5 Open</th>
+                                    <th>Month 6 Open</th>
+                                    <th>Month 7 Open</th>
+                                    <th>Month 8 Open</th>
+                                    <th>Month 9 Open</th>
+                                    <th>Month 10 Open</th>
+                                    <th>Month 11 Open</th>
+                                    <th>Month 12 Open</th>
+                                  </tr>
+                                </tfoot>
+                                <tbody>
+                                  <% optionCycleDates.forEach((row) => { %>
+                                    <tr>
+                                      <td><%= row.year %></td>
+                                      <td><%= row.month %></td>
+                                      <td><%= moment(row.third_friday).format('MM/DD/YYYY') %></td>
+                                      <td><%= row.month_1_open ? moment(row.month_1_open).format('MM/DD/YYYY') : 'N/A' %></td>
+                                      <td><%= row.month_2_open ? moment(row.month_2_open).format('MM/DD/YYYY') : 'N/A' %></td>
+                                      <td><%= row.month_3_open ? moment(row.month_3_open).format('MM/DD/YYYY') : 'N/A' %></td>
+                                      <td><%= row.month_4_open ? moment(row.month_4_open).format('MM/DD/YYYY') : 'N/A' %></td>
+                                      <td><%= row.month_5_open ? moment(row.month_5_open).format('MM/DD/YYYY') : 'N/A' %></td>
+                                      <td><%= row.month_6_open ? moment(row.month_6_open).format('MM/DD/YYYY') : 'N/A' %></td>
+                                      <td><%= row.month_7_open ? moment(row.month_7_open).format('MM/DD/YYYY') : 'N/A' %></td>
+                                      <td><%= row.month_8_open ? moment(row.month_8_open).format('MM/DD/YYYY') : 'N/A' %></td>
+                                      <td><%= row.month_9_open ? moment(row.month_9_open).format('MM/DD/YYYY') : 'N/A' %></td>
+                                      <td><%= row.month_10_open ? moment(row.month_10_open).format('MM/DD/YYYY') : 'N/A' %></td>
+                                      <td><%= row.month_11_open ? moment(row.month_11_open).format('MM/DD/YYYY') : 'N/A' %></td>
+                                      <td><%= row.month_12_open ? moment(row.month_12_open).format('MM/DD/YYYY') : 'N/A' %></td>
+                                    </tr>
+                                  <% }); %>
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                    </div>
+                    
+                </div>
+            </div>
+            <!-- End of Main Content -->
+            <!-- Footer -->
+            <%- include('../partials/footer') %>
+            <!-- End of Footer -->
+        </div>
+        <!-- End of Content Wrapper -->
+    </div>
+    <%- include('../partials/scroll-to-top') %>
+    <!-- Logout Modal-->
+    <%- include('../partials/logout') %>
+    <%- include('../partials/bootstrap-js') %>
+
+</body>
+</html>

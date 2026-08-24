@@ -1,0 +1,111 @@
+/**
+ * Signal Gen UI Extensions Styles
+ * Phase 8.12: Additional UI Recommendations
+ */
+
+/* Quick Actions Panel */
+.quick-actions-panel {
+    position: fixed;
+    top: 80px;
+    right: 20px;
+    z-index: 1050;
+    width: 250px;
+    max-width: 90vw;
+}
+
+.btn-floating {
+    position: fixed;
+    bottom: 30px;
+    right: 30px;
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    z-index: 1040;
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.5rem;
+    transition: all 0.3s ease;
+}
+
+.btn-floating:hover {
+    transform: scale(1.1);
+    box-shadow: 0 6px 12px rgba(0, 0, 0, 0.3);
+}
+
+.btn-floating.active {
+    background-color: #28a745;
+    border-color: #28a745;
+}
+
+/* Logs Viewer */
+.logs-container {
+    font-family: 'Courier New', monospace;
+    font-size: 0.875rem;
+    background-color: #f8f9fa;
+}
+
+.log-entry {
+    transition: background-color 0.2s ease;
+}
+
+.log-entry:hover {
+    background-color: #e9ecef;
+}
+
+/* TSN Config Cards */
+.card.border-left-primary {
+    border-left: 4px solid #4e73df !important;
+}
+
+.card.border-left-info {
+    border-left: 4px solid #36b9cc !important;
+}
+
+.card.border-left-warning {
+    border-left: 4px solid #f6c23e !important;
+}
+
+.card.border-left-danger {
+    border-left: 4px solid #e74a3b !important;
+}
+
+.card.border-left-secondary {
+    border-left: 4px solid #858796 !important;
+}
+
+/* Deployment Details Modal */
+#deploymentDetailsContent table {
+    margin-bottom: 0;
+}
+
+#deploymentDetailsContent .table td {
+    border-top: none;
+    padding: 0.5rem;
+}
+
+/* Signal Gen Status Badge in Topbar */
+#signalGenStatusBadge {
+    font-size: 0.75rem;
+    padding: 0.25rem 0.5rem;
+    cursor: pointer;
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+    .quick-actions-panel {
+        right: 10px;
+        top: 70px;
+        width: calc(100vw - 20px);
+    }
+    
+    .btn-floating {
+        bottom: 20px;
+        right: 20px;
+        width: 50px;
+        height: 50px;
+        font-size: 1.25rem;
+    }
+}
+

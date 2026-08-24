@@ -1,0 +1,104 @@
+<div class="row">
+    <div class="col-md-6">               
+        <!-- Page Heading -->
+        <h1 class="h3 mb-2 text-gray-300"><%= stockData.name %> - <%= stockData.ticker %></h1> 
+    </div>
+    <div class="col-md-3">
+        <div class="card shadow mb-4">
+            <div class="card-body text-center" style="padding: 10px;">
+                <h5 class="card-title text-gray-300" style="margin-bottom: 10px;">Current Price</h5>
+                <p class="card-text general-text text-gray-300" id="current-price" style="font-size: 36px; margin-bottom: 10px;">$0.00</p>
+                <button type="button" class="btn btn-light btn-sm" id="refresh-button" style="font-size: 10px; padding: 2px 6px;">Refresh</button>
+                <br>
+                <small class="text-muted" id="price-timestamp"></small>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+      document.addEventListener('DOMContentLoaded', (event) => {
+        const ticker = '<%= ticker %>'; // Ensure this is passed correctly
+        const currentPriceElement = document.getElementById('current-price');
+        const priceTimestampElement = document.getElementById('price-timestamp');
+        const refreshButton = document.getElementById('refresh-button');
+    
+        async function fetchCurrentPrice() {
+          try {
+            console.log('Fetching current price for ticker:', ticker);
+            const response = await fetch(`/api/stock/${ticker}/price`);
+            console.log('Response status:', response.status);
+    
+            if (!response.ok) {
+              throw new Error('Network response was not ok');
+            }
+    
+            const data = await response.json();
+            console.log('Data received:', data);
+    
+            if (data.currentPrice !== null) {
+              currentPriceElement.textContent = `$${data.currentPrice.toFixed(2)}`;
+    
+              // Log the timestamp received from the API
+              console.log('Timestamp (milliseconds):', data.timestamp);
+    
+              // Convert timestamp from milliseconds to Date object
+              const date = new Date(data.timestamp);
+              console.log('Converted Date:', date);
+    
+              if (!isNaN(date.getTime())) {
+                const formattedDate = date.toLocaleString('en-US', {
+                  year: 'numeric',
+                  month: '2-digit',
+                  day: '2-digit',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  second: '2-digit',
+                  hour12: true
+                });
+                priceTimestampElement.textContent = formattedDate;
+              } else {
+                console.error('Invalid Date after conversion:', date);
+                priceTimestampElement.textContent = 'Invalid Date';
+              }
+            } else {
+              console.warn('Current price is null');
+            }
+          } catch (error) {
+            console.error('Error fetching current price:', error);
+          }
+        }
+    
+        // Initial fetch
+        fetchCurrentPrice();
+    
+        // Refresh button click event
+        refreshButton.addEventListener('click', (event) => {
+          fetchCurrentPrice();
+        });
+      });
+    </script>
+    <div class="col-md-3">
+        <div class="card shadow mb-4 
+          <% if (qualityScore >= 0.95) { %>card-1
+          <% } else if (qualityScore >= 0.90) { %>card-2
+          <% } else if (qualityScore >= 0.80) { %>card-3
+          <% } else if (qualityScore >= 0.70) { %>card-4
+          <% } else { %>card-5
+          <% } %>">
+          <div class="card-body text-center" style="padding: 10px;">
+            <h5 class="card-title text-gray-300" style="margin-bottom: 10px;">Quality Score</h5>
+            <p class="<% if (qualityScore >= 0.95) { %>qs-text-1
+            <% } else if (qualityScore >= 0.90) { %>qs-text-2
+            <% } else if (qualityScore >= 0.80) { %>qs-text-3
+            <% } else if (qualityScore >= 0.70) { %>qs-text-4
+            <% } else { %>qs-text-5
+            <% } %>" style="margin-bottom: 10px;">
+              <%= qualityScore %>
+            </p>
+            <button type="button" class="btn btn-light btn-sm" style="font-size: 10px; padding: 2px 6px;">Refresh</button>
+            <br>
+            <small><%= moment(dateCreated).format('MM/DD/YYYY, hh:mm:ss A') %></small>
+          </div>
+        </div>
+      </div>
+</div>

@@ -1,0 +1,9 @@
+# Technical stack
+
+- Node JS for the backend
+- Bootstrap UI and components for the frontend
+- html/js/jquery
+- PostgreSQL databases, never JSON file storage
+- Separate databases for dev, and prod
+- Dev is stored locally on Mac OS, Chrome, http://localhost:3000/
+- Prod is hosted on AWS Storage and served on midasapp.xyz

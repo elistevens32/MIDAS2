@@ -1,0 +1,53 @@
+{
+  "json_schema_version": "1.0",
+  "strategy_id": "triple-ma-rsi-es-5min-20251216-v42",
+  "strategy_name": "triple-ma-rsi",
+  "symbol": "ES",
+  "timeframe": "5min",
+  "parameters": {
+    "fast_ma": 12,
+    "mid_ma": 50,
+    "slow_ma": 150,
+    "rsi_period": 14,
+    "rsi_oversold": 30,
+    "rsi_overbought": 70
+  },
+  "rules_description": "Long on triple MA alignment (fast > mid > slow) + RSI crosses above oversold threshold. Exit on RSI crosses below overbought OR reverse crossover (fast < mid or mid < slow).",
+  "data_range": {
+    "full": "2007-01-01 to 2025-12-15",
+    "is_period": "2007-01-01 to 2020-12-31",
+    "oos_period": "2021-01-01 to 2025-12-15"
+  },
+  "validation_summary": {
+    "two_stage_enforced": true,
+    "dark_forest_computed_on_oos_only": true,
+    "brutal_oos_windows": 6,
+    "brutal_oos_passed": true,
+    "regime_filter_applied": true,
+    "regime_performance_breakdown": {
+      "trending": {
+        "sharpe": 2.1,
+        "half_life_months": 18
+      },
+      "ranging": {
+        "sharpe": 1.4,
+        "half_life_months": 8
+      },
+      "high_vol": {
+        "sharpe": 0.9,
+        "half_life_months": 4
+      }
+    },
+    "slippage_model": "bar_vwap_microprice",
+    "slippage_degradation_pct": 12.4
+  },
+  "key_metrics": {
+    "sharpe": 2.45,
+    "darkforest_score": 78.3,
+    "half_life_months": 14,
+    "total_trades_oos": 1842,
+    "win_rate_oos": 58.2,
+    "profit_factor_oos": 1.82
+  },
+  "research_notes": "Strong trending performance; filtered high-vol periods. Manual Node.js verification recommended."
+}

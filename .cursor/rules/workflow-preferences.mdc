@@ -1,0 +1,16 @@
+---
+alwaysApply: true
+---
+
+# Coding workflow preferences
+
+- Unless instructed to do so, do not save long-winded ReadMe files.
+- If ReadMe file creation aids in the request, create it. But only if it helps. Then delete it immediately afterwards.
+- Focus on the areas of code relevant to the task
+- The entire application should function on 24-hour 00:00:00 New York EST time. Keep this in mind when developing.
+- Write thorough tests for all major functionality
+- Avoid saving test files to the root directory. Search to identify the correct folder destination to save files when created.
+- Avoid making major changes to the patterns and architecture of how a feature works, after it has shown to work well, unless explicitly instructed.
+- When installing a new package to the application, ask permission first.
+- When relevant, search online researches to inform your decision.
+- Always think about what other methods and areas of code might be affected by code changes# Coding workflow preferences.

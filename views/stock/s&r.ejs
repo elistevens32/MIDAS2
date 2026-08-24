@@ -1,0 +1,85 @@
+<div class="tab-content" id="sr">
+    <!-- Data Table -->
+    <div class="card shadow mb-4">
+        <div class="card-body">
+            <h1 class="text-gray-300">Price Level Scores</h1>
+            <% if (stockPriceLevelScoresRecords) { %>
+                <table id="price-level-scores-table" class="table table-striped table-bordered display smaller-table">
+                    <thead>
+                        <tr>
+                            <th>Price Range</th>
+                            <th>Price Peak</th>
+                            <th>Price Trough</th>
+                            <th>Volume Score</th>
+                            <th>Shift in Bias</th>
+                            <th>Moving Averages</th>
+                            <th>Relative Strength Index</th>
+                            <th>Candlestick Patterns</th>
+                            <th>Gap Score</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% stockPriceLevelScores.forEach(function(item) { %>
+                        <tr>
+                            <td><%= parseFloat(item.bucket_start).toFixed(2) %> - <%= parseFloat(item.bucket_end).toFixed(2) %></td>
+                            
+                            <td style="background-color: 
+                              <% if (item.price_peak <= 20) { %> #ff6666; <% } %>
+                              <% if (item.price_peak > 20 && item.price_peak <= 40) { %> #ffcc66; <% } %>
+                              <% if (item.price_peak > 40 && item.price_peak <= 60) { %> #ffff99; <% } %>
+                              <% if (item.price_peak > 60 && item.price_peak <= 80) { %> #ccff99; <% } %>
+                              <% if (item.price_peak > 80 && item.price_peak <= 100) { %> #66cc66; <% } %>">
+                              <%= parseFloat(item.price_peak).toFixed(2) %>
+                            </td>
+                            
+                            <td style="background-color: 
+                              <% if (item.price_trough <= 20) { %> #ff6666; <% } %>
+                              <% if (item.price_trough > 20 && item.price_trough <= 40) { %> #ffcc66; <% } %>
+                              <% if (item.price_trough > 40 && item.price_trough <= 60) { %> #ffff99; <% } %>
+                              <% if (item.price_trough > 60 && item.price_trough <= 80) { %> #ccff99; <% } %>
+                              <% if (item.price_trough > 80 && item.price_trough <= 100) { %> #66cc66; <% } %>">
+                              <%= parseFloat(item.price_trough).toFixed(2) %>
+                            </td>
+            
+                            <td><%= parseFloat(item.volume_score).toFixed(2) %></td>
+                            <td><%= parseFloat(item.shift_in_bias).toFixed(2) %></td>
+                            <td><%= parseFloat(item.moving_averages).toFixed(2) %></td>
+                            <td><%= parseFloat(item.relative_strength_index).toFixed(2) %></td>
+                            <td><%= parseFloat(item.candlestick_patterns).toFixed(2) %></td>
+                            <td><%= parseFloat(item.gap_score).toFixed(2) %></td>
+                        </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            <% } else { %>
+                <p>No Records</p>
+            <% } %>
+        </div>
+    </div>
+</div>
+
+<script>
+    $(document).ready(function() {
+        $('#price-level-scores-table').DataTable({
+            "pageLength": 100 // Set the default page length to 100 records
+        });
+    });
+</script>
+
+<style>
+    /* Make the table font smaller */
+    .smaller-table {
+        font-size: 12px; /* Reduce font size */
+    }
+    
+    /* Adjust table row and cell padding */
+    .smaller-table td, 
+    .smaller-table th {
+        padding: 4px 8px; /* Reduce padding for smaller table appearance */
+    }
+
+    /* Optionally reduce heading size */
+    .smaller-table th {
+        font-size: 12px; /* Smaller font size for table headers */
+    }
+</style>

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>MIDAS.app - Stock</title>
+    <%- include('../partials/header') %>
+    <!-- DataTables CSS -->
+    <link rel="stylesheet" type="text/css" href="https://cdn.datatables.net/1.11.3/css/jquery.dataTables.css">
+    <!-- Font Awesome is already loaded in header.ejs -->
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/moment.js/2.29.1/moment.min.js"></script>
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="https://cdn.datatables.net/1.11.3/js/jquery.dataTables.min.js"></script>
+
+    <script src="https://cdn.anychart.com/releases/v8/js/anychart-base.min.js"></script>
+    <script src="https://cdn.anychart.com/releases/v8/js/anychart-ui.min.js"></script>
+    <script src="https://cdn.anychart.com/releases/v8/js/anychart-exports.min.js"></script>
+    <link href="https://cdn.anychart.com/releases/v8/css/anychart-ui.min.css" type="text/css" rel="stylesheet">
+    <link href="https://cdn.anychart.com/releases/v8/fonts/css/anychart-font.min.css" type="text/css" rel="stylesheet">
+</head>
+<body id="page-top">
+    <div id="wrapper">
+        <%- include('../partials/sidebar') %>
+        <!-- Content Wrapper -->
+        <div id="content-wrapper" class="d-flex flex-column">
+            <!-- Main Content -->
+            <div id="content">
+                <%- include('../partials/topbar') %>
+                <div class="container-fluid">
+                    <%- include('../stock/header') %>
+                    
+                    <!-- Tabs -->
+                    <ul class="nav nav-tabs">
+                        <li class="nav-item">
+                            <a class="nav-link active" data-tab="main">Main</a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" data-tab="option-cycles">Option Cycles</a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" data-tab="volume-at-price">Volume at Price</a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" data-tab="trades">Trades</a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" data-tab="charts">Charts</a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" data-tab="data">Raw Data</a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" data-tab="sr">S&R</a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" data-tab="journal">Journal</a>
+                        </li>
+                    </ul>
+                    <br>
+
+                    <!-- 'Main' Tab Include -->
+                    <%- include('../stock/main') %>
+
+                    <!-- 'Option Cycles' Tab Include -->
+                    <%- include('../stock/option-cycles') %>
+
+                    <!-- 'Volume at Price' Tab Include -->
+                    <%- include('../stock/volume-at-price') %>
+
+                    <!-- 'Trades' Tab Include -->
+                    <%- include('../stock/trades') %>
+
+                    <!-- 'Charts' Tab Include -->
+                    <%- include('../stock/charts', {chartData: chartData}) %>
+
+                    <!-- 'Data' Tab Include -->
+                    <%- include('../stock/raw-data') %>
+
+                    <!-- 'S&R' Tab Include -->
+                    <%- include('../stock/s&r') %>
+
+                    <!-- 'Journal' Tab Include -->
+                    <%- include('../stock/journal') %>
+
+                </div>
+            </div>
+            <!-- End of Main Content -->
+            <!-- Footer -->
+            <%- include('../partials/footer') %>
+            <!-- End of Footer -->
+        </div>
+        <!-- End of Content Wrapper -->
+    </div>
+    <%- include('../partials/scroll-to-top') %>
+    <!-- Logout Modal-->
+    <%- include('../partials/logout') %>
+    <%- include('../partials/bootstrap-js') %>
+    <script src="../js/DOMContentLoaded.js"></script>
+</body>
+</html>

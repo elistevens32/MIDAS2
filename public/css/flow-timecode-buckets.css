@@ -1,0 +1,707 @@
+/**
+ * Flow Timecode Buckets Styling - Phase 1 (Dark Mode)
+ * 
+ * Styles for the timecode bucket UI in the Flow Management section
+ */
+
+/* Timecode Buckets Container */
+.timecode-buckets-container {
+  min-height: 400px;
+  background-color: #2d3748;
+}
+
+.timecode-buckets-list {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Individual Timecode Bucket */
+.timecode-bucket {
+  border-bottom: 1px solid #4a5568;
+  transition: background-color 0.2s ease;
+  background-color: #2d3748;
+}
+
+.timecode-bucket:last-child {
+  border-bottom: none;
+}
+
+.timecode-bucket.expanded {
+  background-color: #1a202c;
+}
+
+/* Timecode Bucket Header */
+.timecode-bucket-header {
+  display: flex;
+  justify-content: flex-start; /* Change from space-between to flex-start for left alignment */
+  align-items: center;
+  padding: 12px 20px;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+  background-color: #2d3748;
+  gap: 12px; /* Add gap between elements */
+}
+
+.timecode-bucket-header:hover {
+  background-color: #4a5568;
+}
+
+.timecode-bucket-header.has-flows {
+  font-weight: 500;
+}
+
+.timecode-bucket-label {
+  font-size: 0.95rem;
+  color: #e2e8f0;
+  font-family: 'Courier New', monospace;
+  letter-spacing: 0.5px;
+  text-align: left !important; /* Force left-justify the timecode labels */
+  flex: 0 0 auto !important; /* Don't grow or shrink, maintain natural width */
+  margin-right: auto !important; /* Push to the left in flex container */
+}
+
+/* Higher specificity rule to ensure left alignment */
+.timecode-bucket-header .timecode-bucket-label {
+  text-align: left !important;
+  justify-content: flex-start !important;
+  align-self: flex-start !important;
+}
+
+.timecode-bucket-badge {
+  min-width: 28px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  margin-left: auto; /* Push badge to the right side */
+}
+
+.timecode-bucket-badge.badge-primary {
+  background-color: #3182ce;
+  color: #fff;
+}
+
+.timecode-bucket-badge.badge-secondary {
+  background-color: #718096;
+  color: #fff;
+}
+
+/* Timecode Bucket Content */
+.timecode-bucket-content {
+  padding: 0;
+  border-top: 1px solid #4a5568;
+  background-color: #1a202c;
+}
+
+/* Flow Panel */
+.flow-panel {
+  border-bottom: 1px solid #4a5568;
+  background-color: #2d3748;
+  transition: background-color 0.2s ease;
+}
+
+.flow-panel:last-child {
+  border-bottom: none;
+}
+
+.flow-panel.expanded {
+  background-color: #1a202c;
+}
+
+/* Flow Panel Header */
+.flow-panel-header {
+  display: flex;
+  align-items: center;
+  padding: 14px 20px;
+  cursor: pointer;
+  gap: 12px;
+  transition: background-color 0.2s ease;
+}
+
+.flow-panel-header:hover {
+  background-color: #4a5568;
+}
+
+.flow-chevron {
+  font-size: 0.85rem;
+  color: #a0aec0;
+  transition: transform 0.2s ease;
+  min-width: 14px;
+}
+
+.flow-panel-header i.fa-check-circle {
+  font-size: 1.1rem;
+}
+
+.flow-panel-header i.fa-calendar,
+.flow-panel-header i.fa-play-circle,
+.flow-panel-header i.fa-clock,
+.flow-panel-header i.fa-hourglass-half,
+.flow-panel-header i.fa-spinner {
+  font-size: 1.1rem;
+}
+
+.flow-name {
+  flex: 1;
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: #e2e8f0;
+}
+
+.flow-next-run-time {
+  background-color: #2b6cb0;
+  color: #e6fffa;
+  padding: 4px 12px;
+  border-radius: 4px;
+  font-size: 0.85rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Flow Panel Content */
+.flow-panel-content {
+  padding: 20px 20px 20px 60px;
+  border-top: 1px solid #4a5568;
+  background-color: #1a202c;
+}
+
+.flow-details-placeholder {
+  padding: 20px;
+  text-align: center;
+  background-color: #2d3748;
+  border-radius: 4px;
+  border: 1px dashed #718096;
+}
+
+.flow-details-placeholder p {
+  margin: 0;
+  color: #a0aec0;
+  font-size: 0.9rem;
+}
+
+.flow-details-placeholder i {
+  margin-right: 6px;
+}
+
+/* Badge Styles */
+.badge {
+  display: inline-block;
+  padding: 0.35em 0.65em;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  text-align: center;
+  white-space: nowrap;
+  vertical-align: baseline;
+  border-radius: 0.35rem;
+}
+
+.badge-info {
+  background-color: #3182ce;
+}
+
+.badge-success {
+  background-color: #38a169;
+}
+
+.badge-warning {
+  background-color: #d69e2e;
+  color: #fff;
+}
+
+.badge-danger {
+  background-color: #e53e3e;
+}
+
+/* Responsive Design */
+@media (max-width: 768px) {
+  .timecode-bucket-header {
+    padding: 10px 15px;
+  }
+  
+  .timecode-bucket-label {
+    font-size: 0.85rem;
+  }
+  
+  .flow-panel-header {
+    padding: 12px 15px;
+    gap: 8px;
+  }
+  
+  .flow-name {
+    font-size: 0.85rem;
+  }
+  
+  .flow-next-run-time {
+    font-size: 0.75rem;
+    padding: 3px 8px;
+  }
+  
+  .flow-panel-content {
+    padding: 15px 15px 15px 45px;
+  }
+}
+
+/* Loading State */
+.spinner-border {
+  display: inline-block;
+  width: 2rem;
+  height: 2rem;
+  vertical-align: text-bottom;
+  border: 0.25em solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spinner-border 0.75s linear infinite;
+}
+
+@keyframes spinner-border {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spinner-border.text-primary {
+  color: #4e73df;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}
+
+/* Empty State Styling */
+#timecode-empty-state {
+  padding: 60px 20px;
+  background-color: #2d3748;
+}
+
+#timecode-empty-state i {
+  color: #718096;
+}
+
+#timecode-empty-state h5 {
+  margin-top: 20px;
+  color: #e2e8f0;
+  font-weight: 600;
+}
+
+#timecode-empty-state p {
+  color: #a0aec0;
+  margin-bottom: 20px;
+}
+
+/* Utility Classes */
+.ml-2 {
+  margin-left: 0.5rem;
+}
+
+.mb-0 {
+  margin-bottom: 0;
+}
+
+.text-muted {
+  color: #a0aec0 !important;
+}
+
+.text-success {
+  color: #38a169 !important;
+}
+
+.text-primary {
+  color: #3182ce !important;
+}
+
+.text-info {
+  color: #3182ce !important;
+}
+
+.text-warning {
+  color: #d69e2e !important;
+}
+
+.text-danger {
+  color: #e53e3e !important;
+}
+
+.text-secondary {
+  color: #a0aec0 !important;
+}
+
+/* Phase 3: Edit Schedule Button Styling */
+.edit-schedule-btn {
+  background-color: #4a5568 !important;
+  border-color: #718096 !important;
+  color: #e2e8f0 !important;
+  transition: all 0.2s ease;
+  min-width: 32px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.edit-schedule-btn:hover {
+  background-color: #2d3748 !important;
+  border-color: #a0aec0 !important;
+  color: #f7fafc !important;
+  transform: translateY(-1px);
+}
+
+.edit-schedule-btn:active {
+  transform: translateY(0);
+  background-color: #1a202c !important;
+}
+
+.edit-schedule-btn i {
+  font-size: 0.8rem;
+}
+
+/* Phase 2.2: Frequency Badge Styling */
+.frequency-badge {
+  background-color: #4299e1 !important;
+  color: white !important;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 12px;
+  margin-left: 8px;
+  margin-right: 4px;
+  white-space: nowrap;
+  transition: all 0.2s ease;
+}
+
+.frequency-badge:hover {
+  background-color: #3182ce !important;
+  cursor: help;
+  transform: scale(1.05);
+}
+
+/* Phase 4: Enhanced Flow Status and Animation Styles */
+
+/* Job Count Badge Styling */
+.job-count-badge {
+  font-weight: 600;
+  transition: all 0.3s ease;
+}
+
+.job-count-badge:hover {
+  transform: scale(1.05);
+}
+
+/* Flow Content Animation */
+.flow-content-expanded {
+  animation: slideDown 0.3s ease-out;
+}
+
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    max-height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+  to {
+    opacity: 1;
+    max-height: 200px;
+    padding-top: 20px;
+    padding-bottom: 20px;
+  }
+}
+
+/* Enhanced Status Icon Styling */
+.flow-panel-header i:not(.flow-chevron):not(.edit-schedule-btn i) {
+  transition: all 0.3s ease;
+  font-size: 1.1rem;
+}
+
+.flow-panel-header i:not(.flow-chevron):not(.edit-schedule-btn i):hover {
+  transform: scale(1.1);
+}
+
+/* Status Icon Colors */
+.text-success {
+  color: #38a169 !important;
+}
+
+.text-info {
+  color: #3182ce !important;
+}
+
+.text-warning {
+  color: #d69e2e !important;
+}
+
+.text-danger {
+  color: #e53e3e !important;
+}
+
+/* Flow Panel Hover Effects */
+.flow-panel:hover .flow-panel-header {
+  background-color: #4a5568 !important;
+}
+
+.flow-panel.expanded .flow-panel-header {
+  background-color: #1a202c !important;
+}
+
+/* Chevron Animation */
+.flow-chevron {
+  transition: transform 0.3s ease;
+}
+
+.flow-chevron:hover {
+  transform: scale(1.2);
+}
+
+/* Phase 5: Job Details and Dependency Styling */
+
+/* Flow Jobs Container */
+.flow-jobs-container {
+  padding: 0;
+}
+
+/* Job Detail Component */
+.job-detail {
+  background-color: #2d3748;
+  border: 1px solid #4a5568;
+  border-radius: 8px;
+  margin-bottom: 16px;
+  transition: all 0.3s ease;
+}
+
+.job-detail:hover {
+  border-color: #718096;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
+}
+
+.job-detail-header {
+  padding: 12px 16px;
+  border-bottom: 1px solid #4a5568;
+  background-color: #1a202c;
+  border-radius: 8px 8px 0 0;
+}
+
+.job-info {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.job-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.job-name i {
+  color: #a0aec0;
+  font-size: 1.1rem;
+}
+
+.job-title {
+  color: #e2e8f0;
+  font-weight: 600;
+  font-size: 1rem;
+}
+
+.job-badges {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* Job Detail Content */
+.job-detail-content {
+  padding: 16px;
+}
+
+/* Job Timing Information */
+.job-timing {
+  background-color: #1a202c;
+  border-radius: 6px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.timing-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.timing-row:last-child {
+  margin-bottom: 0;
+}
+
+.timing-label {
+  color: #a0aec0;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.timing-value {
+  color: #e2e8f0;
+  font-size: 0.9rem;
+  font-family: 'Courier New', monospace;
+}
+
+/* Job Error Display */
+.job-error {
+  margin-bottom: 12px;
+}
+
+.job-error .alert {
+  background-color: #2d1b1b;
+  border-color: #e53e3e;
+  color: #fed7d7;
+}
+
+/* Job Metadata */
+.job-metadata {
+  margin-top: 12px;
+}
+
+.metadata-toggle {
+  margin-bottom: 8px;
+}
+
+.metadata-content {
+  background-color: #1a202c;
+  border: 1px solid #4a5568;
+  border-radius: 4px;
+  padding: 12px;
+  margin-top: 8px;
+}
+
+.metadata-json {
+  color: #a0aec0;
+  font-size: 0.8rem;
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Job Dependency Arrow */
+.job-dependency-arrow {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 12px 0;
+  position: relative;
+}
+
+.arrow-line {
+  width: 2px;
+  height: 20px;
+  background-color: #4a5568;
+  margin-bottom: 4px;
+}
+
+.arrow-head {
+  color: #4a5568;
+  font-size: 1.2rem;
+  animation: pulse 2s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
+
+/* Job Status Badges */
+.job-detail .badge {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+
+/* Queue Category Badges */
+.job-detail .badge.badge-primary { background-color: #3182ce; color: #e6fffa; }
+.job-detail .badge.badge-info { background-color: #3182ce; color: #e6fffa; }
+.job-detail .badge.badge-success { background-color: #38a169; color: #e6fffa; }
+.job-detail .badge.badge-warning { background-color: #d69e2e; color: #1a202c; }
+.job-detail .badge.badge-danger { background-color: #e53e3e; color: #fed7d7; }
+.job-detail .badge.badge-secondary { background-color: #718096; color: #e2e8f0; }
+.job-detail .badge.badge-light { background-color: #a0aec0; color: #1a202c; }
+
+/* Loading and Empty States */
+.flow-details-loading {
+  background-color: #2d3748;
+  border-radius: 6px;
+  padding: 20px;
+}
+
+.flow-details-empty {
+  background-color: #2d3748;
+  border-radius: 6px;
+  padding: 20px;
+}
+
+.flow-details-error {
+  background-color: #2d3748;
+  border-radius: 6px;
+  padding: 20px;
+}
+
+/* Responsive Design */
+@media (max-width: 768px) {
+  .job-info {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  
+  .job-badges {
+    flex-wrap: wrap;
+  }
+  
+  .timing-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+}
+
+/* Animation Enhancements */
+.job-detail {
+  animation: slideInUp 0.3s ease-out;
+}
+
+@keyframes slideInUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Hover Effects */
+.job-detail-header:hover {
+  background-color: #2d3748;
+}
+
+.metadata-toggle button:hover {
+  background-color: #4a5568;
+  border-color: #a0aec0;
+  color: #f7fafc;
+}
+

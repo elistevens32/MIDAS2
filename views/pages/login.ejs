@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <%- include('../partials/header') %>
+    <link href="https://fonts.googleapis.com/css2?family=MedievalSharp&display=swap" rel="stylesheet">
+    <style>
+        body {
+            background-color: #2c2c2c; /* Dark gray background */
+        }
+
+        .card {
+            background-color: #3a3a3a; /* Darker gray card */
+            border: none; /* Optional: Remove the border */
+        }
+
+        .text-gray-900 {
+            color: #e0e0e0 !important; /* Light gray text */
+        }
+
+        .btn-primary {
+            background-color: #1c1c1c;
+            border-color: #1c1c1c;
+        }
+
+        .btn-primary:hover {
+            background-color: #333;
+            border-color: #333;
+        }
+
+        .bg-login-image {
+            background: url('/path/to/your/image.jpg'); /* Add your image path */
+            background-size: cover;
+            background-position: center;
+        }
+
+        .medieval-font {
+            font-family: 'MedievalSharp', serif;
+        }
+        .spin-animation {
+            transition: transform 5s ease-in-out;
+        }
+
+        .spin-animation.spin {
+            transform: rotate(360deg);
+        }
+    </style>
+</head>
+<body id="page-top">
+
+<!-- Begin Page Content -->
+<div class="container-fluid bg-dark" style="height: 100%;">
+    <div class="row justify-content-center">
+        <div class="col-xl-6 col-lg-12 col-md-9">
+            <br/>
+            <div class="offset-lg-2 col-lg-8 d-flex justify-content-center">
+                <img id="midasImage" class="spin-animation" src="/images/MIDAS-sm-w.png" alt="Tange vitam. In aurum verte">
+            </div>
+            <div class="card o-hidden shadow-lg my-5">
+                <% if (message && message.length > 0) { %>
+                    <div class="alert alert-danger alert-dismissible fade show" role="alert">
+                        <%= message %>
+                        <button type="button" class="close" data-dismiss="alert" aria-label="Close">
+                            <span aria-hidden="true">&times;</span>
+                        </button>
+                    </div>
+                <% } %>
+                <!-- Phase 2.3: Add session expired message -->
+                <% if (typeof req !== 'undefined' && req.query && req.query.error === 'session_expired') { %>
+                  <div class="alert alert-warning alert-dismissible fade show" role="alert">
+                    <strong>Session Expired:</strong> Your session has expired due to inactivity. Please log in again.
+                    <button type="button" class="close" data-dismiss="alert">
+                      <span>&times;</span>
+                    </button>
+                  </div>
+                <% } %>
+                <div class="card-body p-0 bg-sidebar-dark">
+                    <!-- Nested Row within Card Body -->
+                    <div class="row justify-content-center">
+                        <div class="col-lg-8">
+                            <div class="p-5">
+                                <div class="text-center">
+                                    <h1 class="h4 text-gray-900 mb-4 medieval-font">Tange vitam in aurum verte</h1>
+                                </div>
+                                <form class="user" action="/login" method="POST" id="loginForm">
+                                    <div class="form-group">
+                                        <input type="text" class="form-control form-control-user" name="username"
+                                            id="exampleInputEmail" aria-describedby="emailHelp"
+                                            placeholder="Inductee Name" required>
+                                    </div>
+                                    <div class="form-group">
+                                        <input type="password" class="form-control form-control-user" name="password"
+                                            id="exampleInputPassword" placeholder="Secret Key" required>
+                                    </div>
+                                    <div class="col-lg-10 offset-lg-1">
+                                        <hr style="border-color: #696969;">
+                                    </div>
+                                    <button type="submit" style="font-size: 1em;" class="btn btn-primary btn-user btn-block" id="loginSubmitBtn">
+                                        <span id="loginButtonText">ENTER</span>
+                                        <span id="loginSpinner" style="display: none;">
+                                            <i class="fas fa-spinner fa-spin"></i> Logging in...
+                                        </span>
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</br>
+</br>
+</br>
+</br>
+</br>
+</br>
+</br>
+</br>
+</br>
+</br>
+</div>
+<!-- /.container-fluid -->
+<%- include('../partials/bootstrap-js') %>
+<script>
+    document.getElementById('midasImage').addEventListener('click', function() {
+        this.classList.toggle('spin');
+    });
+    
+    // Phase 2.3: Show security notice banner if not already shown
+    if (!localStorage.getItem('session_security_notice_shown')) {
+        document.addEventListener('DOMContentLoaded', function() {
+            const notice = document.getElementById('session-security-notice');
+            if (notice) {
+                notice.style.display = 'block';
+            }
+        });
+    }
+    
+    // Login form submission handler
+    document.addEventListener('DOMContentLoaded', function() {
+        const loginForm = document.getElementById('loginForm');
+        const loginSubmitBtn = document.getElementById('loginSubmitBtn');
+        const loginButtonText = document.getElementById('loginButtonText');
+        const loginSpinner = document.getElementById('loginSpinner');
+        
+        if (loginForm) {
+            loginForm.addEventListener('submit', function(e) {
+                console.log('🔐 [LOGIN] Form submission started');
+                
+                // Show loading state
+                if (loginSubmitBtn) {
+                    loginSubmitBtn.disabled = true;
+                }
+                if (loginButtonText) {
+                    loginButtonText.style.display = 'none';
+                }
+                if (loginSpinner) {
+                    loginSpinner.style.display = 'inline';
+                }
+                
+                // Allow form to submit normally (don't prevent default)
+                // The form will submit via standard POST request
+                console.log('🔐 [LOGIN] Form submitting to /login');
+            });
+        }
+    });
+</script>
+</body>
+</html>

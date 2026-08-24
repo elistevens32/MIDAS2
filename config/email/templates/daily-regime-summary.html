@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<!-- MIDAS Daily Regime Summary Email Template (Handlebars) -->
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MIDAS Daily Regime Summary</title>
+  <style>
+    /* Basic reset for email clients */
+    body { margin: 0; padding: 0; background-color: #f4f4f4; }
+    table { border-collapse: collapse; }
+    img { border: 0; outline: none; text-decoration: none; }
+
+    /* Container */
+    .container { max-width: 900px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; }
+    .content { padding: 20px; font-family: Arial, Helvetica, sans-serif; color: #222; }
+
+    /* Headings and text */
+    h1 { font-size: 26px; margin: 0 0 12px 0; color: #222; }
+    h2 { font-size: 20px; margin: 18px 0 10px 0; color: #222; }
+    p, td, th, li { font-size: 14px; line-height: 1.4; }
+
+    /* Cards/sections */
+    .section { margin-top: 14px; padding: 12px; background-color: #fafafa; border: 1px solid #e5e5e5; border-radius: 6px; }
+
+    /* Tables */
+    .table { width: 100%; border: 1px solid #ddd; margin-top: 10px; }
+    .table th, .table td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+    .table th { background-color: #f0f0f0; font-weight: bold; }
+
+    /* Regime colors */
+    .regime-crash { color: #b71c1c; font-weight: bold; }
+    .regime-high-vol { color: #d32f2f; font-weight: bold; }
+    .regime-low-vol { color: #9a6b00; }
+    .regime-trending { color: #1b5e20; }
+    .regime-choppy { color: #9a6b00; }
+    .regime-ranging { color: #666; }
+
+    /* Badges */
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 12px; font-size: 12px; font-weight: bold; }
+    .badge-success { background-color: #e6f4ea; color: #1b5e20; }
+    .badge-warning { background-color: #fff4cd; color: #9a6d00; }
+    .badge-danger { background-color: #fdecea; color: #b71c1c; }
+
+    /* Footer */
+    .footer { margin-top: 20px; padding-top: 12px; border-top: 1px solid #ddd; font-size: 12px; color: #555; }
+
+    /* Mobile responsiveness */
+    @media (max-width: 600px) {
+      .content { padding: 12px !important; }
+      h1 { font-size: 22px !important; }
+      h2 { font-size: 18px !important; }
+      .table th, .table td { padding: 6px !important; font-size: 13px !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container" role="main">
+    <div class="content" aria-label="MIDAS Daily Regime Summary Email">
+
+      <header role="banner" aria-label="Header">
+        <h1>MIDAS Daily Regime Summary</h1>
+        <p><strong>Generated:</strong> {{generatedAt}}</p>
+        <p><strong>Date Range:</strong> {{dateRange.start}} to {{dateRange.end}} ({{dateRange.hours}} hours)</p>
+      </header>
+
+      <!-- Summary Totals -->
+      <section class="section" role="region" aria-label="Summary Totals">
+        <h2>Summary</h2>
+        <table class="table" role="table" aria-label="Summary Totals Table">
+          <tbody>
+            <tr>
+              <th scope="row">Total Forecast Records</th>
+              <td>{{totals.totalRecords}}</td>
+            </tr>
+            <tr>
+              <th scope="row">Unique Symbols</th>
+              <td>{{totals.uniqueSymbols}}</td>
+            </tr>
+            <tr>
+              <th scope="row">Unique Timeframes</th>
+              <td>{{totals.uniqueTimeframes}}</td>
+            </tr>
+            <tr>
+              <th scope="row">Symbol/Timeframe Combinations</th>
+              <td>{{totals.uniqueCombinations}}</td>
+            </tr>
+            <tr>
+              <th scope="row">Regime Changes</th>
+              <td>
+                {{#if totals.regimeChanges}}
+                  <span class="badge badge-warning">{{totals.regimeChanges}}</span>
+                {{else}}
+                  <span class="badge badge-success">0</span>
+                {{/if}}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- Regime Distribution -->
+      {{#if distribution}}
+      {{#if distribution.length}}
+      <section class="section" role="region" aria-label="Regime Distribution">
+        <h2>Regime Distribution by Symbol/Timeframe</h2>
+        <p>Latest regime, confidence, and distribution percentages for each symbol/timeframe combination.</p>
+        <table class="table" role="table" aria-label="Regime Distribution Table">
+          <thead>
+            <tr>
+              <th scope="col">Symbol</th>
+              <th scope="col">Timeframe</th>
+              <th scope="col">Latest Regime</th>
+              <th scope="col">Confidence</th>
+              <th scope="col">ADX</th>
+              <th scope="col">ATR Ratio</th>
+              <th scope="col">VIX</th>
+              <th scope="col">Records</th>
+              <th scope="col">Regime Distribution</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{#each distribution}}
+            <tr>
+              <td><strong>{{symbol}}</strong></td>
+              <td>{{timeframe}}</td>
+              <td>
+                {{#if (eq latestRegime 'CRASH_MODE')}}
+                  <span class="regime-crash">{{latestRegime}}</span>
+                {{else if (eq latestRegime 'HIGH_VOL')}}
+                  <span class="regime-high-vol">{{latestRegime}}</span>
+                {{else if (eq latestRegime 'LOW_VOL')}}
+                  <span class="regime-low-vol">{{latestRegime}}</span>
+                {{else if (eq latestRegime 'STRONG_BULL')}}
+                  <span class="regime-trending">{{latestRegime}}</span>
+                {{else if (eq latestRegime 'STRONG_BEAR')}}
+                  <span class="regime-trending">{{latestRegime}}</span>
+                {{else if (eq latestRegime 'CHOPPY')}}
+                  <span class="regime-choppy">{{latestRegime}}</span>
+                {{else}}
+                  <span class="regime-ranging">{{latestRegime}}</span>
+                {{/if}}
+              </td>
+              <td>{{#if latestConfidence}}{{latestConfidence}}%{{else}}N/A{{/if}}</td>
+              <td>{{#if latestAdx}}{{latestAdx}}{{else}}N/A{{/if}}</td>
+              <td>{{#if latestAtrRatio}}{{latestAtrRatio}}{{else}}N/A{{/if}}</td>
+              <td>{{#if latestVix}}{{latestVix}}{{else}}N/A{{/if}}</td>
+              <td>{{totalRecords}}</td>
+              <td>
+                {{#each regimeDistribution}}
+                  {{@key}}: {{percentage}}%{{#unless @last}}, {{/unless}}
+                {{/each}}
+              </td>
+            </tr>
+            {{/each}}
+          </tbody>
+        </table>
+      </section>
+      {{/if}}
+      {{/if}}
+
+      <!-- Regime Changes -->
+      {{#if regimeChanges}}
+      {{#if regimeChanges.length}}
+      <section class="section" role="region" aria-label="Regime Changes">
+        <h2>Regime Changes (Last 24 Hours)</h2>
+        <p>The following symbol/timeframe combinations experienced regime changes:</p>
+        <table class="table" role="table" aria-label="Regime Changes Table">
+          <thead>
+            <tr>
+              <th scope="col">Symbol</th>
+              <th scope="col">Timeframe</th>
+              <th scope="col">Previous Regime</th>
+              <th scope="col">New Regime</th>
+              <th scope="col">Confidence</th>
+              <th scope="col">ADX</th>
+              <th scope="col">Timestamp</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{#each regimeChanges}}
+            <tr>
+              <td><strong>{{symbol}}</strong></td>
+              <td>{{timeframe}}</td>
+              <td>{{previousRegime}}</td>
+              <td>
+                {{#if (eq newRegime 'CRASH_MODE')}}
+                  <span class="regime-crash">{{newRegime}}</span>
+                {{else if (eq newRegime 'HIGH_VOL')}}
+                  <span class="regime-high-vol">{{newRegime}}</span>
+                {{else if (eq newRegime 'LOW_VOL')}}
+                  <span class="regime-low-vol">{{newRegime}}</span>
+                {{else if (eq newRegime 'STRONG_BULL')}}
+                  <span class="regime-trending">{{newRegime}}</span>
+                {{else if (eq newRegime 'STRONG_BEAR')}}
+                  <span class="regime-trending">{{newRegime}}</span>
+                {{else if (eq newRegime 'CHOPPY')}}
+                  <span class="regime-choppy">{{newRegime}}</span>
+                {{else}}
+                  <span class="regime-ranging">{{newRegime}}</span>
+                {{/if}}
+              </td>
+              <td>{{#if confidence}}{{confidence}}%{{else}}N/A{{/if}}</td>
+              <td>{{#if adx}}{{adx}}{{else}}N/A{{/if}}</td>
+              <td>{{timestamp}}</td>
+            </tr>
+            {{/each}}
+          </tbody>
+        </table>
+      </section>
+      {{else}}
+      <section class="section" role="region" aria-label="No Regime Changes">
+        <h2>Regime Changes</h2>
+        <p><span class="badge badge-success">No regime changes detected in the last 24 hours.</span></p>
+      </section>
+      {{/if}}
+      {{/if}}
+
+      <!-- Footer -->
+      <footer class="footer" role="contentinfo" aria-label="Footer">
+        <p>This summary shows regime detection activity for the last 24 hours.</p>
+        <p>Generated: {{generatedAt}}</p>
+      </footer>
+
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<title>MIDAS.app - Dashboard</title>
+<%- include('../partials/header') %>
+<body id="page-top">
+    <div id="wrapper">
+
+        <%- include('../partials/sidebar') %>
+
+        <!-- Content Wrapper -->
+        <div id="content-wrapper" class="d-flex flex-column">
+            <!-- Main Content -->
+            <div id="content">
+                <%- include('../partials/topbar') %>
+
+
+
+
+<!-- Begin Page Content -->
+<div class="container-fluid">
+    
+    <!-- Content Row -->
+    <div class="row">
+
+        <!-- Phase 1: System Health Card -->
+        <div class="col-xl-3 col-md-6 mb-4">
+            <div class="card border-left-primary shadow h-100 py-2">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col-12">
+                            <div class="text-lg text-center font-weight-bold text-primary mb-1">
+                                System Health</div>
+                            <div class="text-center">
+                                <% 
+                                    var healthStatus = systemHealth || 'Unavailable';
+                                    var badgeClass = 'badge-secondary';
+                                    if (healthStatus === 'Healthy') {
+                                        badgeClass = 'badge-success';
+                                    } else if (healthStatus === 'Critical') {
+                                        badgeClass = 'badge-danger';
+                                    }
+                                %>
+                                <span class="badge <%= badgeClass %>" style="font-size: 1em;">
+                                    <%= healthStatus %>
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Phase 2: Jobs Monitor Health Card -->
+        <div class="col-xl-3 col-md-6 mb-4">
+            <div class="card border-left-primary shadow h-100 py-2">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col-12">
+                            <div class="text-lg text-center font-weight-bold text-primary mb-1">
+                                Jobs Monitor Health</div>
+                            <div class="text-center">
+                                <% 
+                                    var monitorHealth = jobsMonitorHealth || 'Unavailable';
+                                    var monitorBadgeClass = 'badge-secondary';
+                                    if (monitorHealth === 'Healthy') {
+                                        monitorBadgeClass = 'badge-success';
+                                    } else if (monitorHealth === 'Warning') {
+                                        monitorBadgeClass = 'badge-warning';
+                                    } else if (monitorHealth === 'Critical') {
+                                        monitorBadgeClass = 'badge-danger';
+                                    }
+                                %>
+                                <span class="badge <%= monitorBadgeClass %>" style="font-size: 1em;">
+                                    <%= monitorHealth %>
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Phase 3: Data Validation Summary Card -->
+        <div class="col-xl-3 col-md-6 mb-4">
+            <div class="card border-left-info shadow h-100 py-2">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col-12">
+                            <div class="text-lg text-center font-weight-bold text-primary mb-1">
+                                Data Validation</div>
+                            <div class="text-center">
+                                <% 
+                                    var validationSummary = dataValidationSummary || { passing: 0, total: 0, percentage: 0 };
+                                    var validationPassing = validationSummary.passing || 0;
+                                    var validationTotal = validationSummary.total || 0;
+                                    var validationPercentage = validationSummary.percentage || 0;
+                                    
+                                    // Determine badge color based on percentage
+                                    var validationBadgeClass = 'badge-secondary';
+                                    if (validationTotal === 0) {
+                                        validationBadgeClass = 'badge-secondary'; // Unavailable
+                                    } else if (validationPassing === validationTotal) {
+                                        validationBadgeClass = 'badge-success'; // All passing
+                                    } else if (validationPercentage >= 50) {
+                                        validationBadgeClass = 'badge-warning'; // Some warnings/failures
+                                    } else {
+                                        validationBadgeClass = 'badge-danger'; // Many failures
+                                    }
+                                %>
+                                <div class="mb-1">
+                                    <span class="badge <%= validationBadgeClass %>" style="font-size: 1em;">
+                                        <%= validationPassing %>/<%= validationTotal %> Passing
+                                    </span>
+                                </div>
+                                <% if (validationTotal > 0) { %>
+                                    <small class="text-muted"><%= validationPercentage %>%</small>
+                                <% } else { %>
+                                    <small class="text-muted">Unavailable</small>
+                                <% } %>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Phase 4: Trade Hub Status Card -->
+        <div class="col-xl-3 col-md-6 mb-4">
+            <div class="card border-left-warning shadow h-100 py-2">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col-12">
+                            <div class="text-lg text-center font-weight-bold text-primary mb-1">
+                                Trade Hub</div>
+                            <div class="text-center">
+                                <span class="badge badge-secondary" style="font-size: 1em;">
+                                    <%= tradeHubStatus || 'TBD' %>
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Phase 10.4: Signal Gen Metrics Row -->
+    <div class="row">
+        <!-- Signal Gen Quality Metrics Card -->
+        <div class="col-xl-12 mb-4">
+            <div class="card shadow">
+                <div class="card-header py-3 d-flex flex-row align-items-center justify-content-between">
+                    <h6 class="m-0 font-weight-bold text-primary">Signal Generation Quality Metrics</h6>
+                    <div class="btn-group btn-group-sm" role="group">
+                        <button type="button" class="btn btn-outline-primary active" data-timewindow="1h" onclick="loadSignalGenMetrics('1h', this)">1h</button>
+                        <button type="button" class="btn btn-outline-primary" data-timewindow="24h" onclick="loadSignalGenMetrics('24h', this)">24h</button>
+                        <button type="button" class="btn btn-outline-primary" data-timewindow="7d" onclick="loadSignalGenMetrics('7d', this)">7d</button>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div id="signal-gen-metrics-loading" class="text-center py-4">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="sr-only">Loading...</span>
+                        </div>
+                        <p class="text-muted mt-2">Loading metrics...</p>
+                    </div>
+                    <div id="signal-gen-metrics-content" style="display: none;">
+                        <!-- Summary Cards -->
+                        <div class="row mb-3">
+                            <div class="col-md-3 mb-3">
+                                <div class="card border-left-primary">
+                                    <div class="card-body">
+                                        <div class="text-xs font-weight-bold text-primary text-uppercase mb-1">Active Deployments</div>
+                                        <div class="h5 mb-0 font-weight-bold text-gray-800" id="sg-total-deployments">-</div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-3 mb-3">
+                                <div class="card border-left-info">
+                                    <div class="card-body">
+                                        <div class="text-xs font-weight-bold text-info text-uppercase mb-1">Signals Generated</div>
+                                        <div class="h5 mb-0 font-weight-bold text-gray-800" id="sg-total-signals">-</div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-3 mb-3">
+                                <div class="card border-left-success">
+                                    <div class="card-body">
+                                        <div class="text-xs font-weight-bold text-success text-uppercase mb-1">Fill Rate</div>
+                                        <div class="h5 mb-0 font-weight-bold text-gray-800" id="sg-avg-fill-rate">-</div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-3 mb-3">
+                                <div class="card border-left-warning">
+                                    <div class="card-body">
+                                        <div class="text-xs font-weight-bold text-warning text-uppercase mb-1">Anomalies</div>
+                                        <div class="h5 mb-0 font-weight-bold text-gray-800" id="sg-anomalies-count">-</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <!-- Metrics Table -->
+                        <div class="table-responsive">
+                            <table class="table table-bordered table-hover table-sm">
+                                <thead class="thead-dark">
+                                    <tr>
+                                        <th>Deployment</th>
+                                        <th>Symbol</th>
+                                        <th>Timeframe</th>
+                                        <th>Signals</th>
+                                        <th>Filled</th>
+                                        <th>Fill Rate</th>
+                                        <th>Avg Confidence</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="sg-metrics-table-body">
+                                    <!-- Populated by JavaScript -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div id="signal-gen-metrics-error" class="alert alert-danger" style="display: none;">
+                        <i class="fas fa-exclamation-circle"></i> <span id="signal-gen-metrics-error-text">Error loading metrics</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Content Row -->
+    <div class="row">
+
+        <!-- Content Column -->
+        <div class="col-lg-8 mb-6">
+
+            <!-- Phase 5: Quality Scores Table -->
+            <div class="card shadow mb-4">
+                <div class="card-header py-3">
+                    <h6 class="m-0 font-weight-bold text-primary">Top 50 Quality Scores</h6>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-bordered table-hover">
+                          <thead class="thead-dark">
+                            <tr>
+                              <th style="width: 60px;">Rank</th>
+                              <th>Ticker</th>
+                              <th>Quality Score</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <% if (qualityScores && qualityScores.length > 0) { %>
+                              <% qualityScores.forEach((score, index) => { %>
+                                <tr>
+                                  <td class="text-center"><strong><%= index + 1 %></strong></td>
+                                  <td>
+                                    <strong>
+                                      <a href="/stock/<%= score.stock_id %>" style="color: inherit; text-decoration: none;" onmouseover="this.style.textDecoration='underline'; this.style.color='#4e73df';" onmouseout="this.style.textDecoration='none'; this.style.color='inherit';">
+                                        <%= score.ticker %>
+                                      </a>
+                                    </strong>
+                                  </td>
+                                  <td class="text-center">
+                                    <span class="badge badge-primary" style="font-size: 0.9em; padding: 0.4em 0.6em;">
+                                      <%= score.quality_score != null ? Number(score.quality_score).toFixed(1) : 'N/A' %>
+                                    </span>
+                                  </td>
+                                </tr>
+                              <% }) %>
+                            <% } else { %>
+                              <tr>
+                                <td colspan="3" class="text-center text-muted">No quality scores available</td>
+                              </tr>
+                            <% } %>
+                          </tbody>
+                        </table>
+                      </div>
+                </div>
+            </div>
+
+        </div>
+
+        <div class="col-lg-4 mb-2">
+
+            <!-- Phase 6: Trade Summary Card -->
+            <div class="card shadow mb-4">
+                <div class="card-header py-3">
+                    <h6 class="m-0 font-weight-bold text-primary">Trade Summary</h6>
+                </div>
+                <div class="card-body">
+                    <% if (tradeSummary && tradeSummary.length > 0) { %>
+                        <% tradeSummary.forEach((trade, index) => { %>
+                            <div class="card mb-3 border-left-<%= trade.profitLoss >= 0 ? 'success' : 'danger' %>" style="border-left-width: 0.25rem;">
+                                <div class="card-body py-2">
+                                    <div class="row">
+                                        <div class="col-6">
+                                            <strong class="text-primary"><%= trade.ticker %></strong>
+                                            <span class="badge badge-<%= trade.status === 'Open' ? 'info' : 'secondary' %> ml-2">
+                                                <%= trade.status %>
+                                            </span>
+                                        </div>
+                                        <div class="col-6 text-right">
+                                            <span class="font-weight-bold text-<%= trade.profitLoss >= 0 ? 'success' : 'danger' %>">
+                                                <%= trade.profitLoss >= 0 ? '+' : '' %>$<%= Math.abs(trade.profitLoss).toFixed(2) %>
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div class="row mt-2">
+                                        <div class="col-12">
+                                            <small class="text-muted">
+                                                Entry: $<%= trade.entryPrice.toFixed(2) %> | 
+                                                <%= trade.status === 'Open' ? 'Current' : 'Exit' %>: $<%= (trade.status === 'Open' ? trade.currentPrice : trade.exitPrice).toFixed(2) %> | 
+                                                Qty: <%= trade.quantity %>
+                                            </small>
+                                        </div>
+                                    </div>
+                                    <% if (trade.status === 'Closed' && trade.winRate !== null) { %>
+                                        <div class="row mt-1">
+                                            <div class="col-12">
+                                                <small class="text-muted">Win Rate: <%= trade.winRate.toFixed(1) %>%</small>
+                                            </div>
+                                        </div>
+                                    <% } %>
+                                </div>
+                            </div>
+                        <% }) %>
+                    <% } else { %>
+                        <p class="text-muted mb-0">No trades available</p>
+                    <% } %>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+<!-- /.container-fluid -->
+    
+
+
+
+            </div>
+            <!-- End of Main Content -->
+            <!-- Footer -->
+            <%- include('../partials/footer') %>
+            <!-- End of Footer -->
+        </div>
+        <!-- End of Content Wrapper -->
+    </div>
+    <%- include('../partials/scroll-to-top') %>
+    <!-- Logout Modal-->
+    <%- include('../partials/logout') %>
+    <%- include('../partials/bootstrap-js') %>
+    
+    <!-- Phase 10.4: Signal Gen Metrics JavaScript -->
+    <script>
+        let currentTimeWindow = '24h';
+        
+        // Load metrics on page load
+        document.addEventListener('DOMContentLoaded', function() {
+            loadSignalGenMetrics('24h');
+            
+            // Auto-refresh every 30 seconds
+            setInterval(function() {
+                loadSignalGenMetrics(currentTimeWindow);
+            }, 30000);
+        });
+        
+        function loadSignalGenMetrics(timeWindow, buttonElement) {
+            currentTimeWindow = timeWindow;
+            
+            // Update active button
+            if (buttonElement) {
+                document.querySelectorAll('[data-timewindow]').forEach(btn => {
+                    btn.classList.remove('active');
+                });
+                buttonElement.classList.add('active');
+            }
+            
+            // Show loading state
+            document.getElementById('signal-gen-metrics-loading').style.display = 'block';
+            document.getElementById('signal-gen-metrics-content').style.display = 'none';
+            document.getElementById('signal-gen-metrics-error').style.display = 'none';
+            
+            fetch(`/api/dashboard/signal-gen/metrics?timeWindow=${timeWindow}`)
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        displaySignalGenMetrics(data.data);
+                    } else {
+                        throw new Error(data.error || 'Failed to load metrics');
+                    }
+                })
+                .catch(error => {
+                    console.error('Error loading signal gen metrics:', error);
+                    document.getElementById('signal-gen-metrics-loading').style.display = 'none';
+                    document.getElementById('signal-gen-metrics-error').style.display = 'block';
+                    document.getElementById('signal-gen-metrics-error-text').textContent = error.message || 'Error loading metrics';
+                });
+        }
+        
+        function displaySignalGenMetrics(data) {
+            const { metrics, summary } = data;
+            
+            // Update summary cards
+            document.getElementById('sg-total-deployments').textContent = summary.totalDeployments;
+            document.getElementById('sg-total-signals').textContent = summary.totalSignalsGenerated.toLocaleString();
+            document.getElementById('sg-avg-fill-rate').textContent = summary.avgFillRate > 0 
+                ? (summary.avgFillRate * 100).toFixed(1) + '%'
+                : 'N/A';
+            
+            // Anomalies count with badge styling
+            const anomaliesCount = summary.deploymentsWithAnomalies;
+            const anomaliesElement = document.getElementById('sg-anomalies-count');
+            anomaliesElement.textContent = anomaliesCount;
+            if (anomaliesCount > 0) {
+                anomaliesElement.className = 'h5 mb-0 font-weight-bold text-danger';
+            } else {
+                anomaliesElement.className = 'h5 mb-0 font-weight-bold text-success';
+            }
+            
+            // Populate metrics table
+            const tbody = document.getElementById('sg-metrics-table-body');
+            tbody.innerHTML = '';
+            
+            if (metrics.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="8" class="text-center text-muted">No metrics available</td></tr>';
+            } else {
+                metrics.forEach(metric => {
+                    const row = document.createElement('tr');
+                    
+                    // Highlight row if anomalies detected
+                    if (metric.anomalies && metric.anomalies.hasAnomalies) {
+                        row.classList.add('table-warning');
+                    }
+                    
+                    // Determine status badge
+                    let statusBadge = 'badge-secondary';
+                    let statusText = 'OK';
+                    if (metric.anomalies && metric.anomalies.hasAnomalies) {
+                        if (metric.anomalies.anomalyCount >= 3) {
+                            statusBadge = 'badge-danger';
+                            statusText = 'Critical';
+                        } else {
+                            statusBadge = 'badge-warning';
+                            statusText = 'Warning';
+                        }
+                    }
+                    
+                    row.innerHTML = `
+                        <td>${metric.deploymentId}</td>
+                        <td><strong>${metric.symbol || 'N/A'}</strong></td>
+                        <td>${metric.timeframe || 'N/A'}</td>
+                        <td>${metric.signalsGenerated}</td>
+                        <td>${metric.signalsFilled}</td>
+                        <td>${metric.fillRate > 0 ? (metric.fillRate * 100).toFixed(1) + '%' : '0%'}</td>
+                        <td>${metric.avgConfidence !== null ? metric.avgConfidence.toFixed(1) : 'N/A'}</td>
+                        <td><span class="badge ${statusBadge}">${statusText}</span></td>
+                    `;
+                    
+                    tbody.appendChild(row);
+                });
+            }
+            
+            // Hide loading, show content
+            document.getElementById('signal-gen-metrics-loading').style.display = 'none';
+            document.getElementById('signal-gen-metrics-content').style.display = 'block';
+        }
+    </script>
+</body>
+</html>

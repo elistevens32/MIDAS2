@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<!-- MIDAS Redis Queue Summary Email Template -->
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Redis Queue Summary</title>
+  <style>
+    body { margin: 0; padding: 0; background-color: #f4f4f4; }
+    table { border-collapse: collapse; width: 100%; }
+    .container { max-width: 840px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; }
+    .content { padding: 20px; font-family: Arial, Helvetica, sans-serif; color: #222; }
+    h1 { font-size: 26px; margin-bottom: 12px; color: #222; }
+    h2 { font-size: 20px; margin: 18px 0 10px; color: #222; }
+    h3 { font-size: 16px; margin: 14px 0 6px; color: #222; }
+    p, td, th, li { font-size: 14px; line-height: 1.45; }
+    .section { margin-top: 16px; padding: 14px; background-color: #fafafa; border: 1px solid #e5e5e5; border-radius: 6px; }
+    .table { width: 100%; border: 1px solid #ddd; }
+    .table th, .table td { border: 1px solid #ddd; padding: 8px; text-align: left; vertical-align: top; }
+    .table th { background-color: #f0f0f0; font-weight: 600; }
+    .badge { display: inline-block; padding: 4px 8px; border-radius: 12px; font-size: 12px; font-weight: bold; }
+    .badge-success { background-color: #e6f4ea; color: #1b5e20; }
+    .badge-warning { background-color: #fff5d7; color: #8a6d00; }
+    .badge-danger { background-color: #fdecea; color: #b71c1c; }
+    .list { margin: 0; padding-left: 18px; }
+    .list li { margin-bottom: 6px; }
+    .footer { margin-top: 20px; font-size: 12px; color: #555; border-top: 1px solid #ddd; padding-top: 12px; }
+    .muted { color: #666; font-size: 12px; }
+    .pre { font-family: "Courier New", Courier, monospace; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+    @media (max-width: 600px) {
+      .content { padding: 14px !important; }
+      h1 { font-size: 22px !important; }
+      h2 { font-size: 18px !important; }
+      .table th, .table td { padding: 6px !important; font-size: 13px !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container" role="main">
+    <div class="content">
+
+      {{#if environmentDomain}}
+        {{#unless (eq environmentDomain "live.midasapp.xyz")}}
+          <div class="section" style="border-color:#ffe69c;background:#fff3cd;" role="note">
+            <strong>Environment:</strong> {{environmentDomain}}
+          </div>
+        {{/unless}}
+      {{/if}}
+
+      <header role="banner">
+        <h1>Redis Queue Summary &amp; Pre-Clearance Report</h1>
+        <p>
+          <strong>Generated:</strong> {{generatedAt}}<br>
+          <strong>Window Start:</strong> {{windowStart}}<br>
+          <span class="muted">This report precedes the daily Redis queue reset to provide a 24-hour snapshot.</span>
+        </p>
+      </header>
+
+      <section class="section" role="region" aria-label="Highlights">
+        <h2>Highlights</h2>
+        <table class="table" role="table" aria-label="Highlights Summary">
+          <tbody>
+            <tr>
+              <th scope="row">Busiest Queue</th>
+              <td>{{#if highlights.busiestQueue}}{{highlights.busiestQueue}}{{else}}N/A{{/if}}</td>
+            </tr>
+            <tr>
+              <th scope="row">Largest Backlog</th>
+              <td>
+                {{#if highlights.backlogQueue}}
+                  {{highlights.backlogQueue}} &mdash; {{highlights.backlogCount}} waiting jobs
+                {{else}}
+                  N/A
+                {{/if}}
+              </td>
+            </tr>
+            <tr>
+              <th scope="row">Failure Hotspot</th>
+              <td>
+                {{#if highlights.failureHotspot}}
+                  {{highlights.failureHotspot}} &mdash; {{highlights.failureCount}} failed jobs tracked
+                {{else}}
+                  N/A
+                {{/if}}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="section" role="region" aria-label="Totals Overview">
+        <h2>Totals Overview</h2>
+        <table class="table" role="table" aria-label="Queue Totals">
+          <tbody>
+            <tr>
+              <th scope="row">Queues Monitored</th>
+              <td>{{totals.queues}}</td>
+            </tr>
+            <tr>
+              <th scope="row">Waiting</th>
+              <td>{{totals.waiting}}</td>
+            </tr>
+            <tr>
+              <th scope="row">Active</th>
+              <td>{{totals.active}}</td>
+            </tr>
+            <tr>
+              <th scope="row">Completed (since last clear)</th>
+              <td>{{totals.completed}}</td>
+            </tr>
+            <tr>
+              <th scope="row">Failed (remaining)</th>
+              <td>{{totals.failed}}</td>
+            </tr>
+            <tr>
+              <th scope="row">Delayed</th>
+              <td>{{totals.delayed}}</td>
+            </tr>
+            <tr>
+              <th scope="row">Queues Paused</th>
+              <td>{{totals.paused}}</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      {{#if queues}}
+      <section class="section" role="region" aria-label="Queue Details">
+        <h2>Queue Details</h2>
+
+        {{#each queues}}
+          <div class="section" style="margin-top:12px;" role="group" aria-label="{{label}} Details">
+            <h3>{{label}}
+              {{#if isPaused}}
+                <span class="badge badge-warning">Paused</span>
+              {{else}}
+                <span class="badge badge-success">Active</span>
+              {{/if}}
+            </h3>
+            <table class="table" aria-label="{{label}} Metrics">
+              <thead>
+                <tr>
+                  <th scope="col">Waiting</th>
+                  <th scope="col">Active</th>
+                  <th scope="col">Completed</th>
+                  <th scope="col">Failed</th>
+                  <th scope="col">Delayed</th>
+                  <th scope="col">Max Wait</th>
+                  <th scope="col">Avg Wait</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>{{counts.waiting}}</td>
+                  <td>{{counts.active}}</td>
+                  <td>{{counts.completed}}</td>
+                  <td>{{counts.failed}}</td>
+                  <td>{{counts.delayed}}</td>
+                  <td>{{wait.maxFormatted}}</td>
+                  <td>{{wait.avgFormatted}}</td>
+                </tr>
+              </tbody>
+            </table>
+
+            {{#if backlogSample.length}}
+              <h4 style="margin:10px 0 6px;">Waiting Sample</h4>
+              <table class="table" aria-label="{{label}} Waiting Sample">
+                <thead>
+                  <tr>
+                    <th scope="col">Job ID</th>
+                    <th scope="col">Name</th>
+                    <th scope="col">Queued At</th>
+                    <th scope="col">Attempts</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {{#each backlogSample}}
+                    <tr>
+                      <td>{{id}}</td>
+                      <td>{{name}}</td>
+                      <td>{{addedAt}}</td>
+                      <td>{{attempts}}</td>
+                    </tr>
+                  {{/each}}
+                </tbody>
+              </table>
+            {{/if}}
+
+            {{#if failures.topFailures.length}}
+              <h4 style="margin:10px 0 6px;">Top Failed Jobs ({{failures.totalFailed}} total)</h4>
+              <table class="table" aria-label="{{label}} Top Failed Jobs">
+                <thead>
+                  <tr>
+                    <th scope="col">Job ID</th>
+                    <th scope="col">Name</th>
+                    <th scope="col">Reason</th>
+                    <th scope="col">Attempts</th>
+                    <th scope="col">Failed At</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {{#each failures.topFailures}}
+                    <tr>
+                      <td>{{id}}</td>
+                      <td>{{name}}</td>
+                      <td>{{failedReason}}</td>
+                      <td>{{attemptsMade}}</td>
+                      <td>{{failedAt}}</td>
+                    </tr>
+                  {{/each}}
+                </tbody>
+              </table>
+            {{else}}
+              <p class="muted">No failed jobs remaining in this queue.</p>
+            {{/if}}
+          </div>
+        {{/each}}
+      </section>
+      {{/if}}
+
+      <footer class="footer" role="contentinfo">
+        <p>
+          Redis queue metrics captured before daily reset.<br>
+          <span class="muted">If this email failed to deliver or the queues could not be cleared, an alert will be raised automatically.</span>
+        </p>
+        <p class="muted">MIDAS Platform &mdash; {{environmentDomain}}</p>
+      </footer>
+    </div>
+  </div>
+</body>
+</html>
+
+

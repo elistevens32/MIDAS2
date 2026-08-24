@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="en">
+<title>MIDAS.app - Forecast Dashboard</title>
+<%- include('../partials/header') %>
+<body id="page-top">
+    <div id="wrapper">
+        <%- include('../partials/sidebar') %>
+
+        <!-- Content Wrapper -->
+        <div id="content-wrapper" class="d-flex flex-column">
+            <!-- Main Content -->
+            <div id="content">
+                <%- include('../partials/topbar') %>
+
+                <!-- Begin Page Content -->
+                <div class="container-fluid">
+                    <!-- Page Heading -->
+                    <div class="d-sm-flex align-items-center justify-content-between mb-4">
+                        <div>
+                            <h1 class="h3 mb-0 text-gray-800">
+                                Forecast Dashboard
+                                <span id="forecast-connection-status" class="badge badge-secondary ml-2" title="Connection status"></span>
+                            </h1>
+                            <div id="forecast-last-updated" class="text-muted small mt-1">Last updated: Never</div>
+                        </div>
+                        <div class="btn-group" role="group">
+                            <button class="btn btn-sm btn-outline-primary" onclick="location.reload()">
+                                <i class="fas fa-sync-alt"></i> Refresh
+                            </button>
+                            <!-- Phase 9.5: Quick Actions -->
+                            <div class="btn-group" role="group">
+                                <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                                    <i class="fas fa-ellipsis-v"></i> Actions
+                                </button>
+                                <div class="dropdown-menu dropdown-menu-right">
+                                    <a class="dropdown-item" href="#" id="exportForecastBtn">
+                                        <i class="fas fa-download mr-2"></i>Export Forecast Data
+                                    </a>
+                                    <a class="dropdown-item" href="#" id="setAlertBtn">
+                                        <i class="fas fa-bell mr-2"></i>Set Alert
+                                    </a>
+                                    <div class="dropdown-divider"></div>
+                                    <a class="dropdown-item" href="#" id="shareForecastBtn">
+                                        <i class="fas fa-share-alt mr-2"></i>Share Forecast
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Alert Container -->
+                    <div id="alert-container" class="row mb-4"></div>
+
+                    <!-- Phase 9: Forecast Health Status -->
+                    <div class="row mb-4">
+                        <div class="col-12">
+                            <div class="card shadow" id="forecast-health-card">
+                                <div class="card-header py-3 d-flex flex-row align-items-center justify-content-between">
+                                    <h6 class="m-0 font-weight-bold text-primary">
+                                        <i class="fas fa-heartbeat mr-2"></i>Forecast Health Status
+                                    </h6>
+                                    <span id="forecast-health-badge" class="badge badge-secondary">Checking...</span>
+                                </div>
+                                <div class="card-body">
+                                    <div class="row">
+                                        <div class="col-md-3">
+                                            <div class="text-center">
+                                                <div class="h4 mb-0" id="health-total-forecasts">-</div>
+                                                <div class="text-muted small">Total Forecasts</div>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <div class="text-center">
+                                                <div class="h4 mb-0 text-success" id="health-healthy-count">-</div>
+                                                <div class="text-muted small">Healthy</div>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <div class="text-center">
+                                                <div class="h4 mb-0 text-warning" id="health-stale-count">-</div>
+                                                <div class="text-muted small">Stale (>10 min)</div>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <div class="text-center">
+                                                <div class="h4 mb-0 text-danger" id="health-missing-count">-</div>
+                                                <div class="text-muted small">Missing</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="mt-3">
+                                        <div class="progress" style="height: 20px;">
+                                            <div id="health-coverage-bar" class="progress-bar" role="progressbar" style="width: 0%" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+                                                <span id="health-coverage-text">0%</span>
+                                            </div>
+                                        </div>
+                                        <div class="text-center small text-muted mt-1">Coverage</div>
+                                    </div>
+                                    <div id="health-details" class="mt-3" style="display: none;">
+                                        <small class="text-muted" id="health-details-text"></small>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Phase 9.5: Regime Consistency Meter -->
+                    <div class="row mb-4">
+                        <div class="col-12">
+                            <div class="card shadow">
+                                <div class="card-body">
+                                    <h6 class="card-title mb-3">
+                                        <i class="fas fa-chart-pie mr-2"></i>Regime Consistency
+                                        <span id="regime-consistency-badge" class="badge badge-secondary ml-2">Analyzing...</span>
+                                    </h6>
+                                    <div class="progress" style="height: 20px;">
+                                        <div id="regime-consistency-bar" class="progress-bar" role="progressbar" style="width: 0%" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+                                            <span id="regime-consistency-text" class="small">No data</span>
+                                        </div>
+                                    </div>
+                                    <div class="mt-2 small text-muted" id="regime-consistency-details">
+                                        Checking alignment across all timeframes...
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Symbol Selector -->
+                    <div class="row mb-4">
+                        <div class="col-12">
+                            <div class="card shadow">
+                                <div class="card-body">
+                                    <h6 class="card-title">Select Symbol</h6>
+                                    <div class="btn-group" role="group" id="symbolSelector">
+                                        <button type="button" class="btn btn-outline-primary active" data-symbol="ES">ES</button>
+                                        <button type="button" class="btn btn-outline-primary" data-symbol="NQ">NQ</button>
+                                        <button type="button" class="btn btn-outline-primary" data-symbol="RTY">RTY</button>
+                                        <button type="button" class="btn btn-outline-primary" data-symbol="CL">CL</button>
+                                        <button type="button" class="btn btn-outline-primary" data-symbol="GC">GC</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Forecast Cards Row - Short Timeframes -->
+                    <div class="row mb-4">
+                        <div class="col-xl-3 col-md-6 mb-4">
+                            <div class="card border-left-primary shadow h-100" id="forecast-card-5min">
+                                <div class="card-body">
+                                    <div class="row no-gutters align-items-center">
+                                        <div class="col mr-2">
+                                            <div class="text-xs font-weight-bold text-primary text-uppercase mb-1">
+                                                5-Minute
+                                            </div>
+                                            <div class="h6 mb-0 font-weight-bold text-gray-800" id="forecast-regime-5min">
+                                                <span class="badge badge-secondary">Loading...</span>
+                                                <!-- Phase 9.5: Regime Trend Indicator -->
+                                                <span id="forecast-trend-5min" class="ml-2" style="display: none;"></span>
+                                            </div>
+                                            <div class="small text-muted mt-1">
+                                                <span id="forecast-updated-5min">-</span>
+                                                <!-- Phase 9.5: Last Changed timestamp -->
+                                                <span id="forecast-changed-5min" class="ml-2" style="display: none;"></span>
+                                            </div>
+                                        </div>
+                                        <div class="col-auto">
+                                            <i class="fas fa-chart-line fa-2x text-gray-300"></i>
+                                        </div>
+                                    </div>
+                                    <div class="mt-2 small" id="forecast-details-5min" style="display: none;">
+                                        <div>ADX: <span id="forecast-adx-5min">-</span></div>
+                                        <div>Confidence: <span id="forecast-confidence-5min">-</span>%</div>
+                                        <div>ATR Ratio: <span id="forecast-atr-5min">-</span></div>
+                                        <!-- TIER-2 FIX #8: Regime Strength Gauge -->
+                                        <div class="mt-2" id="regime-strength-gauge-5min">
+                                            <div class="small text-muted mb-1">Regime Strength</div>
+                                            <div class="progress" style="height: 8px;">
+                                                <div class="gauge-fill progress-bar" role="progressbar" style="width: 0%"></div>
+                                            </div>
+                                            <div class="gauge-value text-center small mt-1">0</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-xl-3 col-md-6 mb-4">
+                            <div class="card border-left-info shadow h-100" id="forecast-card-15min">
+                                <div class="card-body">
+                                    <div class="row no-gutters align-items-center">
+                                        <div class="col mr-2">
+                                            <div class="text-xs font-weight-bold text-info text-uppercase mb-1">
+                                                15-Minute
+                                            </div>
+                                            <div class="h6 mb-0 font-weight-bold text-gray-800" id="forecast-regime-15min">
+                                                <span class="badge badge-secondary">Loading...</span>
+                                                <span id="forecast-trend-15min" class="ml-2" style="display: none;"></span>
+                                            </div>
+                                            <div class="small text-muted mt-1">
+                                                <span id="forecast-updated-15min">-</span>
+                                                <span id="forecast-changed-15min" class="ml-2" style="display: none;"></span>
+                                            </div>
+                                        </div>
+                                        <div class="col-auto">
+                                            <i class="fas fa-chart-line fa-2x text-gray-300"></i>
+                                        </div>
+                                    </div>
+                                    <div class="mt-2 small" id="forecast-details-15min" style="display: none;">
+                                        <div>ADX: <span id="forecast-adx-15min">-</span></div>
+                                        <div>Confidence: <span id="forecast-confidence-15min">-</span>%</div>
+                                        <div>ATR Ratio: <span id="forecast-atr-15min">-</span></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-xl-3 col-md-6 mb-4">
+                            <div class="card border-left-success shadow h-100" id="forecast-card-1hour">
+                                <div class="card-body">
+                                    <div class="row no-gutters align-items-center">
+                                        <div class="col mr-2">
+                                            <div class="text-xs font-weight-bold text-success text-uppercase mb-1">
+                                                1-Hour
+                                            </div>
+                                            <div class="h6 mb-0 font-weight-bold text-gray-800" id="forecast-regime-1hour">
+                                                <span class="badge badge-secondary">Loading...</span>
+                                                <span id="forecast-trend-1hour" class="ml-2" style="display: none;"></span>
+                                            </div>
+                                            <div class="small text-muted mt-1">
+                                                <span id="forecast-updated-1hour">-</span>
+                                                <span id="forecast-changed-1hour" class="ml-2" style="display: none;"></span>
+                                            </div>
+                                        </div>
+                                        <div class="col-auto">
+                                            <i class="fas fa-chart-line fa-2x text-gray-300"></i>
+                                        </div>
+                                    </div>
+                                    <div class="mt-2 small" id="forecast-details-1hour" style="display: none;">
+                                        <div>ADX: <span id="forecast-adx-1hour">-</span></div>
+                                        <div>Confidence: <span id="forecast-confidence-1hour">-</span>%</div>
+                                        <div>ATR Ratio: <span id="forecast-atr-1hour">-</span></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-xl-3 col-md-6 mb-4">
+                            <div class="card border-left-warning shadow h-100" id="forecast-card-4hour">
+                                <div class="card-body">
+                                    <div class="row no-gutters align-items-center">
+                                        <div class="col mr-2">
+                                            <div class="text-xs font-weight-bold text-warning text-uppercase mb-1">
+                                                4-Hour
+                                            </div>
+                                            <div class="h6 mb-0 font-weight-bold text-gray-800" id="forecast-regime-4hour">
+                                                <span class="badge badge-secondary">Loading...</span>
+                                                <span id="forecast-trend-4hour" class="ml-2" style="display: none;"></span>
+                                            </div>
+                                            <div class="small text-muted mt-1">
+                                                <span id="forecast-updated-4hour">-</span>
+                                                <span id="forecast-changed-4hour" class="ml-2" style="display: none;"></span>
+                                            </div>
+                                        </div>
+                                        <div class="col-auto">
+                                            <i class="fas fa-chart-line fa-2x text-gray-300"></i>
+                                        </div>
+                                    </div>
+                                    <div class="mt-2 small" id="forecast-details-4hour" style="display: none;">
+                                        <div>ADX: <span id="forecast-adx-4hour">-</span></div>
+                                        <div>Confidence: <span id="forecast-confidence-4hour">-</span>%</div>
+                                        <div>ATR Ratio: <span id="forecast-atr-4hour">-</span></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Forecast Cards Row - Daily and Longer -->
+                    <div class="row mb-4">
+                        <div class="col-xl-3 col-md-6 mb-4">
+                            <div class="card border-left-danger shadow h-100" id="forecast-card-daily">
+                                <div class="card-body">
+                                    <div class="row no-gutters align-items-center">
+                                        <div class="col mr-2">
+                                            <div class="text-xs font-weight-bold text-danger text-uppercase mb-1">
+                                                Daily
+                                            </div>
+                                            <div class="h6 mb-0 font-weight-bold text-gray-800" id="forecast-regime-daily">
+                                                <span class="badge badge-secondary">Loading...</span>
+                                                <span id="forecast-trend-daily" class="ml-2" style="display: none;"></span>
+                                            </div>
+                                            <div class="small text-muted mt-1">
+                                                <span id="forecast-updated-daily">-</span>
+                                                <span id="forecast-changed-daily" class="ml-2" style="display: none;"></span>
+                                            </div>
+                                        </div>
+                                        <div class="col-auto">
+                                            <i class="fas fa-calendar-day fa-2x text-gray-300"></i>
+                                        </div>
+                                    </div>
+                                    <div class="mt-2 small" id="forecast-details-daily" style="display: none;">
+                                        <div>ADX: <span id="forecast-adx-daily">-</span></div>
+                                        <div>Confidence: <span id="forecast-confidence-daily">-</span>%</div>
+                                        <div>ATR Ratio: <span id="forecast-atr-daily">-</span></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-xl-3 col-md-6 mb-4">
+                            <div class="card border-left-secondary shadow h-100" id="forecast-card-weekly">
+                                <div class="card-body">
+                                    <div class="row no-gutters align-items-center">
+                                        <div class="col mr-2">
+                                            <div class="text-xs font-weight-bold text-secondary text-uppercase mb-1">
+                                                Weekly
+                                            </div>
+                                            <div class="h6 mb-0 font-weight-bold text-gray-800" id="forecast-regime-weekly">
+                                                <span class="badge badge-secondary">Loading...</span>
+                                                <span id="forecast-trend-weekly" class="ml-2" style="display: none;"></span>
+                                            </div>
+                                            <div class="small text-muted mt-1">
+                                                <span id="forecast-updated-weekly">-</span>
+                                                <span id="forecast-changed-weekly" class="ml-2" style="display: none;"></span>
+                                            </div>
+                                        </div>
+                                        <div class="col-auto">
+                                            <i class="fas fa-calendar-week fa-2x text-gray-300"></i>
+                                        </div>
+                                    </div>
+                                    <div class="mt-2 small" id="forecast-details-weekly" style="display: none;">
+                                        <div>ADX: <span id="forecast-adx-weekly">-</span></div>
+                                        <div>Confidence: <span id="forecast-confidence-weekly">-</span>%</div>
+                                        <div>ATR Ratio: <span id="forecast-atr-weekly">-</span></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-xl-3 col-md-6 mb-4">
+                            <div class="card border-left-dark shadow h-100" id="forecast-card-monthly">
+                                <div class="card-body">
+                                    <div class="row no-gutters align-items-center">
+                                        <div class="col mr-2">
+                                            <div class="text-xs font-weight-bold text-dark text-uppercase mb-1">
+                                                Monthly
+                                            </div>
+                                            <div class="h6 mb-0 font-weight-bold text-gray-800" id="forecast-regime-monthly">
+                                                <span class="badge badge-secondary">Loading...</span>
+                                                <span id="forecast-trend-monthly" class="ml-2" style="display: none;"></span>
+                                            </div>
+                                            <div class="small text-muted mt-1">
+                                                <span id="forecast-updated-monthly">-</span>
+                                                <span id="forecast-changed-monthly" class="ml-2" style="display: none;"></span>
+                                            </div>
+                                        </div>
+                                        <div class="col-auto">
+                                            <i class="fas fa-calendar-alt fa-2x text-gray-300"></i>
+                                        </div>
+                                    </div>
+                                    <div class="mt-2 small" id="forecast-details-monthly" style="display: none;">
+                                        <div>ADX: <span id="forecast-adx-monthly">-</span></div>
+                                        <div>Confidence: <span id="forecast-confidence-monthly">-</span>%</div>
+                                        <div>ATR Ratio: <span id="forecast-atr-monthly">-</span></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-xl-3 col-md-6 mb-4">
+                            <div class="card border-left-info shadow h-100" id="forecast-card-quarterly">
+                                <div class="card-body">
+                                    <div class="row no-gutters align-items-center">
+                                        <div class="col mr-2">
+                                            <div class="text-xs font-weight-bold text-info text-uppercase mb-1">
+                                                Quarterly
+                                            </div>
+                                            <div class="h6 mb-0 font-weight-bold text-gray-800" id="forecast-regime-quarterly">
+                                                <span class="badge badge-secondary">Loading...</span>
+                                                <span id="forecast-trend-quarterly" class="ml-2" style="display: none;"></span>
+                                            </div>
+                                            <div class="small text-muted mt-1">
+                                                <span id="forecast-updated-quarterly">-</span>
+                                                <span id="forecast-changed-quarterly" class="ml-2" style="display: none;"></span>
+                                            </div>
+                                        </div>
+                                        <div class="col-auto">
+                                            <i class="fas fa-calendar fa-2x text-gray-300"></i>
+                                        </div>
+                                    </div>
+                                    <div class="mt-2 small" id="forecast-details-quarterly" style="display: none;">
+                                        <div>ADX: <span id="forecast-adx-quarterly">-</span></div>
+                                        <div>Confidence: <span id="forecast-confidence-quarterly">-</span>%</div>
+                                        <div>ATR Ratio: <span id="forecast-atr-quarterly">-</span></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Yearly Forecast Card (Full Width) -->
+                    <div class="row mb-4">
+                        <div class="col-xl-12 mb-4">
+                            <div class="card border-left-primary shadow h-100" id="forecast-card-yearly">
+                                <div class="card-body">
+                                    <div class="row no-gutters align-items-center">
+                                        <div class="col mr-2">
+                                            <div class="text-xs font-weight-bold text-primary text-uppercase mb-1">
+                                                Yearly Forecast
+                                            </div>
+                                            <div class="h5 mb-0 font-weight-bold text-gray-800" id="forecast-regime-yearly">
+                                                <span class="badge badge-secondary">Loading...</span>
+                                                <span id="forecast-trend-yearly" class="ml-2" style="display: none;"></span>
+                                            </div>
+                                            <div class="small text-muted mt-1">
+                                                <span id="forecast-updated-yearly">-</span>
+                                                <span id="forecast-changed-yearly" class="ml-2" style="display: none;"></span>
+                                            </div>
+                                        </div>
+                                        <div class="col-auto">
+                                            <i class="fas fa-calendar-check fa-3x text-gray-300"></i>
+                                        </div>
+                                    </div>
+                                    <div class="mt-3 row" id="forecast-details-yearly" style="display: none;">
+                                        <div class="col-md-3">
+                                            <div class="small text-muted">ADX</div>
+                                            <div class="h6" id="forecast-adx-yearly">-</div>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <div class="small text-muted">+DI</div>
+                                            <div class="h6" id="forecast-plusdi-yearly">-</div>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <div class="small text-muted">-DI</div>
+                                            <div class="h6" id="forecast-minusdi-yearly">-</div>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <div class="small text-muted">Confidence</div>
+                                            <div class="h6" id="forecast-confidence-yearly">-</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Phase 9.5: Historical Regime Chart -->
+                    <div class="row mb-4">
+                        <div class="col-xl-12">
+                            <div class="card shadow">
+                                <div class="card-header py-3">
+                                    <h6 class="m-0 font-weight-bold text-primary">
+                                        <i class="fas fa-chart-area mr-2"></i>Historical Regime Chart (24 Hours)
+                                    </h6>
+                                </div>
+                                <div class="card-body">
+                                    <canvas id="historicalRegimeChart" height="80"></canvas>
+                                    <div class="mt-2 small text-muted text-center">
+                                        Showing regime changes over the last 24 hours
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Phase 9.5: Multi-Symbol Comparison -->
+                    <div class="row mb-4">
+                        <div class="col-xl-12">
+                            <div class="card shadow">
+                                <div class="card-header py-3">
+                                    <h6 class="m-0 font-weight-bold text-primary">
+                                        <i class="fas fa-balance-scale mr-2"></i>Multi-Symbol Comparison
+                                    </h6>
+                                </div>
+                                <div class="card-body">
+                                    <div class="table-responsive">
+                                        <table class="table table-sm table-bordered" id="symbolComparisonTable">
+                                            <thead>
+                                                <tr>
+                                                    <th>Symbol</th>
+                                                    <th>5min</th>
+                                                    <th>15min</th>
+                                                    <th>1hour</th>
+                                                    <th>4hour</th>
+                                                    <th>Daily</th>
+                                                    <th>Weekly</th>
+                                                    <th>Monthly</th>
+                                                    <th>Alignment</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="symbolComparisonBody">
+                                                <!-- Populated by JavaScript -->
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                    <div class="mt-2 small text-muted">
+                                        <i class="fas fa-info-circle mr-1"></i>
+                                        Highlighted cells indicate divergence from ES (primary symbol)
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Phase 9.5: Confidence Heatmap -->
+                    <div class="row mb-4">
+                        <div class="col-xl-12">
+                            <div class="card shadow">
+                                <div class="card-header py-3">
+                                    <h6 class="m-0 font-weight-bold text-primary">
+                                        <i class="fas fa-th mr-2"></i>Confidence Heatmap
+                                    </h6>
+                                </div>
+                                <div class="card-body">
+                                    <div class="table-responsive">
+                                        <table class="table table-sm table-bordered text-center" id="confidenceHeatmapTable">
+                                            <thead>
+                                                <tr>
+                                                    <th>Symbol</th>
+                                                    <th>5min</th>
+                                                    <th>15min</th>
+                                                    <th>1hour</th>
+                                                    <th>4hour</th>
+                                                    <th>Daily</th>
+                                                    <th>Weekly</th>
+                                                    <th>Monthly</th>
+                                                    <th>Quarterly</th>
+                                                    <th>Yearly</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="confidenceHeatmapBody">
+                                                <!-- Populated by JavaScript -->
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                    <div class="mt-2 small text-muted text-center">
+                                        <span class="badge badge-success mr-2">High (>70%)</span>
+                                        <span class="badge badge-warning mr-2">Medium (40-70%)</span>
+                                        <span class="badge badge-danger">Low (<40%)</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Forecast Details Table (Optional - Expandable) -->
+                    <div class="row mb-4">
+                        <div class="col-xl-12">
+                            <div class="card shadow">
+                                <div class="card-header py-3">
+                                    <h6 class="m-0 font-weight-bold text-primary">
+                                        Detailed Forecast Metrics
+                                        <button class="btn btn-sm btn-link float-right" id="toggleDetailsBtn">
+                                            <i class="fas fa-chevron-down"></i> Show Details
+                                        </button>
+                                    </h6>
+                                </div>
+                                <div class="card-body" id="forecastDetailsTable" style="display: none;">
+                                    <div class="table-responsive">
+                                        <table class="table table-bordered" id="forecastTable">
+                                            <thead>
+                                                <tr>
+                                                    <th>Timeframe</th>
+                                                    <th>Regime</th>
+                                                    <th>ADX</th>
+                                                    <th>+DI</th>
+                                                    <th>-DI</th>
+                                                    <th>ATR Ratio</th>
+                                                    <th>Confidence</th>
+                                                    <th>Updated</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="forecastTableBody">
+                                                <!-- Populated by JavaScript -->
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <!-- /.container-fluid -->
+            </div>
+            <!-- End of Main Content -->
+        </div>
+        <!-- End of Content Wrapper -->
+    </div>
+    <!-- End of Page Wrapper -->
+
+    <%- include('../partials/footer') %>
+    <!-- Phase 9.5: Chart.js for Historical Regime Chart -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
+    <script src="/js/forecast-dashboard.js"></script>
+</body>
+</html>
+

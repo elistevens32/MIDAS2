@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<title>MIDAS.app - Strats Dashboard</title>
+<%- include('../partials/header') %>
+<body id="page-top">
+    <div id="wrapper">
+        <%- include('../partials/sidebar') %>
+    <!-- Content Wrapper -->
+    <div id="content-wrapper" class="d-flex flex-column">
+        <!-- Main Content -->
+        <div id="content">
+            <%- include('../partials/topbar') %>
+        <!-- Content Wrapper -->
+        <div id="content-wrapper" class="d-flex flex-column">
+            <!-- Main Content -->
+            <div id="content">
+                <div class="container-fluid">
+                    <h1>Strats Dashboard</h1>
+                </br>
+                <!-- Content Row -->
+                    <div class="row justify-content-center">
+                        <div class="col-lg-8">
+                            <div class="card shadow mb-4">
+                                <div class="card-header py-3">
+                                    <h6 class="m-0 font-weight-bold text-primary">Database Tables (Stub)</h6>
+                                </div>
+                                <div class="card-body">
+                                    <% if (typeof tables !== 'undefined' && tables.length > 0) { %>
+                                        <ul class="list-group">
+                                            <% tables.forEach(function(table) { %>
+                                                <li class="list-group-item d-flex justify-content-between align-items-center">
+                                                    <%= table.name %>
+                                                    <span class="badge badge-primary badge-pill"><%= table.count %> records</span>
+                                                </li>
+                                            <% }); %>
+                                        </ul>
+                                    <% } else { %>
+                                        <div class="alert alert-warning mt-4">No tables found in the database.</div>
+                                    <% } %>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <%- include('../partials/footer') %>
+</body>
+</html> 
