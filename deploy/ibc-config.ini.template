@@ -1,0 +1,61 @@
+# IBC Configuration Template
+# Copy to /opt/ibc/config.ini and fill in credentials
+#
+# CRITICAL SETTINGS FOR MIDAS:
+# - AcceptIncomingConnectionAction=accept (allow MIDAS to connect)
+# - AcceptNonBrokerageAccountWarning=yes (paper trading)
+# - MaintenanceResubmitOrders=no  <<< MIDAS OWNS RECOVERY
+#
+# See: https://github.com/IbcAlpha/IBC/blob/master/userguide.md
+
+[IBC]
+# Gateway mode (not TWS)
+TradingMode=paper
+# or: TradingMode=live
+
+# Login credentials (fill in)
+IbLoginId=YOUR_PAPER_USERNAME
+IbPassword=YOUR_PAPER_PASSWORD
+
+# CRITICAL: Accept API connections
+AcceptIncomingConnectionAction=accept
+
+# Paper trading warning
+AcceptNonBrokerageAccountWarning=yes
+
+# =============================================================
+# CRITICAL FOR MIDAS: Order recovery setting
+# =============================================================
+# MIDAS owns order recovery. Gateway must NOT resubmit orders
+# when connection is restored. Set to 'no'.
+#
+# This corresponds to the Gateway setting:
+# "Maintain and resubmit orders when connection is restored"
+# which MUST be DISABLED for MIDAS to work correctly.
+# =============================================================
+MaintenanceResubmitOrders=no
+
+# Existing positions warning (production: handle carefully)
+ExistingSessionDetectedAction=primary
+
+# Auto-restart settings
+# IBC restarts Gateway if it exits unexpectedly
+AutoRestart=yes
+AutoRestartTime=05:00
+
+# Close and restart at the daily reset time
+# Gateway resets around 23:45-00:15 ET
+CloseAndRestartAtTime=04:45
+
+# Logging
+LogComponents=never
+
+# Two-factor authentication
+# If enabled, IBC will pause for 2FA during login
+# Credential window in healthchecks handles this
+ReadOnlyLogin=no
+
+# API settings
+# These are configured in Gateway itself, but can be overridden
+# OverrideTwsApiPort=4002
+# LocalServerPort=4002

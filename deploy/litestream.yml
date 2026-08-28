@@ -1,0 +1,56 @@
+# Litestream Configuration for MIDAS
+#
+# Continuous replication of the SQLite database to a local replica.
+# The replica is on a different path with different ownership for safety.
+#
+# CRITICAL CONSTRAINTS:
+# 1. SQLite MUST be in WAL mode (PRAGMA journal_mode=WAL)
+# 2. Litestream starts BEFORE MIDAS and stops AFTER it
+# 3. Replica is owned by root, database by midas user
+# 4. NEVER copy a live SQLite file directly
+# 5. NEVER run VACUUM on live database while replicating (forces full resync)
+#
+# Freshness is monitored via checkpoint-interval and sync-interval.
+# Alert if replica falls behind by more than retention period.
+
+# Access token for metrics (optional)
+# access-token: ${LITESTREAM_ACCESS_TOKEN}
+
+dbs:
+  - path: /opt/midas/data/midas.db
+
+    # Replicas - local path for now, S3 can be added post-MVP
+    replicas:
+      - name: local
+        type: file
+        # Replica on different path with different ownership (root:root)
+        # This prevents accidental modification by the midas user
+        path: /var/backups/midas/replica
+
+        # Replication settings
+        # sync-interval: How often to sync WAL frames (default 1s)
+        # Lower values = fresher replica, higher I/O
+        sync-interval: 1s
+
+        # Retention: How long to keep WAL segments
+        # Must be longer than any expected outage
+        retention: 72h
+
+        # Checkpoint interval: How often to checkpoint WAL to main DB
+        # This creates restore points
+        retention-check-interval: 1h
+
+        # Snapshot interval: How often to create full snapshots
+        # Snapshots enable faster restores
+        snapshot-interval: 24h
+
+        # Validation: Verify integrity after snapshot
+        validation-interval: 24h
+
+# Logging
+logging:
+  level: info
+  format: text
+
+# Metrics (optional - for monitoring)
+# addr: ":9090"

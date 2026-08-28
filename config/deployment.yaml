@@ -1,0 +1,129 @@
+# Deployment Configuration
+# Paths, service names, and deployment settings
+#
+# This file documents the expected paths on the VPS
+# Referenced by deploy scripts and systemd units
+
+# Service configuration
+services:
+  gateway:
+    name: ibc-gateway
+    unit_file: /etc/systemd/system/ibc-gateway.service
+    user: midas
+
+  litestream:
+    name: litestream
+    unit_file: /etc/systemd/system/litestream.service
+    user: root  # Litestream runs as root for replica access
+    config: /opt/midas/deploy/litestream.yml
+
+  midas:
+    name: midas
+    unit_file: /etc/systemd/system/midas.service
+    user: midas
+    # TimeoutStopSec must exceed this
+    shutdown_drain_timeout_sec: 30
+    # MIDAS depends on Litestream (hard dependency)
+    # MIDAS orders after Gateway (no dependency, just ordering)
+
+# Paths
+paths:
+  # MIDAS installation
+  midas_home: /opt/midas
+  midas_bin: /opt/midas/src/index.js
+  midas_config: /opt/midas/config
+  midas_data: /opt/midas/data
+  midas_logs: /opt/midas/logs
+
+  # IBC and Gateway
+  ibc_home: /opt/ibc
+  ibc_config: /opt/ibc/config.ini
+  ibc_scripts: /opt/ibc/scripts
+  tws_home: /opt/Jts
+  tws_settings: /home/midas/Jts
+
+  # Database
+  database: /opt/midas/data/midas.db
+
+  # Litestream replica (Phase 3B.3)
+  # Different path and ownership than database for safety
+  replica_path: /var/backups/midas/replica
+  replica_owner: root:root
+  replica_permissions: "700"
+
+  # Snapshots (created by create-snapshot.sh)
+  snapshots_path: /var/backups/midas/snapshots
+
+  # Code backups (created by deploy.sh)
+  code_backup_path: /var/backups/midas/code
+
+  # Logs
+  log_directory: /opt/midas/logs
+  log_rotation_config: /etc/logrotate.d/midas
+  deploy_log: /var/log/midas/deploy.log
+  restore_log: /var/log/midas/restore.log
+
+# Ports
+ports:
+  gateway_paper: 4002
+  gateway_live: 4001
+  # TWS ports (not used, Gateway only)
+  tws_paper: 7497
+  tws_live: 7496
+
+# Healthchecks
+healthchecks:
+  # Subsystem ping URLs (fill in from healthchecks.io)
+  process: ""
+  broker: ""
+  data: ""
+  scheduler: ""
+  database: ""
+  notifications: ""
+
+# Restart policy limits
+restart_limits:
+  max_restarts: 5
+  interval_sec: 300
+
+# Gateway restart window (UTC)
+# Gateway resets daily around 23:45-00:15 ET
+gateway_restart_window:
+  start_hour: 4
+  start_minute: 45
+  duration_minutes: 30
+
+# Credential window (UTC)
+# Weekly window for 2FA if needed
+credential_window:
+  day_of_week: 0  # Sunday
+  start_hour: 5
+  start_minute: 0
+  duration_minutes: 120
+
+# Litestream replication settings
+litestream:
+  # Sync interval: how often to replicate WAL frames
+  sync_interval: 1s
+  # Retention: how long to keep WAL segments
+  retention: 72h
+  # Snapshot interval: how often to create full snapshots
+  snapshot_interval: 24h
+  # Max lag before alerting (seconds)
+  max_lag_seconds: 300
+
+# SQLite settings
+sqlite:
+  # CRITICAL: Must be WAL mode for Litestream
+  journal_mode: wal
+  # CRITICAL: Do NOT run VACUUM while replicating (forces full resync)
+  # Use VACUUM INTO for snapshots instead
+
+# Deployment settings
+deployment:
+  # Shutdown timeout for graceful exit
+  shutdown_timeout_sec: 45
+  # Number of code backups to keep
+  max_code_backups: 10
+  # Number of snapshots to keep
+  max_snapshots: 14

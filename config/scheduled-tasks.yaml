@@ -1,0 +1,359 @@
+# yaml-language-server: $schema=schemas/scheduled-tasks.schema.json
+#
+# MIDAS v2 Scheduled Tasks Configuration
+# ═══════════════════════════════════════════════════════════════════════════════
+#
+# This file defines all 30 MVP recurring tasks. Each task has a schedule
+# expression, a catch-up policy, and an optional failure policy.
+#
+# ───────────────────────────────────────────────────────────────────────────────
+# SCHEDULE EXPRESSION FORMS
+# ───────────────────────────────────────────────────────────────────────────────
+#
+# 1. CRON EXPRESSIONS (5 fields: minute hour day month day-of-week)
+#
+#    Field        Allowed Values
+#    ─────        ──────────────
+#    minute       0-59
+#    hour         0-23 (UTC!)
+#    day          1-31
+#    month        1-12
+#    day-of-week  0-6 (0=Sunday)
+#
+#    Special characters:
+#    *    any value
+#    ,    value list (1,3,5)
+#    -    range (1-5)
+#    /    step (*/15 = every 15)
+#
+#    Examples:
+#    "30 13 * * 1-5"    → 1:30 PM UTC, Monday-Friday
+#                         (9:30 AM ET during DST, 8:30 AM ET standard time)
+#    "0 21 * * 1-5"     → 9:00 PM UTC, Monday-Friday
+#                         (5:00 PM ET during DST, 4:00 PM ET standard time)
+#    "0 6 * * 0"        → 6:00 AM UTC every Sunday
+#    "*/5 * * * *"      → every 5 minutes
+#    "0 0 1 * *"        → midnight UTC on the 1st of each month
+#
+# 2. SESSION-RELATIVE EXPRESSIONS
+#
+#    Format: (open|close)(+|-)(\d+)(m|h|s)
+#
+#    Anchors:
+#    open   → market open time (varies by symbol and day)
+#    close  → market close time (varies by symbol, adjusts for half days)
+#
+#    Examples (US equities, regular session):
+#    "open+0m"          → 9:30 AM ET (market open)
+#    "open+30m"         → 10:00 AM ET
+#    "open+2h"          → 11:30 AM ET
+#    "close-30m"        → 3:30 PM ET (or 12:30 PM on half days!)
+#    "close-0m"         → 4:00 PM ET (market close)
+#
+#    HALF DAY ADJUSTMENT:
+#    On early close days (e.g., day before July 4th), session ends at 1:00 PM ET.
+#    "close-30m" would resolve to 12:30 PM, not 3:30 PM.
+#    This is intentional - session-relative expressions track the session.
+#
+# ───────────────────────────────────────────────────────────────────────────────
+# SESSION PHASES (from Specifications §13)
+# ───────────────────────────────────────────────────────────────────────────────
+#
+# Phase         Default Boundary           Notes
+# ─────         ─────────────────          ─────
+# preOpen       Before market open         No trading
+# openingDrive  open+0m to open+120m       First 2 hours, high activity
+# midday        open+120m to close-90m     Lower volatility period
+# powerHour     close-90m to close-30m     Increasing activity
+# close         close-30m to close         Final 30 minutes
+# afterHours    After market close         No trading
+# closed        Weekend, holiday           Market not open
+#
+# ───────────────────────────────────────────────────────────────────────────────
+# CATCH-UP POLICIES
+# ───────────────────────────────────────────────────────────────────────────────
+#
+# When MIDAS restarts and discovers a task was missed, the policy determines
+# what happens:
+#
+# skip (default)
+#   Task is not run. Next scheduled time is calculated. No escalation.
+#   Use for: informational tasks, non-critical maintenance, logging
+#   Example: A missed 5-minute heartbeat log is just skipped.
+#
+# run_late
+#   Task runs immediately, even though it's late. No escalation.
+#   Use for: important but not critical tasks that should still execute
+#   Example: A missed daily summary should still generate, even if late.
+#
+# reduce_only
+#   Task does NOT run. System escalates to reduce_only mode.
+#   Use for: critical safety tasks where missing execution is dangerous
+#   Example: A missed reconciliation check is a safety concern.
+#
+# ───────────────────────────────────────────────────────────────────────────────
+# FAILURE POLICIES (optional)
+# ───────────────────────────────────────────────────────────────────────────────
+#
+# What happens when a task throws an error:
+#
+# retry:
+#   max_attempts: 3
+#   backoff_ms: 1000
+#   on_failure: alert|reduce_only
+#
+# ═══════════════════════════════════════════════════════════════════════════════
+
+tasks:
+  # ─────────────────────────────────────────────────────────────────────────────
+  # SESSION LIFECYCLE (6 tasks)
+  # ─────────────────────────────────────────────────────────────────────────────
+
+  - id: session_open_prep
+    name: session_open_prep
+    description: Prepare for market open - verify connections, warm caches
+    schedule: "open-15m"
+    catch_up_policy: skip
+    enabled: true
+
+  - id: session_open
+    name: session_open
+    description: Market open - enable trading, start bar subscriptions
+    schedule: "open+0m"
+    catch_up_policy: run_late
+    enabled: true
+
+  - id: session_close_warning
+    name: session_close_warning
+    description: Market close approaching - 30 minute warning
+    schedule: "close-30m"
+    catch_up_policy: skip
+    enabled: true
+
+  - id: session_close
+    name: session_close
+    description: Market close - stop new entries, finalize positions
+    schedule: "close+0m"
+    catch_up_policy: run_late
+    enabled: true
+
+  - id: post_session_reconcile
+    name: post_session_reconcile
+    description: Post-close reconciliation against broker
+    schedule: "close+5m"
+    catch_up_policy: run_late
+    enabled: true
+
+  - id: daily_summary
+    name: daily_summary
+    description: Generate and send daily trading summary
+    schedule: "close+30m"
+    catch_up_policy: run_late
+    enabled: true
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # RECONCILIATION (4 tasks)
+  # ─────────────────────────────────────────────────────────────────────────────
+
+  - id: reconcile_positions_1
+    name: reconcile_positions
+    description: Position reconciliation - first check of session
+    schedule: "open+30m"
+    catch_up_policy: reduce_only
+    enabled: true
+
+  - id: reconcile_positions_2
+    name: reconcile_positions
+    description: Position reconciliation - midday check
+    schedule: "open+3h"
+    catch_up_policy: reduce_only
+    enabled: true
+
+  - id: reconcile_positions_3
+    name: reconcile_positions
+    description: Position reconciliation - afternoon check
+    schedule: "close-60m"
+    catch_up_policy: reduce_only
+    enabled: true
+
+  - id: reconcile_orders
+    name: reconcile_orders
+    description: Order state reconciliation against broker
+    schedule: "*/30 13-21 * * 1-5"
+    catch_up_policy: run_late
+    enabled: true
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # HEALTH AND MONITORING (6 tasks)
+  # ─────────────────────────────────────────────────────────────────────────────
+
+  - id: healthcheck_ping
+    name: healthcheck_ping
+    description: Ping all healthchecks.io endpoints
+    schedule: "*/5 * * * *"
+    catch_up_policy: skip
+    enabled: true
+
+  - id: connection_health
+    name: connection_health
+    description: Verify broker connection is alive and responsive
+    schedule: "*/1 * * * *"
+    catch_up_policy: skip
+    enabled: true
+
+  - id: system_metrics
+    name: system_metrics
+    description: Record system metrics (memory, event loop lag)
+    schedule: "*/5 * * * *"
+    catch_up_policy: skip
+    enabled: true
+
+  - id: account_snapshot
+    name: account_snapshot
+    description: Snapshot account values (equity, margin, P&L)
+    schedule: "*/15 13-21 * * 1-5"
+    catch_up_policy: skip
+    enabled: true
+
+  - id: memory_check
+    name: memory_check
+    description: Check memory usage, alert if threshold exceeded
+    schedule: "*/10 * * * *"
+    catch_up_policy: skip
+    enabled: true
+
+  - id: stale_data_check
+    name: stale_data_check
+    description: Check for stale market data, escalate if detected
+    schedule: "*/1 13-21 * * 1-5"
+    catch_up_policy: reduce_only
+    enabled: true
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # DATA MAINTENANCE (5 tasks)
+  # ─────────────────────────────────────────────────────────────────────────────
+
+  - id: calendar_fetch
+    name: calendar_fetch
+    description: Fetch and validate exchange calendar data
+    schedule: "0 6 * * 0"
+    catch_up_policy: run_late
+    enabled: true
+
+  - id: contract_refresh
+    name: contract_refresh
+    description: Refresh contract details for all instruments
+    schedule: "0 6 * * 1-5"
+    catch_up_policy: run_late
+    enabled: true
+
+  - id: bar_retention_cleanup
+    name: bar_retention_cleanup
+    description: Purge bars older than retention window
+    schedule: "0 7 * * 0"
+    catch_up_policy: skip
+    enabled: true
+
+  - id: journal_cleanup
+    name: journal_cleanup
+    description: Purge completed journal entries older than retention
+    schedule: "0 7 * * 0"
+    catch_up_policy: skip
+    enabled: true
+
+  - id: notification_log_cleanup
+    name: notification_log_cleanup
+    description: Purge old notification log entries
+    schedule: "0 7 1 * *"
+    catch_up_policy: skip
+    enabled: true
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # BACKUP AND DURABILITY (3 tasks)
+  # ─────────────────────────────────────────────────────────────────────────────
+
+  - id: database_backup_hourly
+    name: database_backup
+    description: Hourly database backup during trading hours
+    schedule: "0 13-21 * * 1-5"
+    catch_up_policy: skip
+    enabled: true
+
+  - id: database_backup_daily
+    name: database_backup
+    description: Full daily database backup
+    schedule: "0 5 * * *"
+    catch_up_policy: run_late
+    enabled: true
+
+  - id: backup_verify
+    name: backup_verify
+    description: Verify most recent backup is readable
+    schedule: "0 8 * * *"
+    catch_up_policy: run_late
+    enabled: true
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # NOTIFICATIONS AND REPORTING (3 tasks)
+  # ─────────────────────────────────────────────────────────────────────────────
+
+  - id: outbox_drain
+    name: outbox_drain
+    description: Drain pending notifications from outbox
+    schedule: "*/1 * * * *"
+    catch_up_policy: skip
+    enabled: true
+
+  - id: escalation_check
+    name: escalation_check
+    description: Check for unacknowledged alerts needing escalation
+    schedule: "*/5 * * * *"
+    catch_up_policy: skip
+    enabled: true
+
+  - id: weekly_report
+    name: weekly_report
+    description: Generate and send weekly trading report
+    schedule: "0 18 * * 5"
+    catch_up_policy: run_late
+    enabled: true
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # CREDENTIAL AND MAINTENANCE WINDOWS (2 tasks)
+  # ─────────────────────────────────────────────────────────────────────────────
+
+  # IBKR requires weekly credential refresh. The TWS/Gateway session expires
+  # every Sunday and must be restarted. This maintenance window is scheduled
+  # to provide time for manual intervention if auto-restart fails.
+  #
+  # The window is Sunday 6:00 AM UTC (2:00 AM ET during DST, 1:00 AM ET standard).
+  # This is during overnight hours when markets are closed.
+
+  - id: credential_window_start
+    name: credential_window
+    description: |
+      Weekly credential maintenance window start.
+      IBKR TWS/Gateway requires weekly restart. This window allows the restart
+      to occur before the next trading session. If auto-restart fails, manual
+      intervention is expected during this window.
+    schedule: "0 6 * * 0"
+    catch_up_policy: run_late
+    enabled: true
+
+  - id: credential_window_end
+    name: credential_window_end
+    description: Credential maintenance window ends - verify connection restored
+    schedule: "0 8 * * 0"
+    catch_up_policy: reduce_only
+    enabled: true
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # AUTONOMY METRICS (1 task)
+  # ─────────────────────────────────────────────────────────────────────────────
+
+  - id: autonomy_metrics_daily
+    name: autonomy_metrics
+    description: Calculate and record daily autonomy metrics
+    schedule: "0 22 * * 1-5"
+    catch_up_policy: run_late
+    enabled: true

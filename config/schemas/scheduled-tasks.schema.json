@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MIDAS Scheduled Tasks Configuration",
+  "description": "Configuration for all recurring scheduled tasks in MIDAS",
+  "type": "object",
+  "required": ["tasks"],
+  "properties": {
+    "tasks": {
+      "type": "array",
+      "description": "Array of scheduled task definitions",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "schedule", "catch_up_policy"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique task identifier",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "name": {
+            "type": "string",
+            "description": "Task handler name (maps to registered handler)"
+          },
+          "description": {
+            "type": "string",
+            "description": "Human-readable description of what the task does"
+          },
+          "schedule": {
+            "type": "string",
+            "description": "Cron expression (5 fields) or session-relative expression",
+            "examples": [
+              "30 13 * * 1-5",
+              "*/5 * * * *",
+              "open+30m",
+              "close-30m"
+            ]
+          },
+          "catch_up_policy": {
+            "type": "string",
+            "enum": ["skip", "run_late", "reduce_only"],
+            "description": "What to do if the task was missed (skip=ignore, run_late=execute, reduce_only=escalate)"
+          },
+          "failure_policy": {
+            "type": "object",
+            "description": "Optional failure handling configuration",
+            "properties": {
+              "retry": {
+                "type": "object",
+                "properties": {
+                  "max_attempts": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10,
+                    "default": 3
+                  },
+                  "backoff_ms": {
+                    "type": "integer",
+                    "minimum": 100,
+                    "maximum": 60000,
+                    "default": 1000
+                  },
+                  "on_failure": {
+                    "type": "string",
+                    "enum": ["alert", "reduce_only"],
+                    "default": "alert"
+                  }
+                }
+              }
+            }
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the task is enabled",
+            "default": true
+          }
+        }
+      }
+    }
+  }
+}

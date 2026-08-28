@@ -1,0 +1,68 @@
+# MIDAS systemd unit
+# Algorithmic trading system - connects to IB Gateway
+#
+# ORDERING:
+# - After= and Requires= litestream.service (hard dependency)
+#   Litestream MUST be running for replication
+# - After= ibc-gateway.service (ordering only, no dependency)
+#   MIDAS retries Gateway connection, doesn't fail on Gateway unavailability
+#
+# Restart policy is BOUNDED to prevent crash loops
+
+[Unit]
+Description=MIDAS Algorithmic Trading System
+Documentation=file:///opt/midas/docs/RUNBOOK.md
+After=network-online.target litestream.service ibc-gateway.service
+Wants=network-online.target
+Requires=litestream.service
+# NOTE: Requires= for litestream (replication is mandatory)
+# NOTE: No Requires= for ibc-gateway.service (MIDAS retries connection)
+
+[Service]
+Type=simple
+User=midas
+Group=midas
+
+# Environment
+Environment=NODE_ENV=production
+EnvironmentFile=/opt/midas/config/.env
+
+# Working directory
+WorkingDirectory=/opt/midas
+
+# Start command
+ExecStart=/usr/bin/node /opt/midas/src/index.js
+
+# Graceful shutdown: SIGTERM, then wait
+# TimeoutStopSec MUST exceed the configured shutdown drain timeout
+# Default drain timeout is 30s, so allow 45s
+TimeoutStopSec=45
+
+# Restart policy: bounded to prevent crash loops
+# on-failure: restart only on non-zero exit, not on SIGTERM
+Restart=on-failure
+RestartSec=10
+
+# Rate limiting: max 5 restarts in 5 minutes
+# After hitting limit, service enters failed state (requires manual intervention)
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+# Resource limits
+MemoryMax=512M
+CPUQuota=50%
+
+# Security hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/opt/midas/data /opt/midas/logs
+PrivateTmp=true
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=midas
+
+[Install]
+WantedBy=multi-user.target

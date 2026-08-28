@@ -1,0 +1,215 @@
+'use strict';
+
+/**
+ * Position Sizer - Phase 9.2
+ *
+ * THIN (NOT STUB): Real formula, uses actual account equity.
+ * A stub would return 1; this uses a real sizing calculation.
+ *
+ * For Phase 9, equity input is from account state.
+ * Phase 12 expands to full risk-based sizing.
+ *
+ * Formula (simplified for Phase 9):
+ * targetShares = (equity * riskPercent / stopDistanceCents) * normalizedTarget
+ *
+ * For walking skeleton, we use a simpler formula:
+ * maxShares = equity / pricePerShare
+ * targetShares = maxShares * normalizedTarget
+ */
+
+const clock = require('../core/clock');
+
+// Configuration (sensible defaults)
+let config = {
+  // Maximum position as fraction of equity (0.1 = 10%)
+  maxPositionPercent: 0.10,
+
+  // Minimum shares to trade (below this, no action)
+  minShares: 1,
+
+  // Default price per share in cents (for estimation when no price available)
+  defaultPriceCents: 10000, // $100
+
+  // Fixed equity override for testing (null = use account state)
+  fixedEquityCents: null
+};
+
+/**
+ * Configure the sizer.
+ *
+ * @param {Object} newConfig - Configuration
+ */
+function configure(newConfig) {
+  if (newConfig.maxPositionPercent !== undefined) {
+    if (newConfig.maxPositionPercent <= 0 || newConfig.maxPositionPercent > 1) {
+      throw new Error('maxPositionPercent must be > 0 and <= 1');
+    }
+    config.maxPositionPercent = newConfig.maxPositionPercent;
+  }
+
+  if (newConfig.minShares !== undefined) {
+    if (newConfig.minShares < 1) {
+      throw new Error('minShares must be >= 1');
+    }
+    config.minShares = Math.floor(newConfig.minShares);
+  }
+
+  if (newConfig.defaultPriceCents !== undefined) {
+    config.defaultPriceCents = newConfig.defaultPriceCents;
+  }
+
+  if (newConfig.fixedEquityCents !== undefined) {
+    config.fixedEquityCents = newConfig.fixedEquityCents;
+  }
+}
+
+/**
+ * Calculate position size.
+ *
+ * REAL FORMULA (not a stub):
+ * 1. Get equity from account state (or fixed value for testing)
+ * 2. Calculate max position in shares
+ * 3. Apply normalized target
+ * 4. Round to whole shares
+ * 5. Calculate delta from current position
+ *
+ * @param {Object} context - Evaluation context
+ * @param {Object} signal - Signal with normalizedTarget
+ * @returns {Object} Sizing result
+ */
+function calculate(context, signal) {
+  const now = clock.now();
+
+  // Get equity
+  const equityCents = getEquity(context);
+  if (equityCents === null) {
+    return {
+      valid: false,
+      reason: 'No valid equity available',
+      targetShares: 0,
+      currentShares: context.position?.quantity || 0,
+      deltaShares: 0
+    };
+  }
+
+  // Get estimated price
+  const priceCents = getEstimatedPrice(context);
+
+  // Calculate max shares we could hold
+  // maxValue = equity * maxPositionPercent
+  // maxShares = maxValue / pricePerShare
+  const maxValueCents = equityCents * config.maxPositionPercent;
+  const maxShares = Math.floor(maxValueCents / priceCents);
+
+  // Apply normalized target (-1.0 to +1.0)
+  // normalizedTarget of 1.0 = full long position
+  // normalizedTarget of -1.0 = full short position
+  // normalizedTarget of 0.5 = half position
+  const normalizedTarget = signal.normalizedTarget;
+  const targetShares = Math.floor(maxShares * normalizedTarget);
+
+  // Get current position
+  const currentShares = context.position?.quantity || 0;
+
+  // Calculate delta
+  const deltaShares = targetShares - currentShares;
+
+  // Check minimum threshold
+  if (Math.abs(deltaShares) < config.minShares) {
+    return {
+      valid: true,
+      targetShares,
+      currentShares,
+      deltaShares: 0, // Below minimum, no action
+      reason: `Delta ${deltaShares} below minimum ${config.minShares}`,
+      sizing: {
+        equityCents,
+        maxShares,
+        normalizedTarget,
+        priceCents
+      }
+    };
+  }
+
+  return {
+    valid: true,
+    targetShares,
+    currentShares,
+    deltaShares,
+    sizing: {
+      equityCents,
+      maxShares,
+      normalizedTarget,
+      priceCents
+    }
+  };
+}
+
+/**
+ * Get equity for sizing.
+ *
+ * Uses fixed equity if configured (for testing),
+ * otherwise uses account state.
+ *
+ * @param {Object} context - Evaluation context
+ * @returns {number|null} Equity in cents
+ */
+function getEquity(context) {
+  // Use fixed equity if configured (for Phase 9 testing)
+  if (config.fixedEquityCents !== null) {
+    return config.fixedEquityCents;
+  }
+
+  // Use account state
+  if (context.account && context.account.isValid) {
+    return context.account.equityCents;
+  }
+
+  return null;
+}
+
+/**
+ * Get estimated price for sizing.
+ *
+ * Uses last bar close if available, otherwise default.
+ *
+ * @param {Object} context - Evaluation context
+ * @returns {number} Price in cents
+ */
+function getEstimatedPrice(context) {
+  // Try to get from bars
+  if (context.bars && context.bars.m1 && context.bars.m1.length > 0) {
+    const lastBar = context.bars.m1[context.bars.m1.length - 1];
+    if (lastBar.close_cents) {
+      return lastBar.close_cents;
+    }
+  }
+
+  return config.defaultPriceCents;
+}
+
+/**
+ * Reset to default configuration (for testing).
+ */
+function reset() {
+  config = {
+    maxPositionPercent: 0.10,
+    minShares: 1,
+    defaultPriceCents: 10000,
+    fixedEquityCents: null
+  };
+}
+
+/**
+ * Get current configuration.
+ */
+function getConfig() {
+  return { ...config };
+}
+
+module.exports = {
+  calculate,
+  configure,
+  reset,
+  getConfig
+};

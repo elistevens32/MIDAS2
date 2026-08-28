@@ -1,0 +1,53 @@
+# Litestream systemd unit
+# Continuous SQLite replication for MIDAS database
+#
+# ORDERING:
+# - Litestream starts BEFORE MIDAS (midas.service Requires= and After= this)
+# - Litestream stops AFTER MIDAS (automatic via Requires= dependency)
+#
+# This ensures:
+# - Replication is active before any writes occur
+# - Final WAL frames are captured before Litestream exits
+
+[Unit]
+Description=Litestream SQLite Replication
+Documentation=https://litestream.io/reference/config/
+After=local-fs.target
+Before=midas.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+
+# Litestream runs as root to access replica path
+# Database is read via WAL which doesn't require write access
+
+# Configuration
+Environment=LITESTREAM_CONFIG=/opt/midas/deploy/litestream.yml
+
+# Ensure replica directory exists with correct ownership
+ExecStartPre=/bin/mkdir -p /var/backups/midas/replica
+ExecStartPre=/bin/chown root:root /var/backups/midas/replica
+ExecStartPre=/bin/chmod 700 /var/backups/midas/replica
+
+# Start replication
+ExecStart=/usr/bin/litestream replicate -config /opt/midas/deploy/litestream.yml
+
+# Graceful shutdown - allow time for final sync
+TimeoutStopSec=30
+KillSignal=SIGTERM
+
+# Restart on failure, but not indefinitely
+Restart=on-failure
+RestartSec=5
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=litestream
+
+[Install]
+WantedBy=multi-user.target

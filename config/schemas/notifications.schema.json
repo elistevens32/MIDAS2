@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "notifications.schema.json",
+  "title": "MIDAS Notifications Configuration",
+  "description": "Configuration for the notification system including Telegram, routing, deduplication, and quiet hours",
+  "type": "object",
+  "required": ["telegram", "routing", "dedup", "quietHours", "outbox"],
+  "properties": {
+    "telegram": {
+      "type": "object",
+      "description": "Telegram bot configuration",
+      "required": ["botToken", "chatId"],
+      "properties": {
+        "botToken": {
+          "type": "string",
+          "description": "Telegram bot token from BotFather"
+        },
+        "chatId": {
+          "type": "string",
+          "description": "Primary chat ID to send notifications to"
+        },
+        "allowedChatIds": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Additional authorized chat IDs for commands"
+        },
+        "parseMode": {
+          "type": "string",
+          "enum": ["HTML", "Markdown", "MarkdownV2"],
+          "default": "HTML",
+          "description": "Message formatting mode"
+        },
+        "disableNotification": {
+          "type": "boolean",
+          "default": false,
+          "description": "Send non-critical messages silently"
+        }
+      }
+    },
+    "routing": {
+      "type": "object",
+      "description": "Severity-based routing configuration",
+      "properties": {
+        "info": { "$ref": "#/$defs/routingRule" },
+        "warning": { "$ref": "#/$defs/routingRule" },
+        "error": { "$ref": "#/$defs/routingRule" },
+        "critical": { "$ref": "#/$defs/routingRule" }
+      }
+    },
+    "dedup": {
+      "type": "object",
+      "description": "Deduplication settings to prevent alert storms",
+      "properties": {
+        "defaultWindowSec": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 300,
+          "description": "Default suppression window in seconds"
+        },
+        "windowsBySeverity": {
+          "type": "object",
+          "properties": {
+            "info": { "type": "integer", "minimum": 1 },
+            "warning": { "type": "integer", "minimum": 1 },
+            "error": { "type": "integer", "minimum": 1 },
+            "critical": { "type": "integer", "minimum": 1 }
+          },
+          "description": "Per-severity suppression windows in seconds"
+        },
+        "maxSuppressedBeforeForce": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 10,
+          "description": "Force send after this many suppressed alerts"
+        }
+      }
+    },
+    "quietHours": {
+      "type": "object",
+      "description": "Quiet hours configuration to suppress non-critical notifications",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable quiet hours"
+        },
+        "start": {
+          "type": "string",
+          "pattern": "^([01]?[0-9]|2[0-3]):[0-5][0-9]$",
+          "description": "Start time in 24h format (UTC)"
+        },
+        "end": {
+          "type": "string",
+          "pattern": "^([01]?[0-9]|2[0-3]):[0-5][0-9]$",
+          "description": "End time in 24h format (UTC)"
+        },
+        "daysOfWeek": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          },
+          "description": "Days to apply quiet hours (0=Sunday, 6=Saturday)"
+        }
+      }
+    },
+    "escalation": {
+      "type": "object",
+      "description": "Escalation settings for unacknowledged critical alerts",
+      "properties": {
+        "intervalSec": {
+          "type": "integer",
+          "minimum": 60,
+          "default": 300,
+          "description": "Seconds before re-sending unacknowledged critical"
+        },
+        "maxAttempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 3,
+          "description": "Maximum escalation attempts"
+        },
+        "prefix": {
+          "type": "string",
+          "default": "[ESCALATION]",
+          "description": "Prefix for escalation messages"
+        }
+      }
+    },
+    "outbox": {
+      "type": "object",
+      "description": "Durable message queue settings",
+      "properties": {
+        "maxSize": {
+          "type": "integer",
+          "minimum": 10,
+          "default": 1000,
+          "description": "Maximum messages in outbox before dropping"
+        },
+        "drainIntervalMs": {
+          "type": "integer",
+          "minimum": 100,
+          "default": 1000,
+          "description": "Drain loop interval in milliseconds"
+        },
+        "initialRetryDelayMs": {
+          "type": "integer",
+          "minimum": 100,
+          "default": 1000,
+          "description": "Initial retry delay in milliseconds"
+        },
+        "maxRetryDelayMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "default": 60000,
+          "description": "Maximum retry delay in milliseconds"
+        },
+        "backoffMultiplier": {
+          "type": "number",
+          "minimum": 1.1,
+          "default": 2,
+          "description": "Exponential backoff multiplier"
+        },
+        "maxRetries": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 10,
+          "description": "Maximum retry attempts before giving up"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "routingRule": {
+      "type": "object",
+      "properties": {
+        "channels": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Channels to route to"
+        },
+        "respectQuietHours": {
+          "type": "boolean",
+          "description": "Whether to suppress during quiet hours"
+        },
+        "bypassDedup": {
+          "type": "boolean",
+          "default": false,
+          "description": "Bypass deduplication"
+        }
+      }
+    }
+  }
+}
