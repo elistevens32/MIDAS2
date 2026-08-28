@@ -1,57 +1,38 @@
+# Environment files - NEVER commit these
 .env
-.env.secure
-.env.paper
-.env.live
-process.env
-backups
+.env.*
+!.env.example
+
+# Dependencies
 node_modules/
 
-# dependencies
-/midas-admin-db/node_modules
-/midas-admin-db/.pnp
-/midas-admin-db.pnp.js
-
-# testing
-/midas-admin-db/coverage
-tests/
-
-# production
-/midas-admin-db/build
-
-# misc
-.DS_Store
-/midas-admin-db/.DS_Store
-/midas-admin-db/.env.local
-/midas-admin-db/.env.development.local
-/midas-admin-db/.env.test.local
-/midas-admin-db/.env.production.local
-
-/midas-admin-db/npm-debug.log*
-/midas-admin-db/yarn-debug.log*
-/midas-admin-db/yarn-error.log*
-
 # Logs
-logs/**/*.log
-logs/**/*.json
-logs/**/*.md
-logs/**/
+logs/
+*.log
+npm-debug.log*
 
-# Cookie dumps
-cookies.txt
-headers.txt
-tmp_cookies_*.txt
-tmp_cookies_dev*.txt
-tmp_cookies_prod.txt
-
-# Test configuration
-config/test-config.js
-config/redis-production.conf
-
-# Utilities (unused) - These files have been removed
+# Database files (SQLite)
+*.db
+*.sqlite
+*.sqlite3
+data/*.db
 
 # Runtime files
 *.pid
-**/.pid
 
-# Raw data files
-raw-data/first-rate-data/data-files/
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor directories
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Test coverage
+coverage/
+
+# Build output
+dist/
+build/

@@ -1,152 +1,12 @@
-<style>
-/* Dark sidebar collapse items styling */
-.sidebar-dark .collapse-inner .collapse-item {
-    color: rgba(255, 255, 255, 0.8) !important;
-}
+<!-- Sidebar -->
+<ul class="navbar-nav bg-gradient-primary sidebar sidebar-dark accordion" id="accordionSidebar">
 
-.sidebar-dark .collapse-inner .collapse-item i {
-    color: rgba(255, 255, 255, 0.6) !important;
-}
-
-.sidebar-dark .collapse-inner .collapse-item:hover {
-    background-color: rgba(255, 255, 255, 0.1) !important;
-    color: rgba(255, 255, 255, 1) !important;
-}
-
-.sidebar-dark .collapse-inner .collapse-item:hover i {
-    color: rgba(255, 255, 255, 0.9) !important;
-}
-
-.sidebar-dark .collapse-inner .collapse-item:active {
-    background-color: rgba(255, 255, 255, 0.15) !important;
-}
-
-.sidebar-dark .collapse-inner .collapse-item.active {
-    color: #4e73df !important;
-    font-weight: 700;
-}
-
-.sidebar-dark .collapse-inner .collapse-item.active i {
-    color: #4e73df !important;
-}
-
-/* Chevron icon for Stocks collapse toggle */
-#stocksToggle::after {
-    width: 1rem;
-    text-align: center;
-    float: right;
-    vertical-align: 0;
-    border: 0;
-    font-weight: 900;
-    content: '\f105';
-    font-family: 'Font Awesome 5 Free';
-    color: rgba(255, 255, 255, 0.5);
-    transition: transform 0.15s ease;
-}
-
-#stocksToggle:not(.collapsed)::after {
-    content: '\f107';
-    transform: rotate(0deg);
-}
-
-#stocksToggle.collapsed::after {
-    content: '\f105';
-    transform: rotate(0deg);
-}
-
-/* Ensure chevron is visible on mobile too */
-@media (max-width: 767px) {
-    #stocksToggle::after {
-        display: inline-block;
-    }
-}
-</style>
-
-<script>
-// Manual collapse toggle for Stocks section to ensure it works correctly
-(function() {
-    'use strict';
-    
-    function initStocksCollapse() {
-        if (typeof $ === 'undefined' || typeof $.fn.collapse === 'undefined') {
-            // Retry after a short delay if jQuery/Bootstrap not ready
-            setTimeout(initStocksCollapse, 100);
-            return;
-        }
-        
-        const stocksToggle = document.getElementById('stocksToggle');
-        const stocksCollapse = document.getElementById('collapseTwo');
-        
-        if (!stocksToggle || !stocksCollapse) {
-            console.warn('Stocks collapse elements not found');
-            return;
-        }
-        
-        // Ensure initial state is collapsed
-        $(stocksCollapse).collapse('hide');
-        stocksToggle.classList.add('collapsed');
-        stocksToggle.setAttribute('aria-expanded', 'false');
-        
-        // Remove any existing click handlers
-        $(stocksToggle).off('click.stocksCollapse');
-        
-        // Handle click manually to ensure toggle works
-        $(stocksToggle).on('click.stocksCollapse', function(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            
-            // Check current state - Bootstrap adds 'show' class when expanded
-            const isExpanded = $(stocksCollapse).hasClass('show') || stocksCollapse.classList.contains('show');
-            
-            // Use Bootstrap's toggle method which handles state correctly
-            $(stocksCollapse).collapse('toggle');
-        });
-        
-        // Update UI state on collapse events
-        $(stocksCollapse).on('show.bs.collapse', function() {
-            stocksToggle.classList.remove('collapsed');
-            stocksToggle.setAttribute('aria-expanded', 'true');
-        });
-        
-        $(stocksCollapse).on('hide.bs.collapse', function() {
-            stocksToggle.classList.add('collapsed');
-            stocksToggle.setAttribute('aria-expanded', 'false');
-        });
-        
-        $(stocksCollapse).on('shown.bs.collapse', function() {
-            stocksToggle.classList.remove('collapsed');
-            stocksToggle.setAttribute('aria-expanded', 'true');
-        });
-        
-        $(stocksCollapse).on('hidden.bs.collapse', function() {
-            stocksToggle.classList.add('collapsed');
-            stocksToggle.setAttribute('aria-expanded', 'false');
-        });
-    }
-    
-    // Initialize when DOM is ready
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initStocksCollapse);
-    } else {
-        initStocksCollapse();
-    }
-})();
-</script>
-
-<ul class="navbar-nav bg-sidebar-dark sidebar sidebar-dark accordion" id="accordionSidebar">
-    
     <!-- Sidebar - Brand -->
     <a class="sidebar-brand d-flex align-items-center justify-content-center" href="/">
         <div class="sidebar-brand-icon">
-            <div class="row">
-                <div class="col-lg-3">
-                    <img class="img-fluid midas-hand" src="/images/midas-logo.png">
-                </div>
-                <div class="col-lg-9">
-                    <img class="img-fluid midas-logo" src="/images/MIDAS-sm-white.png">
-                </div>
-            </div>
+            <i class="fas fa-chart-line"></i>
         </div>
+        <div class="sidebar-brand-text mx-3">MIDAS <sup>v2</sup></div>
     </a>
 
     <!-- Divider -->
@@ -155,56 +15,9 @@
     <!-- Nav Item - Dashboard -->
     <li class="nav-item active">
         <a class="nav-link" href="/">
-            <i class="fas fa-fw fa-home"></i>
-            <span>Home</span></a>
-    </li>
-
-    <!-- Nav Item - Trade Hub -->
-    <li class="nav-item active">
-        <a class="nav-link" href="/trade-hub">
-            <i class="fas fa-fw fa-store"></i>
-            <span>Trade Hub</span></a>
-    </li>
-
-    <!-- Phase 9.4: Nav Item - Forecast -->
-    <li class="nav-item active">
-        <a class="nav-link" href="/forecast">
-            <i class="fas fa-fw fa-chart-line"></i>
-            <span>Forecast</span></a>
-    </li>
-
-    <!-- Nav Item - Signal Gen Collapse Menu -->
-    <li class="nav-item">
-        <a class="nav-link collapsed" href="#" data-toggle="collapse" data-target="#collapseSignalGen"
-            aria-expanded="false" aria-controls="collapseSignalGen">
-            <i class="fas fa-fw fa-broadcast-tower"></i>
-            <span>Signal Gen</span>
+            <i class="fas fa-fw fa-tachometer-alt"></i>
+            <span>Dashboard</span>
         </a>
-        <div id="collapseSignalGen" class="collapse" aria-labelledby="headingSignalGen" data-parent="#accordionSidebar">
-            <div class="bg-dark py-2 collapse-inner rounded">
-                <a class="collapse-item" href="/signal-gen">
-                    <i class="fas fa-fw fa-tachometer-alt"></i>
-                    <span>Dashboard</span>
-                </a>
-                <a class="collapse-item" href="/signal-gen/backtests">
-                    <i class="fas fa-fw fa-chart-bar"></i>
-                    <span>Backtests</span>
-                </a>
-                <a class="collapse-item" href="/signal-gen/tsn-filters">
-                    <i class="fas fa-fw fa-shield-alt"></i>
-                    <span>Thou Shalt Not</span>
-                </a>
-            </div>
-        </div>
-    </li>
-
-    <!-- Nav Item - Alpha Miner - REMOVED (Phase 3: Alpha Miner Removal) -->
-
-    <!-- Nav Item - Jobs Monitor -->
-    <li class="nav-item active">
-        <a class="nav-link" href="/jobs-monitor">
-            <i class="fas fa-fw fa-tasks"></i>
-            <span>Jobs Monitor</span></a>
     </li>
 
     <!-- Divider -->
@@ -212,73 +25,24 @@
 
     <!-- Heading -->
     <div class="sidebar-heading">
-        Data
+        System
     </div>
-    
-    <!-- DATA VALIDATION -->
-    <li class="nav-item">
-        <a class="nav-link" href="/data-validation">
-            <i class="fas fa-fw fa-table"></i>
-            <span>Data Validation</span></a>
-    </li>
 
-    <!-- Nav Item - Pages Collapse Menu -->
+    <!-- Nav Item - Health -->
     <li class="nav-item">
-        <a class="nav-link collapsed" href="#collapseTwo" id="stocksToggle" 
-            aria-expanded="false" aria-controls="collapseTwo">
-            <i class="fas fa-fw fa-th-list"></i>
-            <span>Stocks</span>
+        <a class="nav-link" href="/health">
+            <i class="fas fa-fw fa-heartbeat"></i>
+            <span>Health</span>
         </a>
-        <div id="collapseTwo" class="collapse" aria-labelledby="headingTwo" data-parent="#accordionSidebar">
-            <div class="bg-dark py-2 collapse-inner rounded">
-                <a class="collapse-item" href="/high-ranked-stocks">
-                    <i class="fas fa-fw fa-star"></i>
-                    <span>High-Ranked Stocks</span>
-                </a>
-                <a class="collapse-item" href="/stock-list">
-                    <i class="fas fa-fw fa-stream"></i>
-                    <span>All Stocks List</span>
-                </a>
-            </div>
-        </div>
-    </li>
-
-    <li class="nav-item">
-
     </li>
 
     <!-- Divider -->
-    <hr class="sidebar-divider">
+    <hr class="sidebar-divider d-none d-md-block">
 
-    <!-- ADMIN CONSOLE -->
-    <div class="sidebar-heading">
-        Admin Console
+    <!-- Sidebar Toggler (Sidebar) -->
+    <div class="text-center d-none d-md-inline">
+        <button class="rounded-circle border-0" id="sidebarToggle"></button>
     </div>
 
-    <li class="nav-item">
-        <a class="nav-link" href="/database-management">
-            <i class="fas fa-fw fa-database"></i>
-            <span>Database Management</span></a>
-    </li>
-
-    <!-- ADMIN DATA -->
-    <li class="nav-item">
-        <a class="nav-link" href="/admin">
-            <i class="fas fa-fw fa-lock"></i>
-            <span>Admin Console</span></a>
-    </li>
-
-    <!-- ADMIN DATA -->
-    <li class="nav-item">
-        <a class="nav-link" href="/heartbeat-logs">
-            <i class="fas fa-fw fa-heart"></i>
-            <span>Heartbeat Logs</span></a>
-    </li>
-
-    <li class="nav-item">
-        <a class="nav-link" href="/user-settings">
-            <i class="fas fa-fw fa-user"></i>
-            <span>User Settings</span></a>
-    </li>
-
 </ul>
+<!-- End of Sidebar -->

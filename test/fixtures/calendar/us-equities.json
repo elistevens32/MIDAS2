@@ -1,0 +1,34 @@
+{
+  "name": "US Equities",
+  "description": "NYSE/NASDAQ regular trading hours",
+  "timezone": "America/New_York",
+  "regularSession": {
+    "open": "09:30",
+    "close": "16:00"
+  },
+  "halfDaySession": {
+    "open": "09:30",
+    "close": "13:00"
+  },
+  "holidays2024": [
+    { "date": "2024-01-01", "name": "New Year's Day" },
+    { "date": "2024-01-15", "name": "Martin Luther King Jr. Day" },
+    { "date": "2024-02-19", "name": "Presidents Day" },
+    { "date": "2024-03-29", "name": "Good Friday" },
+    { "date": "2024-05-27", "name": "Memorial Day" },
+    { "date": "2024-06-19", "name": "Juneteenth" },
+    { "date": "2024-07-04", "name": "Independence Day" },
+    { "date": "2024-09-02", "name": "Labor Day" },
+    { "date": "2024-11-28", "name": "Thanksgiving" },
+    { "date": "2024-12-25", "name": "Christmas Day" }
+  ],
+  "halfDays2024": [
+    { "date": "2024-07-03", "name": "Independence Day Eve" },
+    { "date": "2024-11-29", "name": "Day after Thanksgiving" },
+    { "date": "2024-12-24", "name": "Christmas Eve" }
+  ],
+  "dstTransitions2024": [
+    { "date": "2024-03-10", "type": "spring_forward", "comment": "2:00 AM EST becomes 3:00 AM EDT" },
+    { "date": "2024-11-03", "type": "fall_back", "comment": "2:00 AM EDT becomes 1:00 AM EST" }
+  ]
+}

@@ -1,73 +1,8 @@
-    <!-- jQuery -->
-    <script src="/js/jquery-3.6.0.min.js"></script>
+<!-- jQuery -->
+<script src="/js/jquery-3.6.0.min.js"></script>
 
-    <!-- Bootstrap JS -->
-    <script src="/bootstrap/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+<!-- Bootstrap Bundle (includes Popper) -->
+<script src="/bootstrap/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
 
-    <!-- DataTables JS -->
-    <script type="text/javascript" charset="utf8" src="https://cdn.datatables.net/1.11.3/js/jquery.dataTables.js"></script>
-    <!-- Moment.js -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/moment.js/2.29.1/moment.min.js"></script>
-<!-- Moment Timezone -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/moment-timezone/0.5.43/moment-timezone-with-data.min.js"></script>
-
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-
-<!-- Phase 8.12: Signal Gen Status Badge (load on all pages) -->
-<script>
-// Initialize Signal Gen Status Badge for topbar
-$(document).ready(function() {
-    async function updateSignalGenStatusBadge() {
-        try {
-            const response = await fetch('/api/signal-gen/overview');
-            if (!response.ok) return;
-            const data = await response.json();
-            
-            const badge = $('#signalGenStatusBadge');
-            const overallStatus = $('#signalGenOverallStatus');
-            const activeDeployments = $('#signalGenActiveDeployments');
-            const pausedDeployments = $('#signalGenPausedDeployments');
-            const signals24h = $('#signalGenSignals24h');
-            
-            if (badge.length === 0) return;
-            
-            badge.removeClass('badge-success badge-warning badge-danger badge-secondary');
-            
-            if (data.pausedDeployments > 0 && data.activeDeployments === 0) {
-                badge.addClass('badge-warning');
-                if (overallStatus.length) overallStatus.removeClass('badge-success badge-danger').addClass('badge-warning').text('Paused');
-            } else if (data.pausedDeployments > 0) {
-                badge.addClass('badge-warning');
-                if (overallStatus.length) overallStatus.removeClass('badge-success badge-danger').addClass('badge-warning').text('Partial');
-            } else if (data.activeDeployments > 0) {
-                badge.addClass('badge-success');
-                if (overallStatus.length) overallStatus.removeClass('badge-warning badge-danger').addClass('badge-success').text('Healthy');
-            } else {
-                badge.addClass('badge-secondary');
-                if (overallStatus.length) overallStatus.removeClass('badge-success badge-warning').addClass('badge-secondary').text('Inactive');
-            }
-            
-            if (activeDeployments.length) activeDeployments.text(data.activeDeployments || 0);
-            if (pausedDeployments.length) pausedDeployments.text(data.pausedDeployments || 0);
-            if (signals24h.length) signals24h.text(data.signals24h || 0);
-        } catch (error) {
-            // Silently fail if Signal Gen is not available
-        }
-    }
-    
-    // Update immediately and then every minute
-    updateSignalGenStatusBadge();
-    setInterval(updateSignalGenStatusBadge, 60000);
-});
-</script>
-
-<!-- Phase 7.2: Emergency Hotkey Binding (Global - works on all pages) -->
-<script src="/js/emergency-hotkey.js"></script>
-
-<!-- Phase 8.1: Top-Bar Forecast Display (Global - works on all pages) -->
-<!-- Socket.IO Client - Load before forecast script for real-time updates -->
-<!-- Note: Forecast script handles fallback if Socket.IO is unavailable -->
-<script src="/socket.io/socket.io.js"></script>
-<!-- Top-Bar Forecast JavaScript -->
-<script src="/js/topbar-forecast.js"></script>
-    
+<!-- SB Admin 2 Theme JS -->
+<script src="/bootstrap/js/sb-admin-2.min.js"></script>
