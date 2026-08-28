@@ -1,0 +1,55 @@
+# Instrument Configuration - Phase 5
+#
+# Defines the symbols MIDAS trades. Each symbol is resolved to a conId
+# via reqContractDetails at startup. The conId becomes the canonical
+# identifier; the symbol is just a display label.
+#
+# CRITICAL: No hardcoded sizing or equity values here.
+# Sizing uses LIVE equity from account state.
+
+symbols:
+  # Core equity positions
+  - symbol: AAPL
+    exchange: SMART
+    secType: STK
+    currency: USD
+
+  - symbol: SPY
+    exchange: SMART
+    secType: STK
+    currency: USD
+
+  - symbol: QQQ
+    exchange: SMART
+    secType: STK
+    currency: USD
+
+  - symbol: MSFT
+    exchange: SMART
+    secType: STK
+    currency: USD
+
+# Account staleness configuration
+account:
+  # How old can account data be before it's considered stale?
+  # Stale data blocks new positions and escalates to reduce_only
+  stalenessThresholdMs: 60000  # 60 seconds
+
+  # How often to request account updates
+  updateIntervalMs: 10000  # 10 seconds
+
+# Clock drift configuration
+clockDrift:
+  # Soft threshold - log warning
+  warnThresholdMs: 1000  # 1 second
+
+  # Hard threshold - raise alert and record event
+  alertThresholdMs: 5000  # 5 seconds
+
+# Market data type configuration
+marketDataType:
+  # Expected type: 1 = live, 2 = frozen, 3 = delayed, 4 = delayed-frozen
+  expectedType: 1  # live only
+
+  # Escalate immediately if not live
+  escalateOnNonLive: true

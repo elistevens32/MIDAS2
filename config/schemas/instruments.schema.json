@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Instruments Configuration",
+  "type": "object",
+  "required": ["symbols", "account"],
+  "properties": {
+    "symbols": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["symbol", "exchange", "secType", "currency"],
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Trading symbol (display label only, resolved to conId)"
+          },
+          "exchange": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exchange (SMART for smart routing)"
+          },
+          "secType": {
+            "type": "string",
+            "enum": ["STK", "OPT", "FUT"],
+            "description": "Security type"
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3,
+            "description": "Currency code"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "account": {
+      "type": "object",
+      "required": ["stalenessThresholdMs", "updateIntervalMs"],
+      "properties": {
+        "stalenessThresholdMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "description": "Account data staleness threshold in milliseconds"
+        },
+        "updateIntervalMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "description": "Account update request interval in milliseconds"
+        }
+      },
+      "additionalProperties": false
+    },
+    "clockDrift": {
+      "type": "object",
+      "properties": {
+        "warnThresholdMs": {
+          "type": "integer",
+          "minimum": 100,
+          "description": "Clock drift warning threshold in milliseconds"
+        },
+        "alertThresholdMs": {
+          "type": "integer",
+          "minimum": 500,
+          "description": "Clock drift alert threshold in milliseconds"
+        }
+      },
+      "additionalProperties": false
+    },
+    "marketDataType": {
+      "type": "object",
+      "properties": {
+        "expectedType": {
+          "type": "integer",
+          "enum": [1, 2, 3, 4],
+          "description": "Expected market data type (1=live, 2=frozen, 3=delayed, 4=delayed-frozen)"
+        },
+        "escalateOnNonLive": {
+          "type": "boolean",
+          "description": "Whether to escalate to reduce_only on non-live data"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
