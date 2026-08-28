@@ -16,7 +16,7 @@ const migrations = require('../../src/core/migrations');
 
 const signalPipeline = require('../../src/pipeline/signal-pipeline');
 const contextBuilder = require('../../src/pipeline/context-builder');
-const hardcodedSignal = require('../../src/assay/hardcoded-signal');
+const hardcodedSignal = require('./mock-signal'); // Mock replacement for Phase 10
 const riskGate = require('../../src/risk/gate');
 const positionSizer = require('../../src/risk/position-sizer');
 const intentTranslator = require('../../src/orders/intent-translator');
