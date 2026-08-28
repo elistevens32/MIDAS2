@@ -1,0 +1,19 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Trading Mode Policy Configuration",
+  "description": "Per-detector response configuration for trading modes",
+  "type": "object",
+  "properties": {
+    "detectors": {
+      "type": "object",
+      "description": "Map of detector ID to response action",
+      "additionalProperties": {
+        "type": "string",
+        "enum": ["alert", "reduce_only", "wind_down"],
+        "description": "Response when this detector fires"
+      },
+      "default": {}
+    }
+  },
+  "additionalProperties": false
+}

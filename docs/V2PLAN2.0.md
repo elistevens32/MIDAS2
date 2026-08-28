@@ -2211,7 +2211,43 @@ Standard block.
 6 days.
 
 ### Phase log
-*(not started)*
+
+**2026-08-28 — Phase 8 Core Implementation Complete**
+
+Sub-phases completed:
+- 8.1 Trading modes: Four modes with cause-based state machine (34 tests)
+- 8.2 Wind-down: Grace period, force-flatten, cancellation (32 tests)
+- 8.3 Journal: in_flight flag, idempotent replay, retention policy (29 tests)
+- 8.4 Crash recovery: Orphan detection, alert (not halt) on ambiguity (15 tests)
+- 8.5 Pacer: Exit orders jump queue, rate limiting, queue depth alerts (27 tests)
+- 8.6 Kill switch: Cancel children → confirm → flatten → poll until flat (26 tests)
+- 8.7 Graceful shutdown: SIGTERM handling, drain in-flight (19 tests)
+- 8.8 Watchdog: Naked position, stale data, connection loss detection (23 tests)
+- 8.9 Runbook entries: docs/runbooks/phase-08-safety.md
+
+Files created:
+- `src/safety/trading-modes.js` - Mode state machine with causes
+- `src/safety/trading-mode-policy.js` - Per-detector response config
+- `src/safety/wind-down.js` - Wind-down mode manager
+- `src/safety/kill-switch.js` - Kill switch sequence
+- `src/safety/crash-recovery.js` - Orphan detection
+- `src/safety/watchdog.js` - Health monitoring
+- `src/safety/shutdown.js` - Graceful shutdown handler
+- `src/orders/journal.js` - Order journal with in_flight flag
+- `src/orders/pacer.js` - Rate-limited order pacer
+- `config/trading-mode-policy.yaml` - Detector response config
+- `config/schemas/trading-mode-policy.schema.json` - Config schema
+- `docs/runbooks/phase-08-safety.md` - Operator runbook
+
+Total: 205 tests passing
+
+**Deferred to Phase 9:**
+- Kill switch flattens a real paper position
+- `kill -9` at points in real order lifecycle
+- Naked position detected within seconds (needs real position)
+- Mode checkpoints in tick loop (needs tick implementation)
+- State Store registration (needs State Store implementation)
+- Watchdog heartbeat to Healthchecks (needs integration)
 
 ---
 

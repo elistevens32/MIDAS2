@@ -1,0 +1,40 @@
+# yaml-language-server: $schema=schemas/trading-mode-policy.schema.json
+#
+# Trading Mode Policy Configuration
+#
+# Per-detector response: alert | reduce_only | wind_down
+# Default for all detectors: alert
+#
+# Only two detectors default to reduce_only (Specifications §14):
+# - stale_market_data: Nothing can be priced. Every downstream decision is fiction.
+# - genuine_reconciliation_break: Position is unknown. Sizing, limits, exposure computed wrong.
+#
+# Change a detector's response by uncommenting and modifying below.
+# Promoting a detector to reduce_only is a one-line config change, not development.
+
+detectors:
+  # === The two that trigger reduce_only by default ===
+
+  # Dead or stale market data
+  stale_market_data: reduce_only
+
+  # Genuine reconciliation break (not timing or expected)
+  genuine_reconciliation_break: reduce_only
+
+  # === All others default to alert ===
+  # Uncomment to override the default
+
+  # connection_lost: alert
+  # reconnect_failed: alert
+  # order_rejected: alert
+  # fill_mismatch: alert
+  # position_mismatch_timing: alert
+  # cash_mismatch: alert
+  # gateway_restart: alert
+  # queue_depth_exceeded: alert
+  # consecutive_errors: alert
+  # journal_ambiguity: alert
+  # naked_position: alert
+  # protective_order_stuck: alert
+  # kill_switch_failed: alert
+  # pacer_backlog: alert
