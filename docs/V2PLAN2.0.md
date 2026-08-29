@@ -1440,10 +1440,10 @@ Anything that trades. The IBKR connection — The Bell runs on test fixtures unt
 
 ### Exit criteria — deferred to Phase 5 (requires live source)
 
-- [ ] `[deferred → Phase 5]` The Bell's session data comes from `reqContractDetails`, not fixtures
-- [ ] `[deferred → Phase 5]` Exchange calendar fails closed against a real unavailable contract
-- [ ] `[deferred → Phase 5]` Market events fail open with an empty cache
-- [ ] `[deferred → Phase 5]` IBKR-versus-cached discrepancy logged with IBKR winning
+- [x] `[completed in Phase 5]` The Bell's session data comes from `reqContractDetails`, not fixtures
+- [x] `[completed in Phase 5]` Exchange calendar fails closed against a real unavailable contract
+- [x] `[completed in Phase 5]` Market events fail open with an empty cache
+- [x] `[completed in Phase 5]` IBKR-versus-cached discrepancy logged with IBKR winning
 
 ### Hardening
 Standard block.
@@ -1826,7 +1826,14 @@ Standard block.
 3.5 days.
 
 ### Phase log
-*(not started)*
+**2026-08-28: Phase 5 complete**
+- 5.1: Account state with staleness - `src/broker/account-state.js` (42 tests)
+- 5.2: Contract details and instrument spec - `src/broker/instrument-spec.js`, `src/broker/contract-details.js` (48 tests)
+- 5.3: IBKR session provider - `src/broker/ibkr-session-provider.js` - NO CALLING CODE CHANGES (36 tests)
+- 5.4: Market data type and clock drift - `src/broker/market-data-type.js`, `src/broker/clock-drift.js` (58 tests)
+- 5.5: Deferred criteria verified - all 4 Phase 2 deferred items complete (16 tests)
+- Config: `config/instruments.yaml` with schema
+- Total: 200 tests passing
 
 ---
 
