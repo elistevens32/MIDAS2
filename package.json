@@ -5,7 +5,8 @@
   "main": "app.js",
   "scripts": {
     "start": "node app.js",
-    "test": "mocha test/**/*.test.js --timeout 30000"
+    "test": "mocha test/**/*.test.js --timeout 30000",
+    "test:jest": "jest"
   },
   "repository": {
     "type": "git",
@@ -36,6 +37,7 @@
   },
   "devDependencies": {
     "eslint": "^8.57.0",
+    "jest": "^30.5.0",
     "mocha": "^11.8.0"
   }
 }
