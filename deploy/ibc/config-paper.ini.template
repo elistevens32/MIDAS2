@@ -1,0 +1,103 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# IBC Configuration - Paper Trading Gateway
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# INSTRUCTIONS:
+# 1. Copy this file to /opt/ibc/config-paper.ini
+# 2. Replace YOUR_PAPER_USERNAME with your IBKR paper trading username
+# 3. Replace YOUR_PAPER_PASSWORD with your IBKR paper trading password
+# 4. Ensure file permissions restrict access: chmod 600 /opt/ibc/config-paper.ini
+#
+# DO NOT commit credentials to version control.
+# DO NOT use your live account credentials here.
+#
+# ═══════════════════════════════════════════════════════════════════════════
+
+[IBC]
+# ───────────────────────────────────────────────────────────────────────────
+# TRADING MODE - Paper Only
+# ───────────────────────────────────────────────────────────────────────────
+# This configuration is ONLY for paper trading.
+# For live trading, use a separate config file (config-live.ini).
+TradingMode=paper
+
+# ───────────────────────────────────────────────────────────────────────────
+# LOGIN CREDENTIALS
+# ───────────────────────────────────────────────────────────────────────────
+# Your IBKR paper trading credentials. These are different from live.
+# Paper accounts are created in Client Portal → Settings → Paper Trading.
+IbLoginId=YOUR_PAPER_USERNAME
+IbPassword=YOUR_PAPER_PASSWORD
+
+# ───────────────────────────────────────────────────────────────────────────
+# API CONNECTIONS - CRITICAL FOR MIDAS
+# ───────────────────────────────────────────────────────────────────────────
+# MIDAS connects to Gateway via the socket API. This MUST be set to accept
+# or the connection will be rejected.
+AcceptIncomingConnectionAction=accept
+
+# ───────────────────────────────────────────────────────────────────────────
+# PAPER TRADING WARNING
+# ───────────────────────────────────────────────────────────────────────────
+# Paper accounts show a warning on login. Accept it automatically.
+AcceptNonBrokerageAccountWarning=yes
+
+# ═══════════════════════════════════════════════════════════════════════════
+# CRITICAL FOR MIDAS: Order Recovery Setting
+# ═══════════════════════════════════════════════════════════════════════════
+# MIDAS owns order recovery. Gateway MUST NOT resubmit orders when the
+# connection is restored. This corresponds to the Gateway setting:
+# "Maintain and resubmit orders when connection is restored"
+# which MUST be DISABLED.
+#
+# If this is set to 'yes', you will get duplicate orders on reconnection.
+# ═══════════════════════════════════════════════════════════════════════════
+MaintenanceResubmitOrders=no
+
+# ───────────────────────────────────────────────────────────────────────────
+# READ-ONLY API - Disabled
+# ───────────────────────────────────────────────────────────────────────────
+# MIDAS needs full API access (not read-only) for order submission.
+# Set to 'no' to enable order submission.
+ReadOnlyLogin=no
+
+# ───────────────────────────────────────────────────────────────────────────
+# EXISTING SESSION HANDLING
+# ───────────────────────────────────────────────────────────────────────────
+# If another session exists, take over as primary. This ensures automated
+# restarts work correctly.
+ExistingSessionDetectedAction=primary
+
+# ───────────────────────────────────────────────────────────────────────────
+# AUTO-RESTART SETTINGS
+# ───────────────────────────────────────────────────────────────────────────
+# IBC restarts Gateway if it exits unexpectedly.
+AutoRestart=yes
+
+# Daily restart time (ET). Gateway resets around 23:45-00:15 ET.
+# Restart at 04:45 ET to ensure we're back up before pre-market.
+AutoRestartTime=04:45
+
+# Close and restart before the daily reset. Avoids the mid-reset state.
+CloseAndRestartAtTime=04:30
+
+# ───────────────────────────────────────────────────────────────────────────
+# LOGGING
+# ───────────────────────────────────────────────────────────────────────────
+# Set to 'always' for debugging connection issues, 'never' for production.
+LogComponents=never
+
+# ───────────────────────────────────────────────────────────────────────────
+# TWO-FACTOR AUTHENTICATION
+# ───────────────────────────────────────────────────────────────────────────
+# If 2FA is enabled on your account, IBC will pause for input.
+# The credential window in healthchecks handles this.
+# For unattended operation, consider a physical security device or
+# the IBKR Mobile app with "Remember this device" enabled.
+
+# ───────────────────────────────────────────────────────────────────────────
+# API PORT OVERRIDE (Optional)
+# ───────────────────────────────────────────────────────────────────────────
+# Uncomment to override the default port. Paper Gateway defaults to 4002.
+# Only change if you have a specific reason.
+# OverrideTwsApiPort=4002

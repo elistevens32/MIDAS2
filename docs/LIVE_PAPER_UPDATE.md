@@ -56,7 +56,7 @@ By Gate B:
 **Phase:** 0 — Baseline Remediation
 **Sub-phase:** 0.2 complete, 0.3 in-repo work complete
 **Last gate passed:** N/A
-**Blocked on:** Gateway not running, @stoqey/ib not installed
+**Blocked on:** Gateway not running (operator action)
 
 ### Session Log — 2026-08-29
 
@@ -78,9 +78,26 @@ By Gate B:
 - `deploy/start-gateway.sh` correct — handles Xvfb for headless operation
 - All 7497 references are in documentation or constants defining TWS port
 
+**@stoqey/ib Library (installed):**
+- Version 1.6.7 installed and pinned
+- Pure JavaScript (TypeScript compiled to dist/), no node-gyp
+- Probe script `scripts/probe-client-lifecycle.js` compiles correctly
+- Vulnerabilities are in mocha (dev dependency), not @stoqey/ib
+
+**Why @stoqey/ib, NOT @stoqey/ibkr:**
+- `@stoqey/ib` is a direct port of the official TWS API — exposes every function and event callback via EventEmitter
+- MIDAS needs: readiness gate on nextValidId, explicit listener registration, reqAllOpenOrders, keepUpToDate, atomic bracket submission via transmit flags
+- `@stoqey/ibkr` uses a SHARED SINGLETON EVENT BUS (`IBKREvents.Instance`) — incompatible with per-account event dispatchers (two accounts cannot share one global bus)
+- `@stoqey/ibkr` imposes its own .env conventions that conflict with per-account naming
+
+**Phase 4 Connectivity Layer — NOT BUILT:**
+- Investigation confirmed: no connection supervisor, event dispatcher, request tracker, or readiness gate exists
+- `CLIENT_LIFECYCLE_PROBE_RESULT.md` admits probe failed (ECONNREFUSED) but incorrectly claims "@stoqey/ib installed"
+- V2Plan2.0 Phase 4 phase log says "*(not started)*"
+- Same pattern as Phase 15 dashboard defect — code expects data but infrastructure never built
+
 **Remaining for Phase 0:**
-- Install `@stoqey/ib` package
-- Start Gateway (outside repo — IBC config with credentials)
+- Start Gateway (operator action — see GATEWAY_SETUP.md)
 - Complete 0.4–0.11
 
 *(Updated by the agent at each phase and sub-phase completion)*

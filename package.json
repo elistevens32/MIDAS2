@@ -19,6 +19,7 @@
     "node": ">=18.0.0"
   },
   "dependencies": {
+    "@stoqey/ib": "1.6.7",
     "ajv": "^8.17.1",
     "bcryptjs": "^2.4.3",
     "better-sqlite3": "^13.0.3",

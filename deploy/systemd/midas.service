@@ -1,0 +1,99 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# MIDAS Trading System Service
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Runs the MIDAS Node.js application.
+#
+# INSTALLATION:
+# 1. Copy to /etc/systemd/system/midas.service
+# 2. sudo systemctl daemon-reload
+# 3. sudo systemctl enable midas
+# 4. sudo systemctl start midas
+#
+# VERIFICATION:
+# 1. sudo systemctl status midas
+# 2. journalctl -u midas -f
+# 3. curl http://localhost:3000/health/api/status
+#
+# ═══════════════════════════════════════════════════════════════════════════
+
+[Unit]
+Description=MIDAS Algorithmic Trading System
+Documentation=https://github.com/elistevens32/MIDAS
+After=network-online.target ibc-gateway-paper.service
+Wants=network-online.target
+
+# ───────────────────────────────────────────────────────────────────────────
+# IMPORTANT: After=, NOT Requires=
+# ───────────────────────────────────────────────────────────────────────────
+# Gateway's process starting is NOT Gateway being ready — authentication
+# takes time, and the socket isn't available until authentication completes.
+#
+# MIDAS must:
+# 1. Start regardless of Gateway state
+# 2. Wait and retry connection
+# 3. Reconnect if Gateway restarts
+#
+# Using Requires= would cause MIDAS to fail if Gateway isn't ready,
+# which defeats the purpose of connection supervision.
+
+[Service]
+Type=simple
+
+# ───────────────────────────────────────────────────────────────────────────
+# User Configuration
+# ───────────────────────────────────────────────────────────────────────────
+# Run as the midas user, NOT root.
+User=midas
+Group=midas
+
+# ───────────────────────────────────────────────────────────────────────────
+# Environment
+# ───────────────────────────────────────────────────────────────────────────
+Environment=NODE_ENV=production
+Environment=TZ=America/New_York
+
+# Path to the .env file (containing IBKR config, secrets, etc.)
+EnvironmentFile=/opt/midas/.env
+
+# ───────────────────────────────────────────────────────────────────────────
+# Startup
+# ───────────────────────────────────────────────────────────────────────────
+WorkingDirectory=/opt/midas
+ExecStart=/usr/bin/node app.js
+
+# ───────────────────────────────────────────────────────────────────────────
+# Restart Policy
+# ───────────────────────────────────────────────────────────────────────────
+# Always restart on failure.
+Restart=always
+RestartSec=10
+
+# Don't restart more than 10 times in 5 minutes.
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+# ───────────────────────────────────────────────────────────────────────────
+# Shutdown
+# ───────────────────────────────────────────────────────────────────────────
+# Allow time for graceful shutdown (close positions, save state).
+TimeoutStopSec=120
+
+# Send SIGTERM, then SIGKILL after timeout.
+KillMode=mixed
+
+# ───────────────────────────────────────────────────────────────────────────
+# Resource Limits
+# ───────────────────────────────────────────────────────────────────────────
+# Increase file descriptor limit for socket connections.
+LimitNOFILE=65536
+
+# ───────────────────────────────────────────────────────────────────────────
+# Logging
+# ───────────────────────────────────────────────────────────────────────────
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=midas
+
+[Install]
+WantedBy=multi-user.target

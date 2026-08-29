@@ -1,0 +1,90 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# IB Gateway Paper Trading Service
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Runs IB Gateway via IBC under Xvfb for headless operation.
+#
+# INSTALLATION:
+# 1. Copy to /etc/systemd/system/ibc-gateway-paper.service
+# 2. sudo systemctl daemon-reload
+# 3. sudo systemctl enable ibc-gateway-paper
+# 4. sudo systemctl start ibc-gateway-paper
+#
+# VERIFICATION:
+# 1. sudo systemctl status ibc-gateway-paper
+# 2. journalctl -u ibc-gateway-paper -f
+# 3. node scripts/verify-gateway.js
+#
+# ═══════════════════════════════════════════════════════════════════════════
+
+[Unit]
+Description=IB Gateway Paper Trading (via IBC, headless)
+Documentation=https://github.com/IbcAlpha/IBC
+After=network-online.target
+Wants=network-online.target
+
+# Do NOT use Requires=midas.service — Gateway starting does not mean ready.
+# MIDAS must start, wait for connection, and retry.
+
+[Service]
+Type=simple
+
+# ───────────────────────────────────────────────────────────────────────────
+# User Configuration
+# ───────────────────────────────────────────────────────────────────────────
+# Run as the midas user, NOT root.
+# Create this user if it doesn't exist: sudo useradd -r -m midas
+User=midas
+Group=midas
+
+# ───────────────────────────────────────────────────────────────────────────
+# Environment
+# ───────────────────────────────────────────────────────────────────────────
+Environment=DISPLAY=:99
+Environment=IBC_PATH=/opt/ibc
+Environment=TWS_PATH=/opt/Jts
+Environment=TWS_SETTINGS_PATH=/home/midas/Jts
+Environment=IBC_INI=/opt/ibc/config-paper.ini
+
+# ───────────────────────────────────────────────────────────────────────────
+# Startup
+# ───────────────────────────────────────────────────────────────────────────
+# Start Xvfb and IBC-Gateway via wrapper script.
+# The wrapper handles Xvfb lifecycle and IBC startup.
+ExecStartPre=/usr/bin/Xvfb :99 -screen 0 1024x768x24 &
+ExecStart=/opt/ibc/scripts/ibcstart.sh --gateway --mode=paper --user=${IbLoginId} --pw=${IbPassword} --ini=${IBC_INI}
+
+# Alternative if using wrapper script:
+# ExecStart=/opt/midas/deploy/start-gateway.sh --mode=paper
+
+# ───────────────────────────────────────────────────────────────────────────
+# Restart Policy
+# ───────────────────────────────────────────────────────────────────────────
+# Always restart, with rate limiting to prevent restart loops.
+Restart=always
+RestartSec=30
+
+# Don't restart more than 5 times in 10 minutes (restart loop protection).
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+# ───────────────────────────────────────────────────────────────────────────
+# Shutdown
+# ───────────────────────────────────────────────────────────────────────────
+# Allow time for Gateway to shut down gracefully.
+TimeoutStopSec=60
+
+# ───────────────────────────────────────────────────────────────────────────
+# Working Directory
+# ───────────────────────────────────────────────────────────────────────────
+WorkingDirectory=/home/midas
+
+# ───────────────────────────────────────────────────────────────────────────
+# Logging
+# ───────────────────────────────────────────────────────────────────────────
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ibc-gateway-paper
+
+[Install]
+WantedBy=multi-user.target
