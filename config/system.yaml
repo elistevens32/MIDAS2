@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=schemas/system.schema.json
+# MIDAS v2 System Configuration
+# Phase 1 - Core Primitives
+
+database:
+  # Path to SQLite database file
+  path: ${MIDAS_DB_PATH:-./data/midas.db}
+  # Enable WAL journal mode for better concurrency
+  walMode: true
+  # Busy timeout in milliseconds
+  busyTimeout: 5000
+  # SQLite synchronous pragma (OFF|NORMAL|FULL|EXTRA)
+  synchronous: NORMAL
+
+logging:
+  # Log level - ERROR means human must act, WARN means resolved itself, INFO is normal
+  level: ${LOG_LEVEL:-info}
+  # Directory for log files
+  directory: ${LOG_DIR:-./logs}
+  # Maximum log files to retain (e.g., '14d' for 14 days)
+  maxFiles: 14d
+  # Maximum size per log file (e.g., '20m' for 20MB)
+  maxSize: 20m
+  # Also log to console
+  console: true
+
+eventLoop:
+  # Event loop delay threshold for warning (milliseconds)
+  warnThresholdMs: 100
+  # Event loop delay threshold for alert (milliseconds)
+  alertThresholdMs: 500
+  # How often to measure event loop delay (milliseconds)
+  measurementIntervalMs: 1000
+
+durability:
+  # Maximum items before triggering a flush
+  batchSize: 100
+  # Maximum time between flushes (milliseconds)
+  flushIntervalMs: 5000
+
+strategyState:
+  # Maximum size of strategy state JSON (bytes) - 64KB limit enforced in code
+  maxSizeBytes: 65536

@@ -1,0 +1,123 @@
+{
+  "$id": "system.schema.json",
+  "title": "MIDAS System Configuration",
+  "description": "Core system configuration for MIDAS v2",
+  "type": "object",
+  "required": ["database", "logging", "eventLoop"],
+  "properties": {
+    "database": {
+      "type": "object",
+      "description": "SQLite database configuration",
+      "required": ["path"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Path to SQLite database file"
+        },
+        "walMode": {
+          "type": "boolean",
+          "description": "Enable WAL journal mode for better concurrency",
+          "default": true
+        },
+        "busyTimeout": {
+          "type": "integer",
+          "description": "Busy timeout in milliseconds",
+          "default": 5000,
+          "minimum": 100
+        },
+        "synchronous": {
+          "type": "string",
+          "description": "SQLite synchronous pragma setting",
+          "enum": ["OFF", "NORMAL", "FULL", "EXTRA"],
+          "default": "NORMAL"
+        }
+      }
+    },
+    "logging": {
+      "type": "object",
+      "description": "Winston logger configuration",
+      "required": ["level", "directory"],
+      "properties": {
+        "level": {
+          "type": "string",
+          "description": "Log level - ERROR means human must act, WARN means resolved itself, INFO is normal",
+          "enum": ["error", "warn", "info", "debug"],
+          "default": "info"
+        },
+        "directory": {
+          "type": "string",
+          "description": "Directory for log files"
+        },
+        "maxFiles": {
+          "type": "string",
+          "description": "Maximum log files to retain (e.g., '14d' for 14 days)",
+          "default": "14d"
+        },
+        "maxSize": {
+          "type": "string",
+          "description": "Maximum size per log file (e.g., '20m' for 20MB)",
+          "default": "20m"
+        },
+        "console": {
+          "type": "boolean",
+          "description": "Also log to console",
+          "default": true
+        }
+      }
+    },
+    "eventLoop": {
+      "type": "object",
+      "description": "Event loop monitoring thresholds",
+      "properties": {
+        "warnThresholdMs": {
+          "type": "integer",
+          "description": "Event loop delay threshold for warning (milliseconds)",
+          "default": 100,
+          "minimum": 10
+        },
+        "alertThresholdMs": {
+          "type": "integer",
+          "description": "Event loop delay threshold for alert (milliseconds)",
+          "default": 500,
+          "minimum": 50
+        },
+        "measurementIntervalMs": {
+          "type": "integer",
+          "description": "How often to measure event loop delay (milliseconds)",
+          "default": 1000,
+          "minimum": 100
+        }
+      }
+    },
+    "durability": {
+      "type": "object",
+      "description": "Write-behind batch configuration",
+      "properties": {
+        "batchSize": {
+          "type": "integer",
+          "description": "Maximum items before triggering a flush",
+          "default": 100,
+          "minimum": 1
+        },
+        "flushIntervalMs": {
+          "type": "integer",
+          "description": "Maximum time between flushes (milliseconds)",
+          "default": 5000,
+          "minimum": 100
+        }
+      }
+    },
+    "strategyState": {
+      "type": "object",
+      "description": "Strategy state storage limits",
+      "properties": {
+        "maxSizeBytes": {
+          "type": "integer",
+          "description": "Maximum size of strategy state JSON (bytes)",
+          "default": 65536,
+          "minimum": 1024
+        }
+      }
+    }
+  }
+}

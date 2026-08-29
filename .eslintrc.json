@@ -1,0 +1,75 @@
+{
+  "env": {
+    "node": true,
+    "es2022": true,
+    "mocha": true
+  },
+  "parserOptions": {
+    "ecmaVersion": 2022
+  },
+  "rules": {
+    "no-restricted-syntax": [
+      "error",
+      {
+        "selector": "CallExpression[callee.object.name='Date'][callee.property.name='now']",
+        "message": "Date.now() is banned. Use clock.now() from src/core/clock.js instead. (Standing Constraint #7)"
+      },
+      {
+        "selector": "NewExpression[callee.name='Date']",
+        "message": "new Date() is banned. Use clock.toDate() from src/core/clock.js instead. (Standing Constraint #7)"
+      },
+      {
+        "selector": "CallExpression[callee.object.name='performance'][callee.property.name='now']",
+        "message": "performance.now() is banned. Use clock.monotonic() from src/core/clock.js instead. (Standing Constraint #7)"
+      }
+    ],
+    "no-restricted-globals": [
+      "error",
+      {
+        "name": "setInterval",
+        "message": "Bare setInterval is banned. Use resourceRegistry.registerInterval() instead. (Standing Constraint #22)"
+      },
+      {
+        "name": "setTimeout",
+        "message": "Bare setTimeout is banned. Use resourceRegistry.registerTimeout() instead. (Standing Constraint #22)"
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["src/core/clock.js"],
+      "rules": {
+        "no-restricted-syntax": "off"
+      }
+    },
+    {
+      "files": ["src/core/resource-registry.js"],
+      "rules": {
+        "no-restricted-globals": "off"
+      }
+    },
+    {
+      "files": ["src/core/event-loop-monitor.js"],
+      "rules": {
+        "no-restricted-syntax": [
+          "error",
+          {
+            "selector": "CallExpression[callee.object.name='Date'][callee.property.name='now']",
+            "message": "Date.now() is banned. Use clock.now() from src/core/clock.js instead."
+          },
+          {
+            "selector": "NewExpression[callee.name='Date']",
+            "message": "new Date() is banned. Use clock.toDate() from src/core/clock.js instead."
+          }
+        ]
+      }
+    },
+    {
+      "files": ["test/**/*.js", "test/**/*.test.js"],
+      "rules": {
+        "no-restricted-syntax": "off",
+        "no-restricted-globals": "off"
+      }
+    }
+  ]
+}
