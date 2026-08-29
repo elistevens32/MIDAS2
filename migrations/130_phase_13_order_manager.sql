@@ -48,3 +48,10 @@ PRAGMA foreign_keys = ON;
 -- Phase 13 states (working, partially_filled, etc.) will fail the
 -- existing CHECK constraint. Tests should use compatible states:
 -- pending, submitted, presubmitted, filled, cancelled, inactive, rejected, unknown, chasing
+
+-- DOWN
+
+DROP INDEX IF EXISTS idx_order_modifications_pending;
+DROP TABLE IF EXISTS order_modifications;
+-- Note: ALTER TABLE DROP COLUMN is not supported in older SQLite
+-- These columns would need to be dropped by recreating the table

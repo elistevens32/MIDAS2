@@ -1,6 +1,8 @@
 -- Phase 11: Rules Engine
 -- Migration 110
 
+-- UP
+
 -- Rule evaluations - tracks every evaluation (vetoed or permitted)
 CREATE TABLE IF NOT EXISTS rule_evaluations (
   id INTEGER PRIMARY KEY,
@@ -93,3 +95,19 @@ CREATE TABLE IF NOT EXISTS rule_config_snapshots (
 
 CREATE INDEX IF NOT EXISTS idx_rule_config_snapshots_rule_id
   ON rule_config_snapshots(rule_id, snapshot_at);
+
+-- DOWN
+
+DROP INDEX IF EXISTS idx_rule_config_snapshots_rule_id;
+DROP TABLE IF EXISTS rule_config_snapshots;
+DROP TABLE IF EXISTS rule_health;
+DROP INDEX IF EXISTS idx_rule_block_details_block_id;
+DROP INDEX IF EXISTS idx_rule_block_details_rule_id;
+DROP TABLE IF EXISTS rule_block_details;
+DROP INDEX IF EXISTS idx_rule_blocks_symbol_time;
+DROP INDEX IF EXISTS idx_rule_blocks_instance_time;
+DROP TABLE IF EXISTS rule_blocks;
+DROP INDEX IF EXISTS idx_rule_evaluations_vetoed;
+DROP INDEX IF EXISTS idx_rule_evaluations_symbol_time;
+DROP INDEX IF EXISTS idx_rule_evaluations_instance_time;
+DROP TABLE IF EXISTS rule_evaluations;

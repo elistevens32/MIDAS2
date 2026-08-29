@@ -46,3 +46,13 @@ CREATE TABLE IF NOT EXISTS instance_states (
   changed_by TEXT,
   changed_at INTEGER
 );
+
+-- DOWN
+
+DROP TABLE IF EXISTS instance_states;
+DROP INDEX IF EXISTS idx_control_actions_action;
+DROP INDEX IF EXISTS idx_control_actions_time;
+DROP TABLE IF EXISTS control_actions;
+DROP INDEX IF EXISTS idx_fills_instance_time;
+DROP INDEX IF EXISTS idx_fills_symbol_time;
+-- Note: fills table may be from earlier phase, don't drop
