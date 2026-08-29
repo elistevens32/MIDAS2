@@ -283,13 +283,14 @@ describe('Router', () => {
       clock.setTestTime(Date.UTC(2024, 0, 15, 14, 0, 0));
 
       // Configure dedup to force after 3 suppressed
+      // maxSuppressedBeforeForce: 4 means suppress 3 then force-send on 4th
       dedup.reset();
       dedup.init({
         db,
         config: {
           defaultWindowSec: 300,
           windowsBySeverity: { info: 300 },
-          maxSuppressedBeforeForce: 3
+          maxSuppressedBeforeForce: 4
         }
       });
     });
@@ -302,17 +303,18 @@ describe('Router', () => {
         severity: 'info'
       });
 
-      // Suppress 3 messages
+      // Suppress 3 messages (counts 1, 2, 3 - all below threshold of 4)
       for (let i = 0; i < 3; i++) {
         clock.advanceTestTime(1000);
-        router.route({
+        const suppResult = router.route({
           alertKey: 'count.test',
           text: `Suppressed ${i}`,
           severity: 'info'
         });
+        expect(suppResult.suppressed).toBe(true);
       }
 
-      // Next should force send with count
+      // Next should force send with count (count reaches 4 >= threshold)
       clock.advanceTestTime(1000);
       const result = router.route({
         alertKey: 'count.test',

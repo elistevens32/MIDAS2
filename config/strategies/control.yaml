@@ -1,0 +1,94 @@
+# yaml-language-server: $schema=../schemas/control-strategy.schema.json
+#
+# Control-Random Strategy Configuration - Phase 17.2
+#
+# A seeded PRNG-based strategy for reproducible random decisions.
+# CRITICAL: Same seed = IDENTICAL sequence of decisions.
+#
+# Use cases:
+# - Control experiments (comparing against real strategies)
+# - A/B testing infrastructure validation
+# - Stress testing with random inputs
+# - Benchmarking execution path
+
+# Strategy identification
+id: control-random
+version: 1.0.0
+name: Control Random Strategy
+description: Deterministic random trading for paper account testing
+
+# CRITICAL: Seed configuration
+# - Must be recorded in run log and every decision-log row
+# - Replaying with same seed produces IDENTICAL trade sequence
+seed:
+  # Primary seed value (number or string)
+  # Set to 'auto' to generate from timestamp (recorded in logs)
+  value: ${CONTROL_SEED:-42}
+
+  # Whether to combine with date for daily variation
+  combineDateSuffix: true
+
+  # Whether to combine with symbol for per-symbol variation
+  combineSymbol: true
+
+# Decision probabilities
+probabilities:
+  # Probability of entry on any given bar (0.0 to 1.0)
+  entry: 0.10
+
+  # Probability of exit when in position (0.0 to 1.0)
+  exit: 0.20
+
+  # Bias toward long positions (0.5 = neutral, 1.0 = always long)
+  longBias: 0.50
+
+# Position sizing
+positionSizing:
+  # Mode: 'fixed' or 'random'
+  mode: fixed
+
+  # Fixed quantity when mode=fixed
+  fixed: 100
+
+  # Random range when mode=random
+  minSize: 1
+  maxSize: 100
+
+# Safety constraints
+safety:
+  # Maximum position size (absolute value)
+  maxPosition: 1000
+
+  # Maximum trades per session
+  maxTradesPerSession: 200
+
+  # Paper-only enforcement (live guard integration)
+  paperOnly: true
+
+# Session configuration
+session:
+  # Start time (market hours)
+  startTime: "09:30"
+
+  # End time (before market close for wind-down)
+  endTime: "15:45"
+
+  # Wind-down period - no new entries
+  windDownMinutes: 15
+
+  # Force close all positions at session end
+  forceCloseAtEnd: true
+
+# Logging configuration
+logging:
+  # Log level for strategy-specific logging
+  level: info
+
+  # Include seed in every log line
+  includeSeed: true
+
+  # Include RNG call count in every log line
+  includeRngState: true
+
+  # Distinctive attribution prefix
+  attributionPrefix: "[CTRL-RND]"

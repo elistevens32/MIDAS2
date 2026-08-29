@@ -36,3 +36,4 @@ coverage/
 # Build output
 dist/
 build/
+data/*.db*

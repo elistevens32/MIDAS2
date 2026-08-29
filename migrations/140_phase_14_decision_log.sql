@@ -3,10 +3,7 @@
 
 -- UP
 
--- Fills columns needed for attribution
-ALTER TABLE fills ADD COLUMN side TEXT;
-ALTER TABLE fills ADD COLUMN busted_at INTEGER;
-ALTER TABLE fills ADD COLUMN bust_reason TEXT;
+-- Note: fills columns (side, busted_at, bust_reason) are now in initial schema
 
 -- Phase 14 decision log columns
 ALTER TABLE decision_log ADD COLUMN no_signal_reason TEXT;

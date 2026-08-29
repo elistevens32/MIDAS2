@@ -4,7 +4,7 @@
 -- UP
 
 -- Rule evaluations - tracks every evaluation (vetoed or permitted)
-CREATE TABLE IF NOT EXISTS rule_evaluations (
+CREATE TABLE rule_evaluations (
   id INTEGER PRIMARY KEY,
   signal_id TEXT NOT NULL,
   instance_id TEXT NOT NULL,
@@ -19,16 +19,16 @@ CREATE TABLE IF NOT EXISTS rule_evaluations (
   created_at INTEGER NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_rule_evaluations_instance_time
+CREATE INDEX idx_rule_evaluations_instance_time
   ON rule_evaluations(instance_id, timestamp);
-CREATE INDEX IF NOT EXISTS idx_rule_evaluations_symbol_time
+CREATE INDEX idx_rule_evaluations_symbol_time
   ON rule_evaluations(symbol, timestamp);
-CREATE INDEX IF NOT EXISTS idx_rule_evaluations_vetoed
+CREATE INDEX idx_rule_evaluations_vetoed
   ON rule_evaluations(vetoed, timestamp);
 
 -- Rule blocks - detailed record of each vetoed signal
 -- CRITICAL: Records BOTH vetoers AND in-scope rules that passed
-CREATE TABLE IF NOT EXISTS rule_blocks (
+CREATE TABLE rule_blocks (
   id INTEGER PRIMARY KEY,
   eval_id INTEGER NOT NULL,
   signal_id TEXT NOT NULL,
@@ -46,13 +46,13 @@ CREATE TABLE IF NOT EXISTS rule_blocks (
   FOREIGN KEY (eval_id) REFERENCES rule_evaluations(id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_rule_blocks_instance_time
+CREATE INDEX idx_rule_blocks_instance_time
   ON rule_blocks(instance_id, timestamp);
-CREATE INDEX IF NOT EXISTS idx_rule_blocks_symbol_time
+CREATE INDEX idx_rule_blocks_symbol_time
   ON rule_blocks(symbol, timestamp);
 
 -- Rule block details - individual rule results for indexing
-CREATE TABLE IF NOT EXISTS rule_block_details (
+CREATE TABLE rule_block_details (
   id INTEGER PRIMARY KEY,
   block_id INTEGER NOT NULL,
   rule_id TEXT NOT NULL,
@@ -64,13 +64,13 @@ CREATE TABLE IF NOT EXISTS rule_block_details (
   FOREIGN KEY (block_id) REFERENCES rule_blocks(id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_rule_block_details_rule_id
+CREATE INDEX idx_rule_block_details_rule_id
   ON rule_block_details(rule_id);
-CREATE INDEX IF NOT EXISTS idx_rule_block_details_block_id
+CREATE INDEX idx_rule_block_details_block_id
   ON rule_block_details(block_id);
 
 -- Rule health - circuit breaker state and metrics
-CREATE TABLE IF NOT EXISTS rule_health (
+CREATE TABLE rule_health (
   rule_id TEXT PRIMARY KEY,
   consecutive_failures INTEGER NOT NULL DEFAULT 0,
   total_failures INTEGER NOT NULL DEFAULT 0,
@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS rule_health (
 );
 
 -- Rule configuration snapshots - for audit trail
-CREATE TABLE IF NOT EXISTS rule_config_snapshots (
+CREATE TABLE rule_config_snapshots (
   id INTEGER PRIMARY KEY,
   rule_id TEXT NOT NULL,
   version TEXT NOT NULL,
@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS rule_config_snapshots (
   snapshot_at INTEGER NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_rule_config_snapshots_rule_id
+CREATE INDEX idx_rule_config_snapshots_rule_id
   ON rule_config_snapshots(rule_id, snapshot_at);
 
 -- DOWN

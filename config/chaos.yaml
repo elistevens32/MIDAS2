@@ -1,0 +1,123 @@
+# yaml-language-server: $schema=schemas/chaos.schema.json
+#
+# Chaos Injector Configuration - Phase 17.5
+#
+# Random fault injection for stress testing.
+# CRITICAL: Must be seeded, reproducible, and PAPER-ONLY.
+#
+# The chaos injector simulates adverse conditions:
+# - Connection drops
+# - Delayed callbacks
+# - Duplicate executions
+# - Message loss
+# - Order failures
+# - Data corruption (simulated)
+
+# Global enable/disable
+enabled: ${CHAOS_ENABLED:-false}
+
+# Safety: Paper-only enforcement
+safety:
+  paperOnly: true
+  liveGuardRequired: true
+  maxDamagePerSession: 10  # Maximum faults per session
+
+# Chaos seed for reproducibility
+# CRITICAL: Same seed = IDENTICAL fault sequence
+seed: ${CHAOS_SEED:-7777}
+
+# Fault injection probabilities (per applicable event)
+faults:
+  # Connection management faults
+  connection:
+    # Probability of connection drop
+    drop: 0.01
+    # Delay before reconnect (ms range)
+    reconnectDelayMin: 100
+    reconnectDelayMax: 5000
+    # Probability of reconnect failure (once, then succeed)
+    reconnectFailure: 0.05
+
+  # Callback timing faults
+  callbacks:
+    # Probability of delayed callback
+    delayed: 0.05
+    # Delay range (ms)
+    delayMin: 100
+    delayMax: 3000
+    # Probability of callback arriving out of order
+    outOfOrder: 0.02
+
+  # Order execution faults
+  orders:
+    # Probability of rejection
+    rejection: 0.02
+    # Probability of duplicate execution report
+    duplicate: 0.01
+    # Probability of partial fill (instead of full)
+    partialFill: 0.05
+    # Probability of delayed fill report
+    delayedFill: 0.03
+
+  # Data feed faults
+  data:
+    # Probability of stale data (no update for N bars)
+    stale: 0.01
+    staleDurationBars: 3
+    # Probability of gap in data
+    gap: 0.01
+    # Probability of spike (outlier price)
+    spike: 0.02
+    spikeMultiplier: 2.0
+
+  # System faults
+  system:
+    # Probability of simulated process pause
+    pause: 0.005
+    pauseDurationMs: 500
+    # Probability of memory pressure simulation
+    memoryPressure: 0.01
+
+# Fault schedules (time-based injection)
+schedules:
+  # Morning volatility window
+  morningChaos:
+    enabled: true
+    startTime: "09:30"
+    endTime: "10:00"
+    multiplier: 2.0  # Double fault probability
+
+  # Pre-close stress
+  closeStress:
+    enabled: true
+    startTime: "15:30"
+    endTime: "16:00"
+    multiplier: 1.5
+
+# Specific fault scenarios to trigger
+scenarios:
+  # Force specific faults at specific times
+  forcedFaults: []
+  # Example:
+  # - time: "10:00:00"
+  #   fault: connection.drop
+  # - time: "14:30:00"
+  #   fault: orders.rejection
+
+# Logging
+logging:
+  # Log all injected faults
+  logFaults: true
+  # Log fault decisions (even non-injected)
+  logDecisions: false
+  # Attribution prefix
+  attributionPrefix: "[CHAOS]"
+
+# Recovery testing
+recovery:
+  # Verify system recovers from each fault type
+  verifyRecovery: true
+  # Maximum time to recover (ms)
+  maxRecoveryTime: 30000
+  # Fail test if recovery takes too long
+  failOnSlowRecovery: true

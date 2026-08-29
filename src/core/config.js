@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const yaml = require('js-yaml');
-const Ajv = require('ajv');
+const Ajv2020 = require('ajv/dist/2020');
 
 let configInstance = null;
 
@@ -100,7 +100,7 @@ function loadConfigFile(configPath, schemaPath) {
     throw new Error(`[CONFIG ERROR] ${configName}: invalid schema JSON - ${err.message}`);
   }
 
-  const ajv = new Ajv({ allErrors: true, useDefaults: true });
+  const ajv = new Ajv2020({ allErrors: true, useDefaults: true });
   const validate = ajv.compile(schema);
   const valid = validate(config);
 

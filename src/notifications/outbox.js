@@ -256,12 +256,12 @@ async function drain() {
 
     if (sendResult.success) {
       // Mark as sent
-      markSent(row.id, sendResult.timestamp, sendResult.messageId);
+      markSent(row.id, sendResult.timestamp || clock.now(), sendResult.messageId);
       result.succeeded++;
       stats.sent++;
 
       // Log successful delivery
-      logDelivery(row.alert_key, row.severity, row.channel, sendResult.timestamp);
+      logDelivery(row.alert_key, row.severity, row.channel, sendResult.timestamp || clock.now());
     } else {
       // Handle failure
       const newRetryCount = row.retry_count + 1;

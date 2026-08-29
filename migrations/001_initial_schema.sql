@@ -123,15 +123,31 @@ CREATE TABLE fills (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   order_id TEXT NOT NULL,
   execution_id TEXT NOT NULL UNIQUE,
+  instance_id TEXT,
+  symbol TEXT,
+  con_id INTEGER,
+  direction TEXT,
   quantity INTEGER NOT NULL,
   price_cents INTEGER NOT NULL,
+  fill_price_cents INTEGER,
   commission_cents INTEGER,
   commission_currency TEXT,
   realized_pnl_cents INTEGER,
+  slippage_cents INTEGER,
   filled_at INTEGER NOT NULL,
+  timestamp INTEGER,
+  signal_reason TEXT,
+  is_entry INTEGER DEFAULT 1,
+  side TEXT,
+  busted_at INTEGER,
+  bust_reason TEXT,
+  pnl_cents_provisional INTEGER DEFAULT 1,
+  created_at INTEGER,
   FOREIGN KEY (order_id) REFERENCES orders(id)
 );
 CREATE INDEX idx_fills_order ON fills(order_id);
+CREATE INDEX idx_fills_symbol_time ON fills(symbol, timestamp);
+CREATE INDEX idx_fills_instance_time ON fills(instance_id, timestamp);
 
 CREATE TABLE positions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -207,17 +223,7 @@ CREATE TABLE decision_log (
 CREATE INDEX idx_decision_tick ON decision_log(tick_timestamp DESC);
 CREATE INDEX idx_decision_instance ON decision_log(instance_id, tick_timestamp DESC);
 
-CREATE TABLE rule_evaluations (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  decision_log_id INTEGER NOT NULL,
-  rule_id TEXT NOT NULL,
-  rule_version TEXT NOT NULL,
-  passed INTEGER NOT NULL,
-  reason TEXT,
-  detail TEXT,
-  duration_us INTEGER,
-  FOREIGN KEY (decision_log_id) REFERENCES decision_log(id)
-);
+-- Note: rule_evaluations table is defined in 110_phase_11_rules.sql migration
 
 CREATE TABLE events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -405,30 +411,7 @@ CREATE TABLE tripwires (
 );
 CREATE INDEX idx_tripwires_active ON tripwires(position_id) WHERE fired_at IS NULL AND disarmed_at IS NULL;
 
-CREATE TABLE rule_blocks (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  signal_id TEXT,
-  instance_id TEXT NOT NULL,
-  symbol TEXT NOT NULL,
-  direction TEXT,
-  target_position REAL,
-  price_at_block_cents INTEGER,
-  bar_timestamp INTEGER,
-  vetoing_rules TEXT NOT NULL,
-  passing_rules TEXT,
-  created_at INTEGER NOT NULL
-);
-
-CREATE TABLE rule_health (
-  rule_id TEXT PRIMARY KEY,
-  consecutive_failures INTEGER NOT NULL DEFAULT 0,
-  circuit_state TEXT NOT NULL DEFAULT 'closed',
-  last_error TEXT,
-  last_veto_at INTEGER,
-  vetoes_today INTEGER NOT NULL DEFAULT 0,
-  vetoes_total INTEGER NOT NULL DEFAULT 0,
-  CHECK (circuit_state IN ('closed','half_open','open'))
-);
+-- Note: rule_blocks and rule_health tables are defined in 110_phase_11_rules.sql migration
 
 CREATE TABLE exposure_reservations (
   id TEXT PRIMARY KEY,
@@ -530,8 +513,7 @@ DROP TABLE IF EXISTS calendar_discrepancies;
 DROP TABLE IF EXISTS calendar_fetches;
 DROP TABLE IF EXISTS market_events;
 DROP TABLE IF EXISTS exposure_reservations;
-DROP TABLE IF EXISTS rule_health;
-DROP TABLE IF EXISTS rule_blocks;
+-- Note: rule_health and rule_blocks are dropped in 110_phase_11_rules.sql
 DROP TABLE IF EXISTS tripwires;
 DROP TABLE IF EXISTS mode_causes;
 DROP TABLE IF EXISTS system_state;
@@ -548,7 +530,7 @@ DROP TABLE IF EXISTS expected_position_changes;
 DROP TABLE IF EXISTS reconciliation_breaks;
 DROP TABLE IF EXISTS reconciliations;
 DROP TABLE IF EXISTS events;
-DROP TABLE IF EXISTS rule_evaluations;
+-- Note: rule_evaluations is dropped in 110_phase_11_rules.sql
 DROP TABLE IF EXISTS decision_log;
 DROP TABLE IF EXISTS order_journal;
 DROP TABLE IF EXISTS slippage;

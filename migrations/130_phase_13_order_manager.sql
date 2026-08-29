@@ -17,9 +17,7 @@ ALTER TABLE orders ADD COLUMN decision_price_cents INTEGER;
 ALTER TABLE orders ADD COLUMN last_fill_at INTEGER;
 ALTER TABLE orders ADD COLUMN pending_cancel_at INTEGER;
 
--- Fill columns for Phase 13 (only columns not in initial schema)
-ALTER TABLE fills ADD COLUMN pnl_cents_provisional INTEGER DEFAULT 1;
-ALTER TABLE fills ADD COLUMN side TEXT;
+-- Note: fills columns (pnl_cents_provisional, side) are now in initial schema
 
 -- Order modifications table for replace tracking
 CREATE TABLE IF NOT EXISTS order_modifications (

@@ -194,8 +194,9 @@ try {
   const ibkrProvider = createIBKRProvider();
   bell.injectProvider(ibkrProvider);
 
-  // Try to get phase for unknown symbol
-  const result = bell.getPhase('UNKNOWN', Date.now());
+  // Try to get phase for unknown symbol - use a known weekday (Monday Jul 15, 2024)
+  const weekday = Date.UTC(2024, 6, 15, 16, 0, 0);
+  const result = bell.getPhase('UNKNOWN', weekday);
 
   assertEqual(result.phase, 'closed', 'Phase is closed for unknown symbol');
   assertEqual(result.reason, 'no_session_times', 'Reason indicates no session');

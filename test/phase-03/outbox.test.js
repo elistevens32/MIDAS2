@@ -191,6 +191,9 @@ describe('Outbox', () => {
     });
 
     test('marks message as failed after max retries', async () => {
+      // Use test time to control backoff timing
+      clock.setTestTime(Date.UTC(2024, 0, 15, 12, 0, 0));
+
       channel.register({
         name: 'telegram',
         send: jest.fn().mockResolvedValue({ success: false, error: 'Always fails' })
@@ -204,10 +207,9 @@ describe('Outbox', () => {
       });
 
       // Drain multiple times to exhaust retries
-      // (Note: in real scenario, backoff delay would prevent immediate retries)
+      // Advance clock between drains to satisfy backoff requirements
       for (let i = 0; i < 4; i++) {
-        // Update retry_count manually to simulate time passing
-        db.prepare('UPDATE outbox SET retry_count = ? WHERE id = 1').run(i);
+        clock.advanceTestTime(1000);
         await outbox.drain();
       }
 
@@ -216,6 +218,9 @@ describe('Outbox', () => {
     });
 
     test('retry visible in notification_log', async () => {
+      // Use test time to control backoff timing
+      clock.setTestTime(Date.UTC(2024, 0, 15, 12, 0, 0));
+
       channel.register({
         name: 'telegram',
         send: jest.fn().mockResolvedValue({ success: false, error: 'Test error' })
@@ -228,9 +233,11 @@ describe('Outbox', () => {
         alertKey: 'retry.log.test'
       });
 
-      // Exhaust retries
+      // Exhaust retries - advance clock enough for backoff to allow retry
+      // Backoff delays: retry 1 = 200ms, retry 2 = 400ms, retry 3 = 800ms
       for (let i = 0; i < 3; i++) {
-        db.prepare('UPDATE outbox SET retry_count = ? WHERE id = 1').run(i);
+        // Advance clock past the backoff delay
+        clock.advanceTestTime(1000);
         await outbox.drain();
       }
 

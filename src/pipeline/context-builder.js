@@ -103,7 +103,7 @@ function getClosedBars(symbol, asOfTimestamp) {
       symbol,
       timeframe: '1m',
       asOf: asOfTimestamp,
-      limit: 100 // Reasonable lookback for Phase 9
+      count: 100 // Reasonable lookback for Phase 9
     });
   } catch (err) {
     // Fail closed - return empty if bar store fails

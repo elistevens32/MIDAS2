@@ -323,6 +323,13 @@ try {
     maxPositionPercent: 0.10
   });
 
+  // Insert bar data so data freshness check passes
+  const barTimestamp = clock.now() - 60000; // 1 minute ago
+  db.run(`
+    INSERT INTO bars (symbol, con_id, timeframe, open_time, open_cents, high_cents, low_cents, close_cents, volume, source, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `, ['AAPL', 265598, '1m', barTimestamp, 10000, 10100, 9950, 10050, 100000, 'live', clock.now()]);
+
   signalPipeline.init({
     instanceId: 'test-instance-1',
     contextBuilder,

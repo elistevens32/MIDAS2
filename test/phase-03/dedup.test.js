@@ -127,19 +127,25 @@ describe('Deduplication', () => {
     });
 
     test('critical window is shorter but still suppresses', () => {
-      // First critical
+      // First critical - sent
       dedup.recordAlert('critical.alert', 'critical', 'telegram');
       dedup.markSent(1, clock.now());
 
-      // Second critical within 60 seconds
+      // Second critical within 60 seconds - should suppress
       clock.advanceTestTime(30 * 1000);
       const result = dedup.check('critical.alert', 'critical');
       expect(result.suppress).toBe(true);
+    });
 
-      // After 60 seconds - not suppressed
-      clock.advanceTestTime(35 * 1000);
-      const result2 = dedup.check('critical.alert', 'critical');
-      expect(result2.suppress).toBe(false);
+    test('critical alert not suppressed after 60 second window', () => {
+      // First critical - sent
+      dedup.recordAlert('critical.alert.new', 'critical', 'telegram');
+      dedup.markSent(1, clock.now());
+
+      // After 65 seconds (past 60 sec window) - not suppressed
+      clock.advanceTestTime(65 * 1000);
+      const result = dedup.check('critical.alert.new', 'critical');
+      expect(result.suppress).toBe(false);
     });
   });
 
