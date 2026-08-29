@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * State Store - Phase 14
+ * State Store - Phase 14/15/16
  *
  * Centralized runtime state for all components.
  * The UI reads from here, never SQLite directly.
@@ -50,6 +50,18 @@ class StateStore extends EventEmitter {
   }
 
   /**
+   * Check if a key exists.
+   *
+   * @param {string} namespace - Component namespace
+   * @param {string} key - State key
+   * @returns {boolean} True if exists
+   */
+  has(namespace, key) {
+    const ns = this.state.get(namespace);
+    return ns ? ns.has(key) : false;
+  }
+
+  /**
    * Set a value in the store.
    *
    * @param {string} namespace - Component namespace
@@ -88,14 +100,19 @@ class StateStore extends EventEmitter {
    *
    * @param {string} namespace - Component namespace
    * @param {string} key - State key
+   * @returns {boolean} True if deleted
    */
-  delete(namespace, key) {
+  del(namespace, key) {
     const ns = this.state.get(namespace);
     if (ns) {
       const oldValue = ns.get(key);
-      ns.delete(key);
-      this.emit('change', { namespace, key, value: undefined, oldValue });
+      const deleted = ns.delete(key);
+      if (deleted) {
+        this.emit('change', { namespace, key, value: undefined, oldValue });
+      }
+      return deleted;
     }
+    return false;
   }
 
   /**
@@ -106,6 +123,63 @@ class StateStore extends EventEmitter {
   clear(namespace) {
     this.state.delete(namespace);
     this.emit('clear', { namespace });
+  }
+
+  /**
+   * Clear all namespaces.
+   */
+  clearAll() {
+    this.state.clear();
+    this.emit('clearAll');
+  }
+
+  /**
+   * Subscribe to changes in a namespace.
+   *
+   * @param {string} namespace - Namespace to watch
+   * @param {Function} callback - Called with (key, newValue, oldValue)
+   * @returns {Function} Unsubscribe function
+   */
+  subscribe(namespace, callback) {
+    const handler = (data) => {
+      if (data.namespace === namespace) {
+        callback(data.key, data.value, data.oldValue);
+      }
+    };
+    this.on('change', handler);
+    return () => this.off('change', handler);
+  }
+
+  /**
+   * Increment a numeric value.
+   *
+   * @param {string} namespace - Component namespace
+   * @param {string} key - State key
+   * @param {number} amount - Amount to increment (default 1)
+   * @returns {number} New value
+   */
+  increment(namespace, key, amount = 1) {
+    const current = this.get(namespace, key) || 0;
+    const newValue = current + amount;
+    this.set(namespace, key, newValue);
+    return newValue;
+  }
+
+  /**
+   * Push to an array value.
+   *
+   * @param {string} namespace - Component namespace
+   * @param {string} key - State key
+   * @param {*} value - Value to push
+   * @param {number} maxLength - Maximum array length (0 = unlimited)
+   */
+  push(namespace, key, value, maxLength = 0) {
+    const arr = this.get(namespace, key) || [];
+    arr.push(value);
+    if (maxLength > 0 && arr.length > maxLength) {
+      arr.shift();
+    }
+    this.set(namespace, key, arr);
   }
 
   /**
@@ -153,6 +227,20 @@ class StateStore extends EventEmitter {
    */
   setBatchInterval(ms) {
     this.batchIntervalMs = ms;
+  }
+
+  /**
+   * Get store statistics.
+   *
+   * @returns {Object} Stats
+   */
+  getStats() {
+    return {
+      namespaces: this.state.size,
+      totalKeys: Array.from(this.state.values()).reduce((sum, ns) => sum + ns.size, 0),
+      pendingWrites: this.writeQueue.length,
+      listeners: this.listenerCount('change')
+    };
   }
 
   /**

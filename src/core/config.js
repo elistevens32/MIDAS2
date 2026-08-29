@@ -135,6 +135,29 @@ function getConfig() {
   return configInstance;
 }
 
+/**
+ * Get a value from config using dot notation.
+ *
+ * @param {string} path - Dot-separated path (e.g., 'system.database.path')
+ * @param {*} defaultValue - Default value if path not found
+ * @returns {*} The value or defaultValue
+ */
+function get(path, defaultValue = undefined) {
+  if (!configInstance) return defaultValue;
+
+  const parts = path.split('.');
+  let current = configInstance;
+
+  for (const part of parts) {
+    if (current === null || current === undefined || typeof current !== 'object') {
+      return defaultValue;
+    }
+    current = current[part];
+  }
+
+  return current !== undefined ? current : defaultValue;
+}
+
 function clearConfig() {
   configInstance = null;
 }
@@ -151,6 +174,7 @@ function validateConfigFile(configPath, schemaPath) {
 module.exports = {
   loadConfig,
   getConfig,
+  get,
   clearConfig,
   validateConfigFile,
   interpolateEnvVars,
