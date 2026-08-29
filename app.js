@@ -109,10 +109,11 @@ function ensureAuthenticated(req, res, next) {
   res.redirect('/login');
 }
 
-// Make user available to all views
+// Make common variables available to all views
 app.use((req, res, next) => {
   res.locals.user = req.user;
   res.locals.messages = req.flash();
+  res.locals.phase = PHASE;
   next();
 });
 
