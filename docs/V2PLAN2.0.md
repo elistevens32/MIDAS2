@@ -3343,6 +3343,8 @@ These require real market sessions. No amount of development speed shortens them
 
 The system is proven. What follows is in `MIDAS_V2_REFERENCE.md` under Post-MVP Backlog — real strategies, the second Litestream replica to cloud storage, crypto, futures, options and the Wheel, and multi-variant testing.
 
+Multi-account trading (per-strategy paper/live routing) — see `LIVE_PAPER_UPDATE.md`
+
 **The next step after V2 is not a feature.** It is the first live phase: broker-side limits configured in IB account management, live credentials added, minimum size, two to four weeks. Paper fills instantly at mid with no slippage, partials, or rejections — paper success tells you very little about live viability, and the first live phase exists to measure that difference.
 
 ---
