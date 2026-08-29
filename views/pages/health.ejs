@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <%- include('../partials/header') %>
+    <title>Health Dashboard - MIDAS</title>
+</head>
+<body id="page-top">
+    <!-- Page Wrapper -->
+    <div id="wrapper">
+
+        <%- include('../partials/sidebar') %>
+
+        <!-- Content Wrapper -->
+        <div id="content-wrapper" class="d-flex flex-column">
+
+            <!-- Main Content -->
+            <div id="content">
+
+                <%- include('../partials/topbar') %>
+
+                <!-- Begin Page Content -->
+                <div class="container-fluid">
+
+                    <!-- Page Heading -->
+                    <div class="d-sm-flex align-items-center justify-content-between mb-4">
+                        <h1 class="h3 mb-0 text-gray-800">
+                            <i class="fas fa-heartbeat mr-2"></i>Health Dashboard
+                        </h1>
+                        <span id="update-mode" class="badge badge-info">
+                            <i class="fas fa-sync-alt mr-1"></i>Live
+                        </span>
+                    </div>
+
+                    <!-- Active Issues Alert (only shown when needed) -->
+                    <div id="active-issues-alert" class="alert alert-danger d-none" role="alert">
+                        <i class="fas fa-exclamation-triangle mr-2"></i>
+                        <strong>Active Issues:</strong>
+                        <span id="active-issues-list"></span>
+                    </div>
+
+                    <!-- Vitals Strip - col-12 -->
+                    <div class="row">
+                        <div class="col-12">
+                            <div class="card shadow mb-4">
+                                <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                                    <h6 class="m-0 font-weight-bold text-primary">
+                                        <i class="fas fa-chart-bar mr-2"></i>System Vitals
+                                    </h6>
+                                    <small id="vitals-updated" class="text-muted"></small>
+                                </div>
+                                <div class="card-body">
+                                    <div class="row">
+                                        <!-- Overall Status -->
+                                        <div class="col-xl-2 col-md-4 col-6 mb-3">
+                                            <div class="text-xs font-weight-bold text-uppercase mb-1">Overall</div>
+                                            <div id="overall-status" class="h4 mb-0">
+                                                <span class="badge badge-secondary">--</span>
+                                            </div>
+                                        </div>
+                                        <!-- Trading Mode -->
+                                        <div class="col-xl-2 col-md-4 col-6 mb-3">
+                                            <div class="text-xs font-weight-bold text-uppercase mb-1">Mode</div>
+                                            <div id="trading-mode" class="h5 mb-0 font-weight-bold">--</div>
+                                        </div>
+                                        <!-- Accepting Work -->
+                                        <div class="col-xl-2 col-md-4 col-6 mb-3">
+                                            <div class="text-xs font-weight-bold text-uppercase mb-1">Accepting Work</div>
+                                            <div id="accepting-work" class="h5 mb-0 font-weight-bold">--</div>
+                                        </div>
+                                        <!-- Commit ID -->
+                                        <div class="col-xl-2 col-md-4 col-6 mb-3">
+                                            <div class="text-xs font-weight-bold text-uppercase mb-1">Commit</div>
+                                            <div id="commit-id" class="h6 mb-0 text-monospace">--</div>
+                                        </div>
+                                        <!-- Node Version -->
+                                        <div class="col-xl-2 col-md-4 col-6 mb-3">
+                                            <div class="text-xs font-weight-bold text-uppercase mb-1">Node</div>
+                                            <div id="node-version" class="h6 mb-0">--</div>
+                                        </div>
+                                        <!-- SSE Status -->
+                                        <div class="col-xl-2 col-md-4 col-6 mb-3">
+                                            <div class="text-xs font-weight-bold text-uppercase mb-1">Connection</div>
+                                            <div id="sse-status" class="h6 mb-0">
+                                                <span class="badge badge-secondary">Connecting...</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Organ Cards - col-6 each -->
+                    <div class="row">
+
+                        <!-- IBKR Connection -->
+                        <div class="col-lg-6 mb-4">
+                            <div class="card shadow h-100">
+                                <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                                    <h6 class="m-0 font-weight-bold text-primary">
+                                        <i class="fas fa-plug mr-2"></i>IBKR Connection
+                                    </h6>
+                                    <span id="ibkr-status-badge" class="badge badge-secondary">--</span>
+                                </div>
+                                <div class="card-body">
+                                    <div class="row">
+                                        <div class="col-6">
+                                            <small class="text-muted">State</small>
+                                            <div id="ibkr-connected" class="font-weight-bold">--</div>
+                                        </div>
+                                        <div class="col-6">
+                                            <small class="text-muted">Latency</small>
+                                            <div id="ibkr-latency" class="font-weight-bold">--</div>
+                                        </div>
+                                        <div class="col-6 mt-2">
+                                            <small class="text-muted">Account</small>
+                                            <div id="ibkr-account" class="font-weight-bold">--</div>
+                                        </div>
+                                        <div class="col-6 mt-2">
+                                            <small class="text-muted">Market Data</small>
+                                            <div id="ibkr-market-data" class="font-weight-bold">--</div>
+                                        </div>
+                                        <div class="col-6 mt-2">
+                                            <small class="text-muted">Clock Drift</small>
+                                            <div id="ibkr-clock-drift" class="font-weight-bold">--</div>
+                                        </div>
+                                        <div class="col-6 mt-2">
+                                            <small class="text-muted">Disconnects Today</small>
+                                            <div id="ibkr-disconnects" class="font-weight-bold">--</div>
+                                        </div>
+                                    </div>
+                                    <hr>
+                                    <small id="ibkr-updated" class="text-muted"></small>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Scheduler -->
+                        <div class="col-lg-6 mb-4">
+                            <div class="card shadow h-100">
+                                <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                                    <h6 class="m-0 font-weight-bold text-primary">
+                                        <i class="fas fa-clock mr-2"></i>Scheduler
+                                    </h6>
+                                    <span id="scheduler-status-badge" class="badge badge-secondary">--</span>
+                                </div>
+                                <div class="card-body">
+                                    <div class="row">
+                                        <div class="col-6">
+                                            <small class="text-muted">Running</small>
+                                            <div id="scheduler-running" class="font-weight-bold">--</div>
+                                        </div>
+                                        <div class="col-6">
+                                            <small class="text-muted">Market Phase</small>
+                                            <div id="scheduler-phase" class="font-weight-bold">--</div>
+                                        </div>
+                                        <div class="col-6 mt-2">
+                                            <small class="text-muted">Drift</small>
+                                            <div id="scheduler-drift" class="font-weight-bold">--</div>
+                                        </div>
+                                        <div class="col-6 mt-2">
+                                            <small class="text-muted">Skipped Ticks</small>
+                                            <div id="scheduler-skipped" class="font-weight-bold">--</div>
+                                        </div>
+                                        <div class="col-6 mt-2">
+                                            <small class="text-muted">Last Tick</small>
+                                            <div id="scheduler-last-tick" class="font-weight-bold">--</div>
+                                        </div>
+                                        <div class="col-6 mt-2">
+                                            <small class="text-muted">Next Tick</small>
+                                            <div id="scheduler-next-tick" class="font-weight-bold">--</div>
+                                        </div>
+                                    </div>
+                                    <hr>
+                                    <small id="scheduler-updated" class="text-muted"></small>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Pipeline -->
+                        <div class="col-lg-6 mb-4">
+                            <div class="card shadow h-100">
+                                <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                                    <h6 class="m-0 font-weight-bold text-primary">
+                                        <i class="fas fa-cogs mr-2"></i>Pipeline
+                                    </h6>
+                                    <span id="pipeline-status-badge" class="badge badge-secondary">--</span>
+                                </div>
+                                <div class="card-body">
+                                    <div class="row">
+                                        <div class="col-6">
+                                            <small class="text-muted">Avg Duration</small>
+                                            <div id="pipeline-duration" class="font-weight-bold">--</div>
+                                        </div>
+                                        <div class="col-6">
+                                            <small class="text-muted">Errors (5 min)</small>
+                                            <div id="pipeline-errors" class="font-weight-bold">--</div>
+                                        </div>
+                                        <div class="col-6 mt-2">
+                                            <small class="text-muted">Evaluations (5 min)</small>
+                                            <div id="pipeline-evaluations" class="font-weight-bold">--</div>
+                                        </div>
+                                        <div class="col-6 mt-2">
+                                            <small class="text-muted">Signals (5 min)</small>
+                                            <div id="pipeline-signals" class="font-weight-bold">--</div>
+                                        </div>
+                                    </div>
+                                    <hr>
+                                    <small id="pipeline-updated" class="text-muted"></small>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Database -->
+                        <div class="col-lg-6 mb-4">
+                            <div class="card shadow h-100">
+                                <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                                    <h6 class="m-0 font-weight-bold text-primary">
+                                        <i class="fas fa-database mr-2"></i>Database
+                                    </h6>
+                                    <span id="database-status-badge" class="badge badge-secondary">--</span>
+                                </div>
+                                <div class="card-body">
+                                    <div class="row">
+                                        <div class="col-6">
+                                            <small class="text-muted">Avg Query Time</small>
+                                            <div id="database-query" class="font-weight-bold">--</div>
+                                        </div>
+                                        <div class="col-6">
+                                            <small class="text-muted">Disk Usage</small>
+                                            <div id="database-disk" class="font-weight-bold">--</div>
+                                        </div>
+                                        <div class="col-6 mt-2">
+                                            <small class="text-muted">WAL Mode</small>
+                                            <div id="database-wal" class="font-weight-bold">--</div>
+                                        </div>
+                                    </div>
+                                    <hr>
+                                    <small id="database-updated" class="text-muted"></small>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Telegram -->
+                        <div class="col-lg-6 mb-4">
+                            <div class="card shadow h-100">
+                                <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                                    <h6 class="m-0 font-weight-bold text-primary">
+                                        <i class="fab fa-telegram mr-2"></i>Telegram
+                                    </h6>
+                                    <span id="telegram-status-badge" class="badge badge-secondary">--</span>
+                                </div>
+                                <div class="card-body">
+                                    <div class="row">
+                                        <div class="col-6">
+                                            <small class="text-muted">Connected</small>
+                                            <div id="telegram-connected" class="font-weight-bold">--</div>
+                                        </div>
+                                        <div class="col-6">
+                                            <small class="text-muted">Failures (5 min)</small>
+                                            <div id="telegram-failures" class="font-weight-bold">--</div>
+                                        </div>
+                                        <div class="col-6 mt-2">
+                                            <small class="text-muted">Queue Size</small>
+                                            <div id="telegram-queue" class="font-weight-bold">--</div>
+                                        </div>
+                                        <div class="col-6 mt-2">
+                                            <small class="text-muted">Messages Today</small>
+                                            <div id="telegram-messages" class="font-weight-bold">--</div>
+                                        </div>
+                                    </div>
+                                    <hr>
+                                    <small id="telegram-updated" class="text-muted"></small>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Healthchecks.io -->
+                        <div class="col-lg-6 mb-4">
+                            <div class="card shadow h-100">
+                                <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                                    <h6 class="m-0 font-weight-bold text-primary">
+                                        <i class="fas fa-check-circle mr-2"></i>Healthchecks.io
+                                    </h6>
+                                    <span id="healthchecks-status-badge" class="badge badge-secondary">--</span>
+                                </div>
+                                <div class="card-body">
+                                    <div class="row">
+                                        <div class="col-6">
+                                            <small class="text-muted">Configured</small>
+                                            <div id="healthchecks-configured" class="font-weight-bold">--</div>
+                                        </div>
+                                        <div class="col-6">
+                                            <small class="text-muted">Missed Checks</small>
+                                            <div id="healthchecks-missed" class="font-weight-bold">--</div>
+                                        </div>
+                                        <div class="col-12 mt-2">
+                                            <small class="text-muted">Last Ping</small>
+                                            <div id="healthchecks-last-ping" class="font-weight-bold">--</div>
+                                        </div>
+                                    </div>
+                                    <hr>
+                                    <small id="healthchecks-updated" class="text-muted"></small>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Autonomy - Large "Days since intervention" -->
+                        <div class="col-lg-6 mb-4">
+                            <div class="card shadow h-100">
+                                <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                                    <h6 class="m-0 font-weight-bold text-primary">
+                                        <i class="fas fa-robot mr-2"></i>Autonomy
+                                    </h6>
+                                    <span id="autonomy-status-badge" class="badge badge-secondary">--</span>
+                                </div>
+                                <div class="card-body text-center">
+                                    <div class="mb-3">
+                                        <small class="text-muted text-uppercase">Days Since Last Manual Intervention</small>
+                                        <div id="autonomy-days" class="display-1 font-weight-bold text-primary">--</div>
+                                    </div>
+                                    <div class="row">
+                                        <div class="col-4">
+                                            <small class="text-muted">Trades</small>
+                                            <div id="autonomy-trades" class="font-weight-bold">--</div>
+                                        </div>
+                                        <div class="col-4">
+                                            <small class="text-muted">Errors</small>
+                                            <div id="autonomy-errors" class="font-weight-bold">--</div>
+                                        </div>
+                                        <div class="col-4">
+                                            <small class="text-muted">Uptime</small>
+                                            <div id="autonomy-uptime" class="font-weight-bold">--</div>
+                                        </div>
+                                    </div>
+                                    <hr>
+                                    <small id="autonomy-updated" class="text-muted"></small>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Event Loop -->
+                        <div class="col-lg-6 mb-4">
+                            <div class="card shadow h-100">
+                                <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                                    <h6 class="m-0 font-weight-bold text-primary">
+                                        <i class="fas fa-microchip mr-2"></i>Event Loop
+                                    </h6>
+                                    <span id="eventloop-status-badge" class="badge badge-secondary">--</span>
+                                </div>
+                                <div class="card-body">
+                                    <div class="row">
+                                        <div class="col-12">
+                                            <small class="text-muted">Lag</small>
+                                            <div id="eventloop-lag" class="h4 font-weight-bold">--</div>
+                                        </div>
+                                    </div>
+                                    <hr>
+                                    <small id="eventloop-updated" class="text-muted"></small>
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+
+                    <!-- Latency Chart - col-12 -->
+                    <div class="row">
+                        <div class="col-12">
+                            <div class="card shadow mb-4">
+                                <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                                    <h6 class="m-0 font-weight-bold text-primary">
+                                        <i class="fas fa-chart-line mr-2"></i>Connection Latency
+                                    </h6>
+                                    <small id="latency-updated" class="text-muted"></small>
+                                </div>
+                                <div class="card-body">
+                                    <div class="chart-area">
+                                        <canvas id="latencyChart"></canvas>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+                <!-- /.container-fluid -->
+
+            </div>
+            <!-- End of Main Content -->
+
+            <%- include('../partials/footer') %>
+
+        </div>
+        <!-- End of Content Wrapper -->
+
+    </div>
+    <!-- End of Page Wrapper -->
+
+    <%- include('../partials/scroll-to-top') %>
+    <%- include('../partials/bootstrap-js') %>
+
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@2.9.4/dist/Chart.min.js"></script>
+
+    <!-- Health Dashboard Script -->
+    <script src="/js/health-dashboard.js"></script>
+</body>
+</html>

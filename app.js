@@ -18,6 +18,9 @@ const helmet = require('helmet');
 // Load environment variables
 require('dotenv').config();
 
+// Routes
+const healthRoutes = require('./routes/health');
+
 const app = express();
 const PORT = process.env.PORT || 3000;
 
@@ -107,14 +110,8 @@ app.use((req, res, next) => {
 
 // Routes
 
-// Health check (unauthenticated)
-app.get('/health', (req, res) => {
-  res.json({
-    status: 'ok',
-    phase: 0,
-    timestamp: new Date().toISOString()
-  });
-});
+// Health routes (unauthenticated for API, authenticated for dashboard)
+app.use('/health', healthRoutes);
 
 // Login page
 app.get('/login', (req, res) => {

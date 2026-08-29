@@ -8,10 +8,123 @@
 
     <!-- Topbar Title -->
     <span class="text-white font-weight-bold">MIDAS V2</span>
-    <span class="badge badge-secondary ml-2">Phase 0</span>
 
     <!-- Topbar Navbar -->
     <ul class="navbar-nav ml-auto">
+
+        <!-- Market Phase and Time -->
+        <li class="nav-item d-none d-sm-block">
+            <span class="nav-link text-white-50 small" id="market-phase">
+                <span id="phase-name">Pre-Market</span>
+                <span id="phase-countdown" class="ml-1">--:--</span>
+            </span>
+        </li>
+
+        <div class="topbar-divider d-none d-sm-block"></div>
+
+        <!-- System Health Dropdown -->
+        <li class="nav-item dropdown no-arrow">
+            <a class="nav-link dropdown-toggle" href="#" id="healthDropdown" role="button"
+                data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                <span id="health-indicator" class="badge badge-success mr-2">
+                    <i class="fas fa-heart"></i>
+                </span>
+                <span class="d-none d-lg-inline text-white small">System Health</span>
+            </a>
+            <div class="dropdown-menu dropdown-menu-right shadow animated--grow-in"
+                aria-labelledby="healthDropdown">
+                <h6 class="dropdown-header">MIDAS Subsystems</h6>
+                <a class="dropdown-item d-flex align-items-center" href="/health/dashboard">
+                    <div class="mr-3">
+                        <div id="scheduler-status" class="icon-circle bg-success">
+                            <i class="fas fa-clock text-white"></i>
+                        </div>
+                    </div>
+                    <div>
+                        <span class="font-weight-bold">Scheduler</span>
+                        <span id="scheduler-detail" class="small text-gray-500 d-block">Running</span>
+                    </div>
+                </a>
+                <a class="dropdown-item d-flex align-items-center" href="/health/dashboard">
+                    <div class="mr-3">
+                        <div id="pipeline-status" class="icon-circle bg-success">
+                            <i class="fas fa-cogs text-white"></i>
+                        </div>
+                    </div>
+                    <div>
+                        <span class="font-weight-bold">Pipeline</span>
+                        <span id="pipeline-detail" class="small text-gray-500 d-block">OK</span>
+                    </div>
+                </a>
+                <a class="dropdown-item d-flex align-items-center" href="/health/dashboard">
+                    <div class="mr-3">
+                        <div id="database-status" class="icon-circle bg-success">
+                            <i class="fas fa-database text-white"></i>
+                        </div>
+                    </div>
+                    <div>
+                        <span class="font-weight-bold">Database</span>
+                        <span id="database-detail" class="small text-gray-500 d-block">OK</span>
+                    </div>
+                </a>
+                <div class="dropdown-divider"></div>
+                <a class="dropdown-item text-center small text-gray-500" href="/health/dashboard">
+                    View Full Health Dashboard
+                </a>
+            </div>
+        </li>
+
+        <div class="topbar-divider d-none d-sm-block"></div>
+
+        <!-- IBKR Connection Indicator (LEFT of Trading Mode) -->
+        <li class="nav-item dropdown no-arrow">
+            <a class="nav-link dropdown-toggle" href="#" id="ibkrDropdown" role="button"
+                data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                <span id="ibkr-indicator" class="badge badge-success">
+                    <i class="fas fa-plug"></i> IBKR
+                </span>
+            </a>
+            <div class="dropdown-menu dropdown-menu-right shadow animated--grow-in"
+                aria-labelledby="ibkrDropdown">
+                <h6 class="dropdown-header">IBKR Connection</h6>
+                <div class="dropdown-item">
+                    <small class="text-muted">State</small>
+                    <span id="ibkr-state" class="float-right font-weight-bold">Connected</span>
+                </div>
+                <div class="dropdown-item">
+                    <small class="text-muted">Latency</small>
+                    <span id="ibkr-latency" class="float-right">--ms</span>
+                </div>
+                <div class="dropdown-item">
+                    <small class="text-muted">Account</small>
+                    <span id="ibkr-account" class="float-right">--</span>
+                </div>
+                <div class="dropdown-item">
+                    <small class="text-muted">Market Data</small>
+                    <span id="ibkr-market-data" class="float-right">--</span>
+                </div>
+                <div class="dropdown-item">
+                    <small class="text-muted">Farms</small>
+                    <span id="ibkr-farms" class="float-right">--</span>
+                </div>
+                <div class="dropdown-item">
+                    <small class="text-muted">Clock Drift</small>
+                    <span id="ibkr-clock-drift" class="float-right">--ms</span>
+                </div>
+                <div class="dropdown-divider"></div>
+                <div class="dropdown-item">
+                    <small class="text-muted">Disconnects Today</small>
+                    <span id="ibkr-disconnects" class="float-right">0</span>
+                </div>
+            </div>
+        </li>
+
+        <!-- Trading Mode Badge (RIGHT of IBKR) -->
+        <li class="nav-item ml-2">
+            <span id="trading-mode-badge" class="badge badge-warning">
+                PAPER
+            </span>
+        </li>
 
         <div class="topbar-divider d-none d-sm-block"></div>
 
@@ -38,3 +151,71 @@
 
 </nav>
 <!-- End of Topbar -->
+
+<script>
+// Topbar update script - polls every 5 seconds
+(function() {
+    function updateTopbar() {
+        fetch('/health')
+            .then(r => r.json())
+            .then(data => {
+                // Update health indicator
+                const indicator = document.getElementById('health-indicator');
+                if (indicator) {
+                    indicator.className = 'badge mr-2 badge-' +
+                        (data.overall === 'green' ? 'success' :
+                         data.overall === 'amber' ? 'warning' : 'danger');
+                }
+
+                // Update IBKR indicator
+                if (data.organs && data.organs.ibkr) {
+                    const ibkr = data.organs.ibkr;
+                    const ibkrIndicator = document.getElementById('ibkr-indicator');
+                    if (ibkrIndicator) {
+                        ibkrIndicator.className = 'badge badge-' +
+                            (ibkr.status === 'green' ? 'success' :
+                             ibkr.status === 'amber' ? 'warning' : 'danger');
+                        // Add pulse animation if reconnecting
+                        if (ibkr.reconnecting) {
+                            ibkrIndicator.classList.add('pulse');
+                        } else {
+                            ibkrIndicator.classList.remove('pulse');
+                        }
+                    }
+
+                    // Update IBKR dropdown details
+                    const setState = (id, val) => {
+                        const el = document.getElementById(id);
+                        if (el) el.textContent = val || '--';
+                    };
+                    setState('ibkr-state', ibkr.connected ? 'Connected' : 'Disconnected');
+                    setState('ibkr-latency', ibkr.latencyMs + 'ms');
+                    setState('ibkr-account', ibkr.account);
+                    setState('ibkr-market-data', ibkr.marketDataType);
+                    setState('ibkr-farms', ibkr.farms ? ibkr.farms.join(', ') : '--');
+                    setState('ibkr-clock-drift', ibkr.clockDrift ? ibkr.clockDrift + 'ms' : '--');
+                    setState('ibkr-disconnects', ibkr.disconnectsToday || '0');
+                }
+            })
+            .catch(err => console.error('Topbar update failed:', err));
+    }
+
+    // Initial update
+    updateTopbar();
+
+    // Poll every 5 seconds
+    setInterval(updateTopbar, 5000);
+})();
+</script>
+
+<style>
+/* Pulse animation for reconnecting indicator */
+@keyframes pulse {
+    0% { opacity: 1; }
+    50% { opacity: 0.5; }
+    100% { opacity: 1; }
+}
+.pulse {
+    animation: pulse 1s infinite;
+}
+</style>
