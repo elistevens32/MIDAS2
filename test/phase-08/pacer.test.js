@@ -36,6 +36,8 @@ function cleanup() {
   db.closeDb();
   clock.resetToLive();
   pacer.reset();
+  // Clean up MIDAS_NO_TRADE env var
+  delete process.env.MIDAS_NO_TRADE;
   if (testDbDir && fs.existsSync(testDbDir)) {
     fs.rmSync(testDbDir, { recursive: true, force: true });
   }
@@ -400,6 +402,54 @@ test('process skips submit if validation fails', async () => {
 
   assert.strictEqual(result.result, 'validation_failed');
   assert.strictEqual(submitted, false);
+});
+
+// ===========================================================================
+// MIDAS_NO_TRADE Guard Integration (Phase 0.2)
+// ===========================================================================
+
+test('process blocks orders when MIDAS_NO_TRADE is active', async () => {
+  process.env.MIDAS_NO_TRADE = 'true';
+
+  let submitted = false;
+  pacer.init({
+    onSubmit: async () => { submitted = true; }
+  });
+
+  pacer.enqueue({ clientOrderId: 'blocked-1', symbol: 'AAPL', action: 'BUY' });
+
+  const result = await pacer.process();
+
+  assert.strictEqual(result.result, 'blocked_no_trade');
+  assert.ok(result.error.includes('MIDAS_NO_TRADE'));
+  assert.strictEqual(submitted, false); // Critical: submitCallback NOT called
+});
+
+test('process allows orders when MIDAS_NO_TRADE is not active', async () => {
+  delete process.env.MIDAS_NO_TRADE;
+
+  let submitted = false;
+  pacer.init({
+    onSubmit: async () => { submitted = true; }
+  });
+
+  pacer.enqueue({ clientOrderId: 'allowed-1', symbol: 'AAPL', action: 'BUY' });
+
+  const result = await pacer.process();
+
+  assert.strictEqual(result.result, 'submitted');
+  assert.strictEqual(submitted, true);
+});
+
+test('process marks order as failed when blocked by no-trade guard', async () => {
+  process.env.MIDAS_NO_TRADE = 'true';
+
+  pacer.enqueue({ clientOrderId: 'fail-blocked-1', symbol: 'AAPL', action: 'BUY' });
+
+  await pacer.process();
+
+  const status = pacer.getStatus();
+  assert.strictEqual(status.failed, 1);
 });
 
 // ===========================================================================

@@ -10,10 +10,15 @@
  *
  * Rate limiting prevents hitting IBKR's order rate limits and
  * gives time for each order to be properly journaled and tracked.
+ *
+ * CRITICAL: The MIDAS_NO_TRADE guard is applied at submission time.
+ * When MIDAS_NO_TRADE=true, the guard THROWS before any order can
+ * reach the IBKR socket.
  */
 
 const db = require('../core/db');
 const clock = require('../core/clock');
+const noTradeGuard = require('../broker/no-trade-guard');
 
 // Default configuration
 const DEFAULT_CONFIG = Object.freeze({
@@ -299,6 +304,25 @@ async function process() {
       markFailed(item.clientOrderId, `validation_error: ${err.message}`);
       return { processed: true, result: 'validation_error', clientOrderId: item.clientOrderId };
     }
+  }
+
+  // MIDAS_NO_TRADE guard - HARD BLOCK at the adapter boundary (Phase 0.2)
+  // This check happens right before any order would reach the broker socket.
+  // When active, it THROWS - orders cannot reach IBKR under any circumstances.
+  try {
+    noTradeGuard.assertTradingAllowed({
+      clientOrderId: item.clientOrderId,
+      symbol: item.order.symbol,
+      action: item.order.action
+    });
+  } catch (err) {
+    markFailed(item.clientOrderId, err.message);
+    return {
+      processed: true,
+      result: 'blocked_no_trade',
+      clientOrderId: item.clientOrderId,
+      error: err.message
+    };
   }
 
   // Submit order
