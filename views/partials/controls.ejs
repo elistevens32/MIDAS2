@@ -1,0 +1,383 @@
+<%# Control Panel - Phase 16.3/16.4 %>
+<%# Mobile-friendly, all controls operable from phone %>
+
+<div class="card shadow mb-4">
+  <div class="card-header py-3 d-flex flex-row align-items-center justify-content-between">
+    <h6 class="m-0 font-weight-bold text-primary">System Controls</h6>
+    <span id="control-mode-badge" class="badge badge-secondary">Loading...</span>
+  </div>
+  <div class="card-body">
+    <%# Kill Switch - Behind confirmation modal %>
+    <div class="row mb-3">
+      <div class="col-12">
+        <button type="button" class="btn btn-danger btn-block btn-lg" data-toggle="modal" data-target="#killSwitchModal">
+          <i class="fas fa-power-off mr-2"></i>KILL SWITCH
+        </button>
+        <small class="text-muted d-block mt-1">Cancels all orders and flattens all positions</small>
+      </div>
+    </div>
+
+    <%# Mode Controls %>
+    <div class="row mb-3">
+      <div class="col-12">
+        <label class="small font-weight-bold">Trading Mode</label>
+        <div class="btn-group btn-group-toggle w-100" data-toggle="buttons" id="mode-buttons">
+          <label class="btn btn-outline-success">
+            <input type="radio" name="mode" value="live" autocomplete="off"> Live
+          </label>
+          <label class="btn btn-outline-warning">
+            <input type="radio" name="mode" value="paper" autocomplete="off"> Paper
+          </label>
+          <label class="btn btn-outline-secondary">
+            <input type="radio" name="mode" value="disabled" autocomplete="off"> Disabled
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <%# Quick Actions %>
+    <div class="row">
+      <div class="col-6 mb-2">
+        <button type="button" class="btn btn-outline-primary btn-block btn-control" data-action="reconcile">
+          <i class="fas fa-sync mr-1"></i>Reconcile
+        </button>
+      </div>
+      <div class="col-6 mb-2">
+        <button type="button" class="btn btn-outline-info btn-block btn-control" data-action="reload-config">
+          <i class="fas fa-redo mr-1"></i>Reload Config
+        </button>
+      </div>
+      <div class="col-6 mb-2">
+        <button type="button" class="btn btn-outline-warning btn-block btn-control" data-action="clear-alerts">
+          <i class="fas fa-bell-slash mr-1"></i>Clear Alerts
+        </button>
+      </div>
+      <div class="col-6 mb-2">
+        <button type="button" class="btn btn-outline-secondary btn-block" data-toggle="modal" data-target="#historyModal">
+          <i class="fas fa-history mr-1"></i>History
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<%# Instance Controls %>
+<div class="card shadow mb-4">
+  <div class="card-header py-3">
+    <h6 class="m-0 font-weight-bold text-primary">Instances</h6>
+  </div>
+  <div class="card-body">
+    <div id="instance-list">
+      <div class="text-muted text-center py-3">Loading instances...</div>
+    </div>
+  </div>
+</div>
+
+<%# Kill Switch Confirmation Modal %>
+<div class="modal fade" id="killSwitchModal" tabindex="-1" role="dialog" aria-labelledby="killSwitchModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered" role="document">
+    <div class="modal-content bg-danger text-white">
+      <div class="modal-header border-0">
+        <h5 class="modal-title" id="killSwitchModalLabel">
+          <i class="fas fa-exclamation-triangle mr-2"></i>KILL SWITCH
+        </h5>
+        <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="lead">Are you sure you want to activate the kill switch?</p>
+        <p>This will:</p>
+        <ul>
+          <li>Cancel ALL open orders</li>
+          <li>Flatten ALL positions at market</li>
+          <li>Disable trading until reset</li>
+        </ul>
+        <p class="font-weight-bold">This action cannot be undone.</p>
+        <div class="form-group">
+          <label for="killReason">Reason (optional):</label>
+          <input type="text" class="form-control bg-dark text-white border-light" id="killReason" placeholder="Enter reason...">
+        </div>
+      </div>
+      <div class="modal-footer border-0">
+        <button type="button" class="btn btn-outline-light" data-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-light text-danger font-weight-bold" id="confirmKillSwitch">
+          CONFIRM KILL SWITCH
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<%# History Modal %>
+<div class="modal fade" id="historyModal" tabindex="-1" role="dialog" aria-labelledby="historyModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="historyModalLabel">Control Action History</h5>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="table-responsive">
+          <table class="table table-sm table-striped" id="history-table">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Action</th>
+                <th>Source</th>
+                <th>User</th>
+              </tr>
+            </thead>
+            <tbody id="history-body">
+              <tr><td colspan="4" class="text-center">Loading...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  // Load initial state
+  loadControlState();
+
+  // Mode change handlers
+  document.querySelectorAll('#mode-buttons input').forEach(input => {
+    input.addEventListener('change', async function() {
+      if (this.checked) {
+        await changeMode(this.value);
+      }
+    });
+  });
+
+  // Quick action handlers
+  document.querySelectorAll('.btn-control').forEach(btn => {
+    btn.addEventListener('click', async function() {
+      const action = this.dataset.action;
+      await executeAction(action);
+    });
+  });
+
+  // Kill switch confirmation
+  document.getElementById('confirmKillSwitch').addEventListener('click', async function() {
+    const reason = document.getElementById('killReason').value || 'Manual UI activation';
+    await executeKillSwitch(reason);
+    $('#killSwitchModal').modal('hide');
+  });
+
+  // History modal
+  $('#historyModal').on('show.bs.modal', loadHistory);
+
+  // SSE updates
+  setupSSE();
+});
+
+async function loadControlState() {
+  try {
+    const response = await fetch('/controls/state');
+    const state = await response.json();
+
+    // Update mode badge
+    const modeBadge = document.getElementById('control-mode-badge');
+    modeBadge.textContent = state.tradingMode || 'unknown';
+    modeBadge.className = 'badge ' + getModeClass(state.tradingMode);
+
+    // Update mode buttons
+    const modeButtons = document.querySelectorAll('#mode-buttons label');
+    modeButtons.forEach(label => {
+      const input = label.querySelector('input');
+      if (input.value === state.tradingMode) {
+        label.classList.add('active');
+        input.checked = true;
+      } else {
+        label.classList.remove('active');
+        input.checked = false;
+      }
+    });
+
+    // Update instance list
+    updateInstanceList(state.instances || {});
+
+  } catch (err) {
+    console.error('Error loading control state:', err);
+  }
+}
+
+function getModeClass(mode) {
+  switch(mode) {
+    case 'live': return 'badge-success';
+    case 'paper': return 'badge-warning';
+    case 'disabled': return 'badge-secondary';
+    default: return 'badge-info';
+  }
+}
+
+function updateInstanceList(instances) {
+  const container = document.getElementById('instance-list');
+
+  if (Object.keys(instances).length === 0) {
+    container.innerHTML = '<div class="text-muted text-center">No instances configured</div>';
+    return;
+  }
+
+  let html = '';
+  for (const [id, state] of Object.entries(instances)) {
+    const enabled = state.enabled !== false;
+    html += `
+      <div class="d-flex justify-content-between align-items-center mb-2 p-2 border rounded">
+        <div>
+          <span class="font-weight-bold">${id}</span>
+          <span class="badge ${enabled ? 'badge-success' : 'badge-secondary'} ml-2">
+            ${enabled ? 'Enabled' : 'Disabled'}
+          </span>
+        </div>
+        <div class="custom-control custom-switch">
+          <input type="checkbox" class="custom-control-input instance-toggle"
+                 id="instance-${id}" data-instance="${id}" ${enabled ? 'checked' : ''}>
+          <label class="custom-control-label" for="instance-${id}"></label>
+        </div>
+      </div>
+    `;
+  }
+  container.innerHTML = html;
+
+  // Add toggle handlers
+  container.querySelectorAll('.instance-toggle').forEach(toggle => {
+    toggle.addEventListener('change', async function() {
+      const instanceId = this.dataset.instance;
+      const action = this.checked ? 'enable' : 'disable';
+      await toggleInstance(instanceId, action);
+    });
+  });
+}
+
+async function changeMode(newMode) {
+  try {
+    const response = await fetch('/controls/mode', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: newMode })
+    });
+    const result = await response.json();
+    if (result.success) {
+      showToast(`Mode changed to ${newMode}`, 'success');
+      loadControlState();
+    } else {
+      showToast(`Failed to change mode: ${result.error}`, 'danger');
+    }
+  } catch (err) {
+    showToast(`Error: ${err.message}`, 'danger');
+  }
+}
+
+async function executeAction(action) {
+  try {
+    const response = await fetch(`/controls/${action}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    const result = await response.json();
+    if (result.success) {
+      showToast(`${action} completed`, 'success');
+    } else {
+      showToast(`${action} failed: ${result.error || result.reason}`, 'warning');
+    }
+  } catch (err) {
+    showToast(`Error: ${err.message}`, 'danger');
+  }
+}
+
+async function executeKillSwitch(reason) {
+  try {
+    const response = await fetch('/controls/kill-switch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmed: true, reason })
+    });
+    const result = await response.json();
+    if (result.success) {
+      showToast('Kill switch activated - all positions flattened', 'warning');
+      loadControlState();
+    } else {
+      showToast(`Kill switch failed: ${result.reason || result.error}`, 'danger');
+    }
+  } catch (err) {
+    showToast(`Error: ${err.message}`, 'danger');
+  }
+}
+
+async function toggleInstance(instanceId, action) {
+  try {
+    const response = await fetch(`/controls/instance/${instanceId}/${action}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' }
+    });
+    const result = await response.json();
+    if (result.success) {
+      showToast(`Instance ${instanceId} ${action}d`, 'success');
+    } else {
+      showToast(`Failed to ${action} instance: ${result.error}`, 'danger');
+    }
+  } catch (err) {
+    showToast(`Error: ${err.message}`, 'danger');
+  }
+}
+
+async function loadHistory() {
+  try {
+    const response = await fetch('/controls/history?limit=50');
+    const data = await response.json();
+
+    const tbody = document.getElementById('history-body');
+    if (!data.history || data.history.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="4" class="text-center">No history</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = data.history.map(entry => `
+      <tr>
+        <td>${new Date(entry.timestamp).toLocaleString()}</td>
+        <td><span class="badge badge-info">${entry.action}</span></td>
+        <td>${entry.controlSource}</td>
+        <td>${entry.user}</td>
+      </tr>
+    `).join('');
+  } catch (err) {
+    console.error('Error loading history:', err);
+  }
+}
+
+function setupSSE() {
+  const eventSource = new EventSource('/health/sse');
+
+  eventSource.addEventListener('modeChange', (event) => {
+    const data = JSON.parse(event.data);
+    showToast(`Mode changed to ${data.newMode} by ${data.user}`, 'info');
+    loadControlState();
+  });
+
+  eventSource.addEventListener('killSwitch', (event) => {
+    const data = JSON.parse(event.data);
+    showToast(`Kill switch ${data.success ? 'completed' : 'failed'}`, data.success ? 'warning' : 'danger');
+    loadControlState();
+  });
+
+  eventSource.addEventListener('instanceStateChange', (event) => {
+    loadControlState();
+  });
+}
+
+function showToast(message, type) {
+  const toast = document.createElement('div');
+  toast.className = `alert alert-${type} position-fixed`;
+  toast.style.cssText = 'top: 80px; right: 20px; z-index: 1050; min-width: 250px;';
+  toast.innerHTML = message;
+  document.body.appendChild(toast);
+  setTimeout(() => toast.remove(), 3000);
+}
+</script>

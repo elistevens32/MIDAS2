@@ -20,9 +20,12 @@ require('dotenv').config();
 
 // Routes
 const healthRoutes = require('./routes/health');
+const chartDataRoutes = require('./routes/chart-data');
+const controlRoutes = require('./routes/controls');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const PHASE = 0;  // Current development phase
 
 // Security middleware
 app.use(helmet({
@@ -59,13 +62,18 @@ app.use(flash());
 app.use(passport.initialize());
 app.use(passport.session());
 
-// Temporary user store (Phase 1 will add SQLite)
+// Temporary user store (pulled from PostgreSQL midas_users table)
+// Phase 1 will migrate to SQLite
 const users = [
   {
     id: 1,
-    username: 'admin',
-    // Password: 'admin' (change in production)
-    password: '$2a$10$rK7E4u.JLw7kqzfJxZK8QeKLN7cXXrZ7u5xVPkKcJz3XPwLw8qPQC'
+    username: 'spacemonkey',
+    password: '$2b$10$qdQ/M/hsDZRD/D7doT5N.Oz3T5QyHLw08DYcbO6mjV.tLOFr/Fwbe'
+  },
+  {
+    id: 2,
+    username: 'comandante',
+    password: '$2b$10$o/46cvqwmhoY22.G2LwN.OdEu6N4nPqzLPNHlub70nkmqCt2XQHHm'
   }
 ];
 
@@ -112,6 +120,20 @@ app.use((req, res, next) => {
 
 // Health routes (unauthenticated for API, authenticated for dashboard)
 app.use('/health', healthRoutes);
+
+// Chart data routes (authenticated)
+app.use('/chart-data', ensureAuthenticated, chartDataRoutes);
+
+// Control routes (authenticated)
+app.use('/controls', ensureAuthenticated, controlRoutes);
+
+// Charts page (authenticated)
+app.get('/charts', ensureAuthenticated, (req, res) => {
+  res.render('pages/charts', {
+    title: 'MIDAS - Charts',
+    user: req.user
+  });
+});
 
 // Login page
 app.get('/login', (req, res) => {

@@ -167,6 +167,34 @@ function sendEvent(eventName, data) {
 }
 
 /**
+ * Broadcast a fill event to all connections.
+ * Called when a new fill occurs - appears on chart within seconds.
+ *
+ * @param {Object} fill - Fill data
+ */
+function broadcastFill(fill) {
+  sendEvent('fill', fill);
+}
+
+/**
+ * Broadcast a bar update to all connections.
+ *
+ * @param {Object} bar - Bar data
+ */
+function broadcastBar(bar) {
+  sendEvent('bar', bar);
+}
+
+/**
+ * Broadcast a position update to all connections.
+ *
+ * @param {Object} position - Position data
+ */
+function broadcastPosition(position) {
+  sendEvent('position', position);
+}
+
+/**
  * Close all connections (for shutdown).
  */
 function closeAll() {
@@ -197,6 +225,9 @@ module.exports = {
   // Broadcasting
   broadcastHealth,
   broadcastLatency,
+  broadcastFill,
+  broadcastBar,
+  broadcastPosition,
   sendEvent,
 
   // Stats

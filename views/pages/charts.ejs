@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title><%= title %></title>
+
+  <!-- Bootstrap CSS -->
+  <link href="/bootstrap/vendor/fontawesome-free/css/all.min.css" rel="stylesheet" type="text/css">
+  <link href="/bootstrap/css/sb-admin-2.min.css" rel="stylesheet">
+
+  <!-- TradingView Lightweight Charts -->
+  <script src="https://unpkg.com/lightweight-charts@4.1.0/dist/lightweight-charts.standalone.production.js"></script>
+
+  <style>
+    body {
+      background: #1e1e1e;
+      color: #d1d4dc;
+    }
+    .chart-container {
+      height: calc(100vh - 200px);
+      min-height: 400px;
+      background: #1e1e1e;
+      border-radius: 8px;
+      position: relative;
+    }
+    .chart-toolbar {
+      background: #252525;
+      padding: 10px;
+      border-radius: 8px 8px 0 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+    .chart-toolbar select,
+    .chart-toolbar button {
+      background: #333;
+      border: 1px solid #444;
+      color: #d1d4dc;
+      padding: 6px 12px;
+      border-radius: 4px;
+    }
+    .chart-toolbar select:focus,
+    .chart-toolbar button:focus {
+      outline: none;
+      border-color: #2196f3;
+    }
+    .timeframe-btn {
+      min-width: 50px;
+    }
+    .timeframe-btn.active {
+      background: #2196f3;
+      border-color: #2196f3;
+    }
+    .symbol-select {
+      min-width: 120px;
+    }
+    @media (max-width: 768px) {
+      .chart-container {
+        height: calc(100vh - 250px);
+      }
+      .chart-toolbar {
+        justify-content: center;
+      }
+    }
+  </style>
+</head>
+<body id="page-top">
+  <div id="wrapper">
+    <%- include('../partials/sidebar') %>
+
+    <div id="content-wrapper" class="d-flex flex-column">
+      <div id="content">
+        <%- include('../partials/topbar') %>
+
+        <div class="container-fluid">
+          <!-- Chart Toolbar -->
+          <div class="chart-toolbar">
+            <select id="symbol-select" class="symbol-select">
+              <option value="">Loading...</option>
+            </select>
+
+            <div class="btn-group">
+              <button type="button" class="btn timeframe-btn" data-tf="1m">1m</button>
+              <button type="button" class="btn timeframe-btn active" data-tf="5m">5m</button>
+              <button type="button" class="btn timeframe-btn" data-tf="15m">15m</button>
+              <button type="button" class="btn timeframe-btn" data-tf="30m">30m</button>
+              <button type="button" class="btn timeframe-btn" data-tf="1h">1H</button>
+              <button type="button" class="btn timeframe-btn" data-tf="1d">1D</button>
+            </div>
+
+            <button type="button" class="btn" id="refresh-btn">
+              <i class="fas fa-sync"></i> Refresh
+            </button>
+          </div>
+
+          <!-- Chart Container -->
+          <div class="chart-container" id="chart"></div>
+
+          <!-- Controls Panel (below chart on mobile) -->
+          <div class="row mt-4">
+            <div class="col-lg-4 col-md-6">
+              <%- include('../partials/controls') %>
+            </div>
+            <div class="col-lg-8 col-md-6">
+              <!-- Recent Fills -->
+              <div class="card shadow mb-4">
+                <div class="card-header py-3">
+                  <h6 class="m-0 font-weight-bold text-primary">Recent Fills</h6>
+                </div>
+                <div class="card-body">
+                  <div class="table-responsive">
+                    <table class="table table-sm table-dark" id="fills-table">
+                      <thead>
+                        <tr>
+                          <th>Time</th>
+                          <th>Symbol</th>
+                          <th>Direction</th>
+                          <th>Price</th>
+                          <th>Size</th>
+                          <th>Instance</th>
+                        </tr>
+                      </thead>
+                      <tbody id="fills-body">
+                        <tr><td colspan="6" class="text-center">Loading...</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <%- include('../partials/footer') %>
+    </div>
+  </div>
+
+  <%- include('../partials/scroll-to-top') %>
+  <%- include('../partials/bootstrap-js') %>
+
+  <!-- Chart JS -->
+  <script src="/js/charts.js"></script>
+
+  <script>
+    let chart = null;
+
+    document.addEventListener('DOMContentLoaded', async function() {
+      // Load symbols
+      await loadSymbols();
+
+      // Initialize chart
+      const symbol = document.getElementById('symbol-select').value || 'AAPL';
+      chart = new MidasChart('chart', { symbol, timeframe: '5m' });
+
+      // Symbol change handler
+      document.getElementById('symbol-select').addEventListener('change', function() {
+        if (chart) {
+          chart.setSymbol(this.value);
+          loadFills(this.value);
+        }
+      });
+
+      // Timeframe buttons
+      document.querySelectorAll('.timeframe-btn').forEach(btn => {
+        btn.addEventListener('click', function() {
+          document.querySelectorAll('.timeframe-btn').forEach(b => b.classList.remove('active'));
+          this.classList.add('active');
+          if (chart) {
+            chart.setTimeframe(this.dataset.tf);
+          }
+        });
+      });
+
+      // Refresh button
+      document.getElementById('refresh-btn').addEventListener('click', function() {
+        if (chart) {
+          chart.loadData();
+        }
+      });
+
+      // Load recent fills
+      const symbol0 = document.getElementById('symbol-select').value;
+      if (symbol0) loadFills(symbol0);
+
+      // SSE for real-time fill updates
+      setupFillSSE();
+    });
+
+    async function loadSymbols() {
+      try {
+        const response = await fetch('/chart-data/symbols');
+        const data = await response.json();
+
+        const select = document.getElementById('symbol-select');
+        if (data.symbols && data.symbols.length > 0) {
+          select.innerHTML = data.symbols.map(s =>
+            `<option value="${s}">${s}</option>`
+          ).join('');
+        } else {
+          // Default symbols if no data
+          select.innerHTML = `
+            <option value="AAPL">AAPL</option>
+            <option value="MSFT">MSFT</option>
+            <option value="SPY">SPY</option>
+            <option value="QQQ">QQQ</option>
+          `;
+        }
+      } catch (err) {
+        console.error('Error loading symbols:', err);
+      }
+    }
+
+    async function loadFills(symbol) {
+      try {
+        const response = await fetch(`/chart-data/fills/${symbol}`);
+        const data = await response.json();
+
+        const tbody = document.getElementById('fills-body');
+        if (!data.markers || data.markers.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" class="text-center">No recent fills</td></tr>';
+          return;
+        }
+
+        // Show most recent first, limit to 20
+        const recent = data.markers.slice(-20).reverse();
+        tbody.innerHTML = recent.map(fill => `
+          <tr class="${fill.direction === 'long' ? 'table-success' : 'table-danger'}">
+            <td>${new Date(fill.time * 1000).toLocaleTimeString()}</td>
+            <td>${symbol}</td>
+            <td>${fill.isEntry ? 'Entry' : 'Exit'} ${fill.direction}</td>
+            <td>$${fill.fillPrice.toFixed(2)}</td>
+            <td>${fill.quantity}</td>
+            <td>${fill.instanceId}</td>
+          </tr>
+        `).join('');
+      } catch (err) {
+        console.error('Error loading fills:', err);
+      }
+    }
+
+    function setupFillSSE() {
+      const eventSource = new EventSource('/health/sse');
+
+      eventSource.addEventListener('fill', (event) => {
+        try {
+          const fill = JSON.parse(event.data);
+          const currentSymbol = document.getElementById('symbol-select').value;
+          if (fill.symbol === currentSymbol) {
+            loadFills(currentSymbol);
+          }
+        } catch (err) {
+          console.error('Error processing fill event:', err);
+        }
+      });
+    }
+  </script>
+</body>
+</html>

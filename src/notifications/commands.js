@@ -9,14 +9,30 @@
  * - Destructive commands require confirmation
  * - Command registry for extensibility
  *
+ * CRITICAL: Commands call the SAME underlying functions as UI.
+ * NO divergent implementations.
+ *
  * Commands:
- * - /status - System status (fully implemented)
- * - /ping - Health check (fully implemented)
- * - /mode [mode] - Set trading mode [deferred → Phase 8/9]
- * - /positions - List positions [deferred → Phase 8/9]
+ * - /status - System status
+ * - /ping - Health check
+ * - /kill - Trigger kill switch (destructive)
+ * - /mode [mode] - Set trading mode (destructive)
+ * - /enable [instance] - Enable instance
+ * - /disable [instance] - Disable instance
+ * - /reconcile - Trigger manual reconciliation
+ * - /positions - List positions
  */
 
 const clock = require('../core/clock');
+
+// Control service for shared control actions (lazy loaded to avoid circular deps)
+let controlService = null;
+function getControlService() {
+  if (!controlService) {
+    controlService = require('../ui/control-service');
+  }
+  return controlService;
+}
 
 // Configuration
 let config = {
@@ -94,22 +110,52 @@ function registerBuiltinCommands() {
     handler: handlePing
   });
 
-  // /mode - Set trading mode [deferred → Phase 8/9]
+  // /kill - Trigger kill switch (USES SHARED CONTROL SERVICE)
+  register({
+    name: 'kill',
+    description: 'Activate kill switch - flatten all positions',
+    destructive: true,
+    handler: handleKillSwitch
+  });
+
+  // /mode - Set trading mode (USES SHARED CONTROL SERVICE)
   register({
     name: 'mode',
     description: 'Set trading mode (live/paper/disabled)',
     destructive: true,
-    deferred: 'Phase 8/9',
-    handler: handleModeDeferred
+    handler: handleMode
   });
 
-  // /positions - List positions [deferred → Phase 8/9]
+  // /enable - Enable instance (USES SHARED CONTROL SERVICE)
+  register({
+    name: 'enable',
+    description: 'Enable a trading instance',
+    destructive: false,
+    handler: handleEnable
+  });
+
+  // /disable - Disable instance (USES SHARED CONTROL SERVICE)
+  register({
+    name: 'disable',
+    description: 'Disable a trading instance',
+    destructive: false,
+    handler: handleDisable
+  });
+
+  // /reconcile - Manual reconciliation (USES SHARED CONTROL SERVICE)
+  register({
+    name: 'reconcile',
+    description: 'Trigger manual position reconciliation',
+    destructive: false,
+    handler: handleReconcile
+  });
+
+  // /positions - List positions
   register({
     name: 'positions',
     description: 'List current positions',
     destructive: false,
-    deferred: 'Phase 8/9',
-    handler: handlePositionsDeferred
+    handler: handlePositions
   });
 
   // /help - List commands
@@ -390,22 +436,166 @@ async function handlePing(chatId, args, context) {
 }
 
 /**
- * /mode - Set trading mode [deferred → Phase 8/9]
+ * /kill - Trigger kill switch (USES SHARED CONTROL SERVICE)
  */
-async function handleModeDeferred(chatId, args, context) {
+async function handleKillSwitch(chatId, args, context) {
+  const reason = args.length > 0 ? args.join(' ') : 'Telegram command';
+  const ctrl = getControlService();
+
+  const result = await ctrl.triggerKillSwitch({
+    source: ctrl.CONTROL_SOURCE.TELEGRAM,
+    user: `chat:${chatId}`,
+    reason
+  });
+
+  if (result.success) {
+    return {
+      response: '⚠️ KILL SWITCH ACTIVATED\n\nAll orders cancelled.\nAll positions flattened.\n\nTrading disabled until reset.',
+      data: result
+    };
+  } else {
+    return {
+      response: `❌ Kill switch failed: ${result.reason || result.error}`,
+      data: result
+    };
+  }
+}
+
+/**
+ * /mode - Set trading mode (USES SHARED CONTROL SERVICE)
+ */
+async function handleMode(chatId, args, context) {
+  if (args.length === 0) {
+    const ctrl = getControlService();
+    const state = ctrl.getCurrentState();
+    return {
+      response: `📊 Current mode: ${state.tradingMode}\n\nUsage: /mode <live|paper|disabled>`,
+      data: { mode: state.tradingMode }
+    };
+  }
+
+  const newMode = args[0].toLowerCase();
+  if (!['live', 'paper', 'disabled'].includes(newMode)) {
+    return {
+      response: '❌ Invalid mode. Use: live, paper, or disabled',
+      data: { error: 'invalid_mode' }
+    };
+  }
+
+  const ctrl = getControlService();
+  const result = ctrl.changeMode({
+    source: ctrl.CONTROL_SOURCE.TELEGRAM,
+    user: `chat:${chatId}`,
+    newMode,
+    reason: 'Telegram command'
+  });
+
   return {
-    response: '⏳ /mode command deferred → Phase 8/9\n\nThis command requires the trading engine which is not yet implemented.',
-    data: { deferred: true, phase: 'Phase 8/9' }
+    response: `✅ Mode changed: ${result.previousMode} → ${result.newMode}`,
+    data: result
   };
 }
 
 /**
- * /positions - List positions [deferred → Phase 8/9]
+ * /enable - Enable instance (USES SHARED CONTROL SERVICE)
  */
-async function handlePositionsDeferred(chatId, args, context) {
+async function handleEnable(chatId, args, context) {
+  if (args.length === 0) {
+    return {
+      response: '❌ Usage: /enable <instance_id>',
+      data: { error: 'missing_instance' }
+    };
+  }
+
+  const instanceId = args[0];
+  const ctrl = getControlService();
+  const result = ctrl.enableInstance({
+    source: ctrl.CONTROL_SOURCE.TELEGRAM,
+    user: `chat:${chatId}`,
+    instanceId
+  });
+
   return {
-    response: '⏳ /positions command deferred → Phase 8/9\n\nThis command requires position tracking which is not yet implemented.',
-    data: { deferred: true, phase: 'Phase 8/9' }
+    response: `✅ Instance ${instanceId} enabled`,
+    data: result
+  };
+}
+
+/**
+ * /disable - Disable instance (USES SHARED CONTROL SERVICE)
+ */
+async function handleDisable(chatId, args, context) {
+  if (args.length === 0) {
+    return {
+      response: '❌ Usage: /disable <instance_id>',
+      data: { error: 'missing_instance' }
+    };
+  }
+
+  const instanceId = args[0];
+  const ctrl = getControlService();
+  const result = ctrl.disableInstance({
+    source: ctrl.CONTROL_SOURCE.TELEGRAM,
+    user: `chat:${chatId}`,
+    instanceId
+  });
+
+  return {
+    response: `✅ Instance ${instanceId} disabled`,
+    data: result
+  };
+}
+
+/**
+ * /reconcile - Manual reconciliation (USES SHARED CONTROL SERVICE)
+ */
+async function handleReconcile(chatId, args, context) {
+  const ctrl = getControlService();
+  const result = await ctrl.triggerReconcile({
+    source: ctrl.CONTROL_SOURCE.TELEGRAM,
+    user: `chat:${chatId}`
+  });
+
+  if (result.success) {
+    return {
+      response: '✅ Manual reconciliation triggered',
+      data: result
+    };
+  } else {
+    return {
+      response: `❌ Reconciliation failed: ${result.reason || result.error}`,
+      data: result
+    };
+  }
+}
+
+/**
+ * /positions - List positions
+ */
+async function handlePositions(chatId, args, context) {
+  // Allow context to provide position data
+  if (context.getPositions) {
+    const positions = await context.getPositions();
+    if (!positions || positions.length === 0) {
+      return {
+        response: '📊 No open positions',
+        data: { positions: [] }
+      };
+    }
+
+    const lines = positions.map(p =>
+      `${p.symbol}: ${p.quantity > 0 ? '+' : ''}${p.quantity} @ $${(p.avgPrice / 100).toFixed(2)}`
+    );
+
+    return {
+      response: `📊 Open Positions\n\n${lines.join('\n')}`,
+      data: { positions }
+    };
+  }
+
+  return {
+    response: '📊 Position data not available',
+    data: { positions: [] }
   };
 }
 
