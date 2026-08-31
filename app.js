@@ -46,6 +46,9 @@ const controlRoutes = require('./routes/controls');
 // Health data collection
 const healthCollector = require('./src/ui/health-collector');
 
+// IBKR connection service
+const ibkrConnection = require('./src/broker/ibkr-connection');
+
 const app = express();
 const PORT = process.env.PORT || 3000;
 const PHASE = 0;  // Current development phase
@@ -218,4 +221,22 @@ app.listen(PORT, () => {
   healthCollector.init();
   healthCollector.start(1000);
   console.log('Health collector started');
+
+  // Connect to IBKR Gateway
+  ibkrConnection.init();
+  ibkrConnection.connect();
+  console.log('IBKR connection service started');
+});
+
+// Graceful shutdown
+process.on('SIGTERM', () => {
+  console.log('SIGTERM received, shutting down...');
+  ibkrConnection.disconnect();
+  process.exit(0);
+});
+
+process.on('SIGINT', () => {
+  console.log('SIGINT received, shutting down...');
+  ibkrConnection.disconnect();
+  process.exit(0);
 });
