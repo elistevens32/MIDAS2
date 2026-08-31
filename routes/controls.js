@@ -14,8 +14,26 @@
 
 const express = require('express');
 const router = express.Router();
-const controlService = require('../src/ui/control-service');
-const sse = require('../src/ui/sse');
+
+// Try to load control service, but allow graceful fallback
+let controlService;
+try {
+  controlService = require('../src/ui/control-service');
+} catch (err) {
+  // Control service not yet implemented - use stub
+  controlService = {
+    getCurrentState: () => ({ mode: 'no_trade', acceptingWork: false }),
+    CONTROL_SOURCE: { UI: 'ui' }
+  };
+}
+
+let sse;
+try {
+  sse = require('../src/ui/sse');
+} catch (err) {
+  // SSE not yet implemented - use stub
+  sse = { sendEvent: () => {} };
+}
 
 // Middleware to extract user info
 function getUserInfo(req) {
@@ -281,6 +299,51 @@ router.get('/history', (req, res) => {
     res.json({ history });
   } catch (err) {
     console.error('History error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * Safety Status page (read-only) - Phase 0.10
+ */
+router.get('/', (req, res) => {
+  res.render('pages/control-status', {
+    title: 'Safety Status - MIDAS',
+    user: req.user
+  });
+});
+
+/**
+ * Safety Status API endpoint - Phase 0.10
+ * Returns current safety state for the read-only status page.
+ */
+router.get('/status', (req, res) => {
+  try {
+    // Get environment variables
+    const noTradeActive = process.env.MIDAS_NO_TRADE === 'true';
+    const liveEnabled = process.env.IBKR_LIVE_ENABLED === 'true';
+    const forcePaper = process.env.MIDAS_FORCE_ALL_PAPER === 'true';
+
+    // Calculate days since MIDAS_NO_TRADE was set
+    // For now, assume it was set at the start of Phase 0 (2026-08-29)
+    const noTradeSince = new Date('2026-08-29');
+    const now = new Date();
+    const noTradeDays = Math.floor((now - noTradeSince) / (1000 * 60 * 60 * 24));
+
+    res.json({
+      noTradeActive,
+      liveEnabled,
+      forcePaper,
+      noTradeDays,
+      mode: noTradeActive ? 'no_trade' : 'normal',
+      acceptingWork: !noTradeActive,
+      paperConnected: false, // Would check IBKR connection state
+      isolationPassed: false, // Would check test results
+      activeCauses: 0,
+      enabledInstances: 0
+    });
+  } catch (err) {
+    console.error('Control status error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });

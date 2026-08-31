@@ -169,12 +169,12 @@ function getIbkrHealth() {
     latencyStatus,
     disconnectsToday: disconnects,
     disconnectStatus,
-    account: state.account || null,
-    marketDataType: state.marketDataType || null,
+    account: state.account !== undefined ? state.account : null,
+    marketDataType: state.marketDataType !== undefined ? state.marketDataType : null,
     farms: state.farms || [],
-    clockDrift: state.clockDrift || null,
+    clockDrift: state.clockDrift !== undefined ? state.clockDrift : null,
     reconnecting: state.reconnecting || false,
-    updatedAt: state.updatedAt || null
+    updatedAt: state.updatedAt !== undefined ? state.updatedAt : null
   };
 }
 

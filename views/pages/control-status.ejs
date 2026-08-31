@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <%- include('../partials/header') %>
+    <title>Safety Status - MIDAS</title>
+</head>
+<body id="page-top">
+    <!-- Page Wrapper -->
+    <div id="wrapper">
+
+        <%- include('../partials/sidebar') %>
+
+        <!-- Content Wrapper -->
+        <div id="content-wrapper" class="d-flex flex-column">
+
+            <!-- Main Content -->
+            <div id="content">
+
+                <%- include('../partials/topbar') %>
+
+                <!-- Begin Page Content -->
+                <div class="container-fluid">
+
+                    <!-- Page Heading -->
+                    <div class="d-sm-flex align-items-center justify-content-between mb-4">
+                        <h1 class="h3 mb-0 text-gray-800">
+                            <i class="fas fa-shield-alt mr-2"></i>Safety Status
+                        </h1>
+                        <span class="badge badge-secondary">
+                            <i class="fas fa-eye mr-1"></i>Read-Only
+                        </span>
+                    </div>
+
+                    <!-- Live Readiness Checklist -->
+                    <div class="row">
+                        <div class="col-12">
+                            <div class="card shadow mb-4">
+                                <div class="card-header py-3">
+                                    <h6 class="m-0 font-weight-bold text-primary">
+                                        <i class="fas fa-clipboard-check mr-2"></i>Live Readiness Checklist
+                                    </h6>
+                                </div>
+                                <div class="card-body">
+                                    <div class="table-responsive">
+                                        <table class="table table-bordered" id="readiness-table">
+                                            <thead>
+                                                <tr>
+                                                    <th>Requirement</th>
+                                                    <th style="width: 100px;">Status</th>
+                                                    <th>How to Change</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <tr>
+                                                    <td>MIDAS_NO_TRADE guard disabled</td>
+                                                    <td id="no-trade-status" class="text-center">
+                                                        <span class="badge badge-danger">BLOCKING</span>
+                                                    </td>
+                                                    <td class="small text-muted">Set <code>MIDAS_NO_TRADE=false</code> in .env</td>
+                                                </tr>
+                                                <tr>
+                                                    <td>Live IBKR connection enabled</td>
+                                                    <td id="live-enabled-status" class="text-center">
+                                                        <span class="badge badge-danger">BLOCKING</span>
+                                                    </td>
+                                                    <td class="small text-muted">Set <code>IBKR_LIVE_ENABLED=true</code> in .env</td>
+                                                </tr>
+                                                <tr>
+                                                    <td>Paper IBKR connection established</td>
+                                                    <td id="paper-connected-status" class="text-center">
+                                                        <span class="badge badge-warning">PENDING</span>
+                                                    </td>
+                                                    <td class="small text-muted">Start IBKR Gateway on port 4002</td>
+                                                </tr>
+                                                <tr>
+                                                    <td>All isolation tests passed</td>
+                                                    <td id="isolation-status" class="text-center">
+                                                        <span class="badge badge-secondary">NOT STARTED</span>
+                                                    </td>
+                                                    <td class="small text-muted">Run <code>npm run test:isolation</code></td>
+                                                </tr>
+                                                <tr>
+                                                    <td>Zero strategy instances enabled</td>
+                                                    <td id="instances-status" class="text-center">
+                                                        <span class="badge badge-success">OK</span>
+                                                    </td>
+                                                    <td class="small text-muted">Disable all instances in config</td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Tracked States -->
+                    <div class="row">
+                        <div class="col-lg-6">
+                            <div class="card shadow mb-4">
+                                <div class="card-header py-3">
+                                    <h6 class="m-0 font-weight-bold text-primary">
+                                        <i class="fas fa-hourglass-half mr-2"></i>Tracked States
+                                    </h6>
+                                </div>
+                                <div class="card-body">
+                                    <p class="small text-muted mb-3">
+                                        Interim states that must be removed before live trading.
+                                    </p>
+                                    <div class="table-responsive">
+                                        <table class="table table-sm" id="tracked-states-table">
+                                            <thead>
+                                                <tr>
+                                                    <th>State</th>
+                                                    <th>Purpose</th>
+                                                    <th>Days Active</th>
+                                                    <th>Remove At</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <tr>
+                                                    <td><code>MIDAS_NO_TRADE=true</code></td>
+                                                    <td class="small">Blocks orders while safety layer is rebuilt</td>
+                                                    <td id="no-trade-days" class="text-center font-weight-bold">0</td>
+                                                    <td class="small">Gate A</td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Global Safety Switches -->
+                        <div class="col-lg-6">
+                            <div class="card shadow mb-4">
+                                <div class="card-header py-3">
+                                    <h6 class="m-0 font-weight-bold text-primary">
+                                        <i class="fas fa-lock mr-2"></i>Global Safety Switches
+                                    </h6>
+                                </div>
+                                <div class="card-body">
+                                    <p class="small text-muted mb-3">
+                                        These switches are not UI-toggleable. Change via .env or Gateway.
+                                    </p>
+                                    <table class="table table-sm mb-0">
+                                        <tbody>
+                                            <tr>
+                                                <td><strong>MIDAS_NO_TRADE</strong></td>
+                                                <td id="no-trade-value" class="text-right">
+                                                    <span class="badge badge-danger">true</span>
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td><strong>IBKR_LIVE_ENABLED</strong></td>
+                                                <td id="live-enabled-value" class="text-right">
+                                                    <span class="badge badge-secondary">false</span>
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td><strong>MIDAS_FORCE_ALL_PAPER</strong></td>
+                                                <td id="force-paper-value" class="text-right">
+                                                    <span class="badge badge-secondary">false</span>
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td><strong>Trading Mode</strong></td>
+                                                <td id="trading-mode-value" class="text-right">
+                                                    <span class="badge badge-warning">no_trade</span>
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Current System State -->
+                    <div class="row">
+                        <div class="col-12">
+                            <div class="card shadow mb-4">
+                                <div class="card-header py-3">
+                                    <h6 class="m-0 font-weight-bold text-primary">
+                                        <i class="fas fa-info-circle mr-2"></i>Current System State
+                                    </h6>
+                                </div>
+                                <div class="card-body">
+                                    <div class="row text-center">
+                                        <div class="col-md-3 mb-3">
+                                            <div class="h5 mb-0 font-weight-bold" id="accepting-work">No</div>
+                                            <div class="text-xs text-uppercase text-muted">Accepting Work</div>
+                                        </div>
+                                        <div class="col-md-3 mb-3">
+                                            <div class="h5 mb-0 font-weight-bold" id="system-mode">NO_TRADE</div>
+                                            <div class="text-xs text-uppercase text-muted">System Mode</div>
+                                        </div>
+                                        <div class="col-md-3 mb-3">
+                                            <div class="h5 mb-0 font-weight-bold" id="active-causes">0</div>
+                                            <div class="text-xs text-uppercase text-muted">Active Mode Causes</div>
+                                        </div>
+                                        <div class="col-md-3 mb-3">
+                                            <div class="h5 mb-0 font-weight-bold" id="enabled-instances">0</div>
+                                            <div class="text-xs text-uppercase text-muted">Enabled Instances</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Phase 0 Notice -->
+                    <div class="alert alert-info" role="alert">
+                        <i class="fas fa-info-circle mr-2"></i>
+                        <strong>Phase 0:</strong> This page is read-only. Controls will be added in Phase 12 (Control Center).
+                    </div>
+
+                </div>
+                <!-- /.container-fluid -->
+
+            </div>
+            <!-- End of Main Content -->
+
+            <%- include('../partials/footer') %>
+
+        </div>
+        <!-- End of Content Wrapper -->
+
+    </div>
+    <!-- End of Page Wrapper -->
+
+    <%- include('../partials/scripts') %>
+
+    <script>
+    // Fetch and update status
+    function updateStatus() {
+        fetch('/control/status')
+            .then(r => r.json())
+            .then(data => {
+                // Update Live Readiness
+                updateReadinessItem('no-trade-status', !data.noTradeActive);
+                updateReadinessItem('live-enabled-status', data.liveEnabled);
+                updateReadinessItem('paper-connected-status', data.paperConnected);
+                updateReadinessItem('isolation-status', data.isolationPassed, 'NOT STARTED');
+                updateReadinessItem('instances-status', data.enabledInstances === 0);
+
+                // Update Tracked States
+                document.getElementById('no-trade-days').textContent = data.noTradeDays || '0';
+                const daysCell = document.getElementById('no-trade-days');
+                if (data.noTradeDays > 30) {
+                    daysCell.classList.add('text-danger');
+                } else if (data.noTradeDays > 14) {
+                    daysCell.classList.add('text-warning');
+                }
+
+                // Update Global Safety Switches
+                updateBadge('no-trade-value', data.noTradeActive, 'true', 'false', 'danger', 'success');
+                updateBadge('live-enabled-value', data.liveEnabled, 'true', 'false', 'success', 'secondary');
+                updateBadge('force-paper-value', data.forcePaper, 'true', 'false', 'warning', 'secondary');
+                document.getElementById('trading-mode-value').innerHTML =
+                    '<span class="badge badge-' + (data.mode === 'normal' ? 'success' : 'warning') + '">' +
+                    data.mode.toUpperCase() + '</span>';
+
+                // Update System State
+                document.getElementById('accepting-work').textContent = data.acceptingWork ? 'Yes' : 'No';
+                document.getElementById('system-mode').textContent = data.mode.toUpperCase();
+                document.getElementById('active-causes').textContent = data.activeCauses || '0';
+                document.getElementById('enabled-instances').textContent = data.enabledInstances || '0';
+            })
+            .catch(err => console.error('Status update failed:', err));
+    }
+
+    function updateReadinessItem(id, isReady, pendingText) {
+        const el = document.getElementById(id);
+        if (isReady === true) {
+            el.innerHTML = '<span class="badge badge-success">OK</span>';
+        } else if (isReady === false && pendingText) {
+            el.innerHTML = '<span class="badge badge-secondary">' + pendingText + '</span>';
+        } else if (isReady === false) {
+            el.innerHTML = '<span class="badge badge-danger">BLOCKING</span>';
+        } else {
+            el.innerHTML = '<span class="badge badge-warning">PENDING</span>';
+        }
+    }
+
+    function updateBadge(id, value, trueText, falseText, trueClass, falseClass) {
+        const el = document.getElementById(id);
+        el.innerHTML = '<span class="badge badge-' + (value ? trueClass : falseClass) + '">' +
+            (value ? trueText : falseText) + '</span>';
+    }
+
+    // Initial update
+    updateStatus();
+
+    // Poll every 5 seconds
+    setInterval(updateStatus, 5000);
+    </script>
+
+</body>
+</html>

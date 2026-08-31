@@ -18,10 +18,33 @@ const helmet = require('helmet');
 // Load environment variables
 require('dotenv').config();
 
+// Set git commit ID if not already set
+if (!process.env.GIT_COMMIT) {
+  try {
+    const { execSync } = require('child_process');
+    process.env.GIT_COMMIT = execSync('git rev-parse HEAD', { encoding: 'utf8' }).trim();
+  } catch (err) {
+    // Git might not be available
+  }
+}
+
+// Initialize database
+const db = require('./src/core/db');
+const dbPath = process.env.MIDAS_DB_PATH || './data/midas.db';
+try {
+  db.getDb({ path: dbPath, walMode: true });
+  console.log(`Database initialized: ${dbPath}`);
+} catch (err) {
+  console.log(`Database not initialized: ${err.message} (migrations may be needed)`);
+}
+
 // Routes
 const healthRoutes = require('./routes/health');
 const chartDataRoutes = require('./routes/chart-data');
 const controlRoutes = require('./routes/controls');
+
+// Health data collection
+const healthCollector = require('./src/ui/health-collector');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -127,6 +150,7 @@ app.use('/chart-data', ensureAuthenticated, chartDataRoutes);
 
 // Control routes (authenticated)
 app.use('/controls', ensureAuthenticated, controlRoutes);
+app.use('/control', ensureAuthenticated, controlRoutes);
 
 // Charts page (authenticated)
 app.get('/charts', ensureAuthenticated, (req, res) => {
@@ -189,4 +213,9 @@ app.use((err, req, res, next) => {
 app.listen(PORT, () => {
   console.log(`MIDAS V2 (Phase 0) running on port ${PORT}`);
   console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
+
+  // Start health data collection
+  healthCollector.init();
+  healthCollector.start(1000);
+  console.log('Health collector started');
 });

@@ -293,7 +293,7 @@
     setTextWithStatus('ibkr-latency', data.latencyMs + 'ms', data.latencyStatus);
     setText('ibkr-account', data.account || '--');
     setText('ibkr-market-data', data.marketDataType || '--');
-    setText('ibkr-clock-drift', data.clockDrift ? data.clockDrift + 'ms' : '--');
+    setText('ibkr-clock-drift', data.clockDrift !== null && data.clockDrift !== undefined ? data.clockDrift + 'ms' : '--');
     setTextWithStatus('ibkr-disconnects', data.disconnectsToday, data.disconnectStatus);
     setUpdated('ibkr-updated', data.updatedAt);
   }
@@ -470,7 +470,7 @@
    * Format timestamp as time string.
    */
   function formatTime(timestamp) {
-    if (!timestamp) return '--';
+    if (!timestamp) return 'Never';
     var d = new Date(timestamp);
     return d.toLocaleTimeString();
   }
@@ -479,7 +479,8 @@
    * Format uptime seconds as readable string.
    */
   function formatUptime(seconds) {
-    if (!seconds || seconds < 0) return '--';
+    if (seconds === null || seconds === undefined || seconds < 0) return 'N/A';
+    if (seconds === 0) return '0m';
 
     var days = Math.floor(seconds / 86400);
     var hours = Math.floor((seconds % 86400) / 3600);
