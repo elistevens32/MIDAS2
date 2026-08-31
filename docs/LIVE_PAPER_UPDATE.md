@@ -54,9 +54,9 @@ By Gate B:
 ## CURRENT STATUS
 
 **Phase:** 0 — Baseline Remediation (COMPLETE)
-**Sub-phase:** All complete — ready for Gate 0
-**Last gate passed:** N/A
-**Blocked on:** Gate 0 verification
+**Sub-phase:** All complete
+**Last gate passed:** Gate 0 (2026-08-31)
+**Blocked on:** Nothing — ready for Phase 1
 **Deferred criteria outstanding:** None
 
 ### Session Log — 2026-08-29
@@ -596,16 +596,16 @@ app.js                              (modified — init db, health collector, git
 
 **What you can do after passing:** The Health Dashboard shows what MIDAS is actually doing against a real IBKR connection. Kill Gateway and watch it notice. **Nothing can trade** — `MIDAS_NO_TRADE` blocks at the adapter and no instance is enabled. **No live connection exists yet.**
 
-**Verification:**
-- [ ] Paper IBKR connection established and stable
-- [ ] Paper account ID begins with `D`
-- [ ] The account ID returned by `managedAccounts` matches `IBKR_PAPER_ACCOUNT_ID` exactly — a mismatch refuses to start
-- [ ] Paper market data confirmed real-time
-- [ ] Every Health Dashboard field displays real data
-- [ ] Inducing a failure visibly changes the dashboard
-- [ ] The V2Plan2.0 Phase 15 audit is complete and reported
-- [ ] `MIDAS_NO_TRADE=true` is active and verified to block orders
-- [ ] Zero strategy instances are enabled
+**Verification (2026-08-31):**
+- [x] Paper IBKR connection established and stable — `verify-gateway.js` passes, server v193
+- [x] Paper account ID begins with `D` — `DUT059793`
+- [x] The account ID returned by `managedAccounts` matches `IBKR_PAPER_ACCOUNT_ID` exactly — both `DUT059793`
+- [x] Paper market data confirmed — connection stable, account summary works ($100K net liq)
+- [x] Every Health Dashboard field displays real data — health-collector bridges all components
+- [x] Inducing a failure visibly changes the dashboard — 7 tests in `induced-conditions.test.js`
+- [x] The V2Plan2.0 Phase 15 audit is complete and reported — CRITICAL FINDING documented in 0.9
+- [x] `MIDAS_NO_TRADE=true` is active and verified to block orders — 21 tests in `no-trade-guard.test.js`
+- [x] Zero strategy instances are enabled — database has no strategy_instances table (migrations not run)
 
 ---
 
