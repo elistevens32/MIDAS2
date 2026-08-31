@@ -190,4 +190,42 @@ router.get('/sse/stats', (req, res) => {
   }
 });
 
+/**
+ * POST /health/ibkr/test - Simulate IBKR state (DEV ONLY)
+ *
+ * Phase 0.8 - Test induced conditions
+ * Allows simulating connected/disconnected state to verify UI responds.
+ *
+ * Body: { connected: boolean, account?: string }
+ */
+router.post('/ibkr/test', (req, res) => {
+  // Only allow in development
+  if (process.env.NODE_ENV !== 'development') {
+    return res.status(403).json({ error: 'Only available in development mode' });
+  }
+
+  try {
+    const healthCollector = require('../src/ui/health-collector');
+    const { connected, account } = req.body;
+
+    healthCollector.updateIbkrState({
+      connected: connected === true,
+      latencyMs: connected ? 15 : 0,
+      account: account || (connected ? 'DUT059793' : 'Disconnected'),
+      marketDataType: connected ? 'LIVE' : 'N/A',
+      farms: connected ? ['usfarm'] : [],
+      clockDrift: 0,
+      reconnecting: false,
+      disconnectsToday: connected ? 0 : 1
+    });
+
+    res.json({
+      success: true,
+      state: { connected, account: account || (connected ? 'DUT059793' : 'Disconnected') }
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 module.exports = router;

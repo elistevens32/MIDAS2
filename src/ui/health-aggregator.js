@@ -155,8 +155,10 @@ function getIbkrHealth() {
     thresholds.ibkr_disconnects_red
   );
 
-  // Overall status is worst of latency and disconnects
-  const overallStatus = !connected ? STATUS.RED :
+  // Overall status: reconnecting is amber, disconnected is red
+  const reconnecting = state.reconnecting || false;
+  const overallStatus = !connected && reconnecting ? STATUS.AMBER :
+    !connected ? STATUS.RED :
     [latencyStatus, disconnectStatus].includes(STATUS.RED) ? STATUS.RED :
     [latencyStatus, disconnectStatus].includes(STATUS.AMBER) ? STATUS.AMBER :
     STATUS.GREEN;
