@@ -91,13 +91,24 @@ function collect() {
   collectPipelineDefaults(now);
 }
 
+// Stale threshold: reset IBKR state if not updated in 5 minutes
+const IBKR_STALE_THRESHOLD_MS = 5 * 60 * 1000;
+
 /**
- * Set IBKR defaults if not already set by an adapter.
+ * Set IBKR defaults if not already set by an adapter, or if state is stale.
+ * Staleness indicates the connection supervisor has stopped updating,
+ * which means we should reset to "not connected" rather than show stale
+ * "reconnecting" state indefinitely.
  */
 function collectIbkrDefaults(now) {
   const current = stateStore.getAll(NAMESPACES.IBKR);
-  if (!current || !current.updatedAt) {
-    // No adapter has updated IBKR state, set defaults showing "not connected"
+  const isStale = current && current.updatedAt && (now - current.updatedAt > IBKR_STALE_THRESHOLD_MS);
+
+  if (!current || !current.updatedAt || isStale) {
+    // No adapter has updated IBKR state, or state is stale - set defaults
+    if (isStale) {
+      console.log('[HealthCollector] IBKR state stale, resetting to disconnected');
+    }
     stateStore.update(NAMESPACES.IBKR, {
       connected: false,
       latencyMs: 0,
