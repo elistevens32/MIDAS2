@@ -1,0 +1,128 @@
+<!-- Control Harness Panel - Phase 4.1 -->
+<!-- Operational view: start/stop, cycle counts, current cycle, last ten results, trades per hour -->
+
+<div class="card shadow mb-4">
+  <div class="card-header py-3 d-flex justify-content-between align-items-center">
+    <h6 class="m-0 font-weight-bold text-primary">
+      <i class="fas fa-flask mr-2"></i>Control Harness
+    </h6>
+    <div>
+      <span id="harness-status-badge" class="badge badge-secondary">Loading...</span>
+    </div>
+  </div>
+  <div class="card-body">
+
+    <!-- Controls Row -->
+    <div class="row mb-3">
+      <div class="col-md-6">
+        <div class="btn-group" role="group">
+          <button type="button" class="btn btn-success" id="btn-harness-start" disabled>
+            <i class="fas fa-play mr-1"></i>Start
+          </button>
+          <button type="button" class="btn btn-danger" id="btn-harness-stop" disabled>
+            <i class="fas fa-stop mr-1"></i>Stop
+          </button>
+        </div>
+      </div>
+      <div class="col-md-6">
+        <div class="input-group input-group-sm">
+          <div class="input-group-prepend">
+            <span class="input-group-text">Seed</span>
+          </div>
+          <input type="text" class="form-control" id="harness-seed-input" placeholder="(auto-generated)">
+          <div class="input-group-append">
+            <button class="btn btn-outline-secondary" type="button" id="btn-copy-seed" title="Copy seed">
+              <i class="fas fa-copy"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Summary Row -->
+    <div class="row mb-3">
+      <div class="col-6 col-md-3 text-center">
+        <div class="h4 mb-0" id="harness-cycles-total">-</div>
+        <small class="text-muted">Cycles</small>
+      </div>
+      <div class="col-6 col-md-3 text-center">
+        <div class="h4 mb-0">
+          <span id="harness-cycles-passed" class="text-success">-</span>
+          <span class="text-muted">/</span>
+          <span id="harness-cycles-failed" class="text-danger">-</span>
+        </div>
+        <small class="text-muted">Passed / Failed</small>
+      </div>
+      <div class="col-6 col-md-3 text-center">
+        <div class="h4 mb-0" id="harness-trades-per-hour">-</div>
+        <small class="text-muted">Trades/hr</small>
+      </div>
+      <div class="col-6 col-md-3 text-center">
+        <div class="h4 mb-0" id="harness-avg-latency">-</div>
+        <small class="text-muted">Avg Latency</small>
+      </div>
+    </div>
+
+    <!-- Current Cycle -->
+    <div class="card bg-light mb-3" id="harness-current-cycle">
+      <div class="card-body py-2">
+        <div class="row align-items-center">
+          <div class="col-md-2">
+            <strong>Cycle #<span id="current-cycle-number">-</span></strong>
+          </div>
+          <div class="col-md-2">
+            <span id="current-cycle-direction" class="badge badge-secondary">-</span>
+            <span id="current-cycle-flip" class="badge badge-info d-none">FLIP</span>
+          </div>
+          <div class="col-md-2">
+            Phase: <span id="current-cycle-phase" class="font-weight-bold">-</span>
+          </div>
+          <div class="col-md-3">
+            <small class="text-muted">Time in phase:</small>
+            <span id="current-cycle-time" class="font-weight-bold">-</span>
+          </div>
+          <div class="col-md-3 text-right">
+            <small class="text-muted">Entry:</small>
+            <span id="current-cycle-entry" class="badge badge-secondary">-</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Recent Cycles (last 10) -->
+    <div class="table-responsive">
+      <table class="table table-sm table-hover mb-0" id="harness-recent-table">
+        <thead class="thead-light">
+          <tr>
+            <th>#</th>
+            <th>Direction</th>
+            <th>Outcome</th>
+            <th>Checks</th>
+            <th>Duration</th>
+            <th>Latency</th>
+          </tr>
+        </thead>
+        <tbody id="harness-recent-tbody">
+          <tr>
+            <td colspan="6" class="text-center text-muted">
+              <i class="fas fa-spinner fa-spin mr-2"></i>Loading...
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+  </div>
+</div>
+
+<!-- Seed Copy Modal -->
+<div class="modal fade" id="seedCopyModal" tabindex="-1" role="dialog">
+  <div class="modal-dialog modal-sm" role="document">
+    <div class="modal-content">
+      <div class="modal-body text-center py-4">
+        <i class="fas fa-check-circle text-success fa-3x mb-3"></i>
+        <p class="mb-0">Seed copied to clipboard!</p>
+      </div>
+    </div>
+  </div>
+</div>
