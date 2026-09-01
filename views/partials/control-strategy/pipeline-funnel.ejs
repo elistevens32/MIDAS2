@@ -1,0 +1,360 @@
+<!-- 5.4 Pipeline Funnel - THE MOST VALUABLE PANEL ON THE PAGE -->
+<!-- Shows where evaluations drop out across 20 pipeline stages -->
+<!-- Converts "something failed" into "it failed at the risk gate" in one glance -->
+<div class="card shadow mb-4">
+    <div class="card-header py-3">
+        <div class="d-flex justify-content-between align-items-center">
+            <h6 class="m-0 font-weight-bold text-primary">
+                <i class="fas fa-filter mr-2"></i>Pipeline Funnel
+            </h6>
+            <div>
+                <span class="badge badge-info mr-2" id="funnel-total-evals">0 evaluations</span>
+                <span class="badge badge-warning" id="funnel-eval-ratio">-- evals/signal</span>
+            </div>
+        </div>
+    </div>
+    <div class="card-body p-0">
+        <!-- Evaluations-to-Signals Ratio Alert -->
+        <div class="alert alert-warning mb-0 rounded-0 d-none" id="eval-ratio-alert">
+            <i class="fas fa-exclamation-triangle mr-2"></i>
+            <strong>Rising eval/signal ratio:</strong> Expected ~9, actual <span id="eval-ratio-actual">--</span>.
+            This may indicate broken no-op delta detection (duplicate orders).
+        </div>
+
+        <!-- Funnel Stages -->
+        <div class="funnel-container" id="funnel-container">
+            <!-- Stage 1: Evaluations -->
+            <div class="funnel-stage" data-stage="evaluations">
+                <span class="funnel-stage-name">Evaluations</span>
+                <div class="funnel-stage-bar">
+                    <div class="funnel-stage-fill" style="width: 100%"></div>
+                </div>
+                <span class="funnel-stage-count" id="stage-evaluations">0</span>
+                <span class="funnel-stage-dropout"></span>
+            </div>
+
+            <!-- Stage 2: Context Built -->
+            <div class="funnel-stage" data-stage="context_built">
+                <span class="funnel-stage-name">&nbsp;&nbsp;Context built</span>
+                <div class="funnel-stage-bar">
+                    <div class="funnel-stage-fill" style="width: 100%"></div>
+                </div>
+                <span class="funnel-stage-count" id="stage-context_built">0</span>
+                <span class="funnel-stage-dropout" id="dropout-context_built"></span>
+            </div>
+
+            <!-- Stage 3: Strategy Evaluated -->
+            <div class="funnel-stage" data-stage="strategy_evaluated">
+                <span class="funnel-stage-name">&nbsp;&nbsp;Strategy evaluated</span>
+                <div class="funnel-stage-bar">
+                    <div class="funnel-stage-fill" style="width: 100%"></div>
+                </div>
+                <span class="funnel-stage-count" id="stage-strategy_evaluated">0</span>
+                <span class="funnel-stage-dropout" id="dropout-strategy_evaluated"></span>
+            </div>
+
+            <!-- Stage 4: Signal Produced - KEY DROPOUT POINT -->
+            <div class="funnel-stage" data-stage="signal_produced">
+                <span class="funnel-stage-name">&nbsp;&nbsp;Signal produced</span>
+                <div class="funnel-stage-bar">
+                    <div class="funnel-stage-fill" style="width: 10%"></div>
+                </div>
+                <span class="funnel-stage-count" id="stage-signal_produced">0</span>
+                <span class="funnel-stage-dropout has-dropout" id="dropout-signal_produced">(0 no-change)</span>
+            </div>
+
+            <!-- Stage 5: Passed Rules -->
+            <div class="funnel-stage" data-stage="passed_rules">
+                <span class="funnel-stage-name">&nbsp;&nbsp;Passed rules</span>
+                <div class="funnel-stage-bar">
+                    <div class="funnel-stage-fill" style="width: 10%"></div>
+                </div>
+                <span class="funnel-stage-count" id="stage-passed_rules">0</span>
+                <span class="funnel-stage-dropout" id="dropout-passed_rules"></span>
+            </div>
+
+            <!-- Stage 6: Passed Risk Gate -->
+            <div class="funnel-stage" data-stage="passed_risk_gate">
+                <span class="funnel-stage-name">&nbsp;&nbsp;Passed risk gate</span>
+                <div class="funnel-stage-bar">
+                    <div class="funnel-stage-fill" style="width: 10%"></div>
+                </div>
+                <span class="funnel-stage-count" id="stage-passed_risk_gate">0</span>
+                <span class="funnel-stage-dropout" id="dropout-passed_risk_gate"></span>
+            </div>
+
+            <!-- Stage 7: Sized -->
+            <div class="funnel-stage" data-stage="sized">
+                <span class="funnel-stage-name">&nbsp;&nbsp;Sized</span>
+                <div class="funnel-stage-bar">
+                    <div class="funnel-stage-fill" style="width: 10%"></div>
+                </div>
+                <span class="funnel-stage-count" id="stage-sized">0</span>
+                <span class="funnel-stage-dropout" id="dropout-sized"></span>
+            </div>
+
+            <!-- Stage 8: Reserved -->
+            <div class="funnel-stage" data-stage="reserved">
+                <span class="funnel-stage-name">&nbsp;&nbsp;Reserved</span>
+                <div class="funnel-stage-bar">
+                    <div class="funnel-stage-fill" style="width: 10%"></div>
+                </div>
+                <span class="funnel-stage-count" id="stage-reserved">0</span>
+                <span class="funnel-stage-dropout" id="dropout-reserved"></span>
+            </div>
+
+            <!-- Stage 9: Intent Translated -->
+            <div class="funnel-stage" data-stage="intent_translated">
+                <span class="funnel-stage-name">&nbsp;&nbsp;Intent translated</span>
+                <div class="funnel-stage-bar">
+                    <div class="funnel-stage-fill" style="width: 10%"></div>
+                </div>
+                <span class="funnel-stage-count" id="stage-intent_translated">0</span>
+                <span class="funnel-stage-dropout" id="dropout-intent_translated"></span>
+            </div>
+
+            <!-- Stage 10: Order Built -->
+            <div class="funnel-stage" data-stage="order_built">
+                <span class="funnel-stage-name">&nbsp;&nbsp;Order built</span>
+                <div class="funnel-stage-bar">
+                    <div class="funnel-stage-fill" style="width: 10%"></div>
+                </div>
+                <span class="funnel-stage-count" id="stage-order_built">0</span>
+                <span class="funnel-stage-dropout" id="dropout-order_built"></span>
+            </div>
+
+            <!-- Stage 11: Bracket Validated -->
+            <div class="funnel-stage" data-stage="bracket_validated">
+                <span class="funnel-stage-name">&nbsp;&nbsp;Bracket validated</span>
+                <div class="funnel-stage-bar">
+                    <div class="funnel-stage-fill" style="width: 10%"></div>
+                </div>
+                <span class="funnel-stage-count" id="stage-bracket_validated">0</span>
+                <span class="funnel-stage-dropout" id="dropout-bracket_validated"></span>
+            </div>
+
+            <!-- Stage 12: Journalled -->
+            <div class="funnel-stage" data-stage="journalled">
+                <span class="funnel-stage-name">&nbsp;&nbsp;Journalled</span>
+                <div class="funnel-stage-bar">
+                    <div class="funnel-stage-fill" style="width: 10%"></div>
+                </div>
+                <span class="funnel-stage-count" id="stage-journalled">0</span>
+                <span class="funnel-stage-dropout" id="dropout-journalled"></span>
+            </div>
+
+            <!-- Stage 13: Submitted -->
+            <div class="funnel-stage" data-stage="submitted">
+                <span class="funnel-stage-name">&nbsp;&nbsp;Submitted</span>
+                <div class="funnel-stage-bar">
+                    <div class="funnel-stage-fill" style="width: 10%"></div>
+                </div>
+                <span class="funnel-stage-count" id="stage-submitted">0</span>
+                <span class="funnel-stage-dropout" id="dropout-submitted"></span>
+            </div>
+
+            <!-- Stage 14: Acknowledged -->
+            <div class="funnel-stage" data-stage="acknowledged">
+                <span class="funnel-stage-name">&nbsp;&nbsp;Acknowledged</span>
+                <div class="funnel-stage-bar">
+                    <div class="funnel-stage-fill" style="width: 10%"></div>
+                </div>
+                <span class="funnel-stage-count" id="stage-acknowledged">0</span>
+                <span class="funnel-stage-dropout" id="dropout-acknowledged"></span>
+            </div>
+
+            <!-- Stage 15: Filled -->
+            <div class="funnel-stage" data-stage="filled">
+                <span class="funnel-stage-name">&nbsp;&nbsp;Filled</span>
+                <div class="funnel-stage-bar">
+                    <div class="funnel-stage-fill" style="width: 10%"></div>
+                </div>
+                <span class="funnel-stage-count" id="stage-filled">0</span>
+                <span class="funnel-stage-dropout" id="dropout-filled"></span>
+            </div>
+
+            <!-- Stage 16: Position Updated -->
+            <div class="funnel-stage" data-stage="position_updated">
+                <span class="funnel-stage-name">&nbsp;&nbsp;Position updated</span>
+                <div class="funnel-stage-bar">
+                    <div class="funnel-stage-fill" style="width: 10%"></div>
+                </div>
+                <span class="funnel-stage-count" id="stage-position_updated">0</span>
+                <span class="funnel-stage-dropout" id="dropout-position_updated"></span>
+            </div>
+
+            <!-- Stage 17: Tripwires Armed -->
+            <div class="funnel-stage" data-stage="tripwires_armed">
+                <span class="funnel-stage-name">&nbsp;&nbsp;Tripwires armed</span>
+                <div class="funnel-stage-bar">
+                    <div class="funnel-stage-fill" style="width: 10%"></div>
+                </div>
+                <span class="funnel-stage-count" id="stage-tripwires_armed">0</span>
+                <span class="funnel-stage-dropout" id="dropout-tripwires_armed"></span>
+            </div>
+
+            <!-- Stage 18: Exit Sequence -->
+            <div class="funnel-stage" data-stage="exit_sequence">
+                <span class="funnel-stage-name">&nbsp;&nbsp;Exit sequence</span>
+                <div class="funnel-stage-bar">
+                    <div class="funnel-stage-fill" style="width: 10%"></div>
+                </div>
+                <span class="funnel-stage-count" id="stage-exit_sequence">0</span>
+                <span class="funnel-stage-dropout" id="dropout-exit_sequence"></span>
+            </div>
+
+            <!-- Stage 19: Tripwires Disarmed -->
+            <div class="funnel-stage" data-stage="tripwires_disarmed">
+                <span class="funnel-stage-name">&nbsp;&nbsp;Tripwires disarmed</span>
+                <div class="funnel-stage-bar">
+                    <div class="funnel-stage-fill" style="width: 10%"></div>
+                </div>
+                <span class="funnel-stage-count" id="stage-tripwires_disarmed">0</span>
+                <span class="funnel-stage-dropout" id="dropout-tripwires_disarmed"></span>
+            </div>
+
+            <!-- Stage 20: Reconciled -->
+            <div class="funnel-stage" data-stage="reconciled">
+                <span class="funnel-stage-name">&nbsp;&nbsp;Reconciled</span>
+                <div class="funnel-stage-bar">
+                    <div class="funnel-stage-fill" style="width: 10%"></div>
+                </div>
+                <span class="funnel-stage-count" id="stage-reconciled">0</span>
+                <span class="funnel-stage-dropout" id="dropout-reconciled"></span>
+            </div>
+        </div>
+
+        <!-- Dropout Detail Modal Trigger Area -->
+        <div class="bg-light p-3 border-top small">
+            <div class="row">
+                <div class="col-md-6">
+                    <strong>Dropout Summary (last session)</strong>
+                    <div id="dropout-summary">
+                        <span class="text-muted">Click any stage with dropouts to see reasons</span>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <strong>Evaluations-to-Signal Ratio</strong>
+                    <div class="d-flex align-items-center">
+                        <div class="flex-grow-1">
+                            <div class="progress" style="height: 20px;">
+                                <div class="progress-bar bg-success" id="eval-ratio-bar" style="width: 0%"></div>
+                                <div class="progress-bar bg-warning" id="eval-ratio-excess" style="width: 0%"></div>
+                            </div>
+                        </div>
+                        <div class="ml-2 mono">
+                            <span id="eval-ratio-display">--</span> / 9
+                        </div>
+                    </div>
+                    <small class="text-muted">~9 evaluations per cycle should produce exactly 1 signal</small>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Dropout Detail Modal -->
+<div class="modal fade" id="dropoutDetailModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">
+                    <i class="fas fa-filter mr-2"></i>
+                    Dropouts at: <span id="dropout-stage-name">--</span>
+                </h5>
+                <button type="button" class="close" data-dismiss="modal">
+                    <span>&times;</span>
+                </button>
+            </div>
+            <div class="modal-body">
+                <p class="text-muted small">
+                    Evaluations that dropped out at this stage and why.
+                </p>
+                <div class="table-responsive">
+                    <table class="table table-sm table-bordered">
+                        <thead class="thead-light">
+                            <tr>
+                                <th>Cycle</th>
+                                <th>Timestamp</th>
+                                <th>Reason</th>
+                                <th>Detail</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dropout-detail-tbody">
+                            <tr>
+                                <td colspan="4" class="text-center text-muted py-3">
+                                    Loading dropout details...
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.funnel-container {
+    padding: 10px 15px;
+}
+.funnel-stage {
+    display: flex;
+    align-items: center;
+    padding: 6px 0;
+    border-bottom: 1px solid #f0f0f0;
+    cursor: pointer;
+    transition: background-color 0.2s;
+}
+.funnel-stage:hover {
+    background-color: #f8f9fc;
+}
+.funnel-stage:last-child {
+    border-bottom: none;
+}
+.funnel-stage-name {
+    flex: 0 0 160px;
+    font-size: 0.75rem;
+    color: #5a5c69;
+}
+.funnel-stage-bar {
+    flex: 1;
+    height: 18px;
+    background-color: #e9ecef;
+    border-radius: 2px;
+    overflow: hidden;
+    margin: 0 10px;
+}
+.funnel-stage-fill {
+    height: 100%;
+    background-color: #4e73df;
+    transition: width 0.3s ease;
+}
+.funnel-stage-fill.has-dropout {
+    background: linear-gradient(90deg, #4e73df 0%, #e74a3b 100%);
+}
+.funnel-stage-count {
+    flex: 0 0 50px;
+    text-align: right;
+    font-family: monospace;
+    font-size: 0.8rem;
+    font-weight: bold;
+}
+.funnel-stage-dropout {
+    flex: 0 0 100px;
+    text-align: right;
+    font-size: 0.7rem;
+    color: #858796;
+}
+.funnel-stage-dropout.has-dropout {
+    color: #e74a3b;
+    font-weight: bold;
+    cursor: pointer;
+}
+.funnel-stage-dropout.has-dropout:hover {
+    text-decoration: underline;
+}
+</style>

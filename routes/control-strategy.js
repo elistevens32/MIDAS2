@@ -1,9 +1,13 @@
 'use strict';
 
 /**
- * Control Strategy Diagnostic Page Routes - Phase 5.5-5.9
+ * Control Strategy Diagnostic Page Routes - Phase 5.1-5.9
  *
  * API endpoints for:
+ * - 5.1: Page shell and SSE
+ * - 5.2: Harness control (via /controls/harness/*)
+ * - 5.3: Cycle table data
+ * - 5.4: Pipeline funnel with dropouts
  * - 5.5: Order lifecycle intervals (slippage timestamps)
  * - 5.6: Snapshot age at decision time
  * - 5.7: Tripwire verification via reqAllOpenOrders
@@ -52,6 +56,303 @@ function formatTime(timestamp) {
   const d = new Date(timestamp);
   return d.toISOString().substr(11, 12);
 }
+
+// =============================================================================
+// 5.1 Page Shell
+// =============================================================================
+
+/**
+ * GET /control-strategy
+ * Renders the main diagnostic page
+ */
+router.get('/', (req, res) => {
+  res.render('pages/control-strategy', {
+    title: 'MIDAS - Control Strategy Diagnostic',
+    user: req.user
+  });
+});
+
+// =============================================================================
+// 5.3 Cycle Table Data
+// =============================================================================
+
+/**
+ * GET /control-strategy/api/cycles
+ * Returns all cycles for the table with filters
+ */
+router.get('/api/cycles', (req, res) => {
+  try {
+    const database = db ? db.getDb() : null;
+
+    if (!database) {
+      return res.json({
+        cycles: [],
+        stats: { total: 0, completed: 0, stopped_out: 0, failed: 0, timeout: 0, session_end: 0 },
+        holdDurations: []
+      });
+    }
+
+    // Query cycles
+    const cycles = database.prepare(`
+      SELECT
+        cycle_number, instance_id, account_id, direction, seed,
+        intended_hold_ms, actual_hold_ms, opened_at, closed_at,
+        intended_qty, filled_qty, entry_order_id, exit_order_id,
+        entry_decision_price_cents, entry_fill_price_cents,
+        exit_decision_price_cents, exit_fill_price_cents,
+        snapshot_age_ms, tripwires_armed, tripwires_disarmed,
+        recon_open_result, recon_flat_result,
+        expected_pnl_cents, recorded_pnl_cents, commission_cents,
+        evaluations_count, signals_count, orders_count,
+        checks_passed, checks_failed, outcome, failure_stage,
+        entry_filled, stuck_in_phase, flip_leg, pending_qty_at_check,
+        created_at
+      FROM control_cycles
+      ORDER BY cycle_number DESC
+      LIMIT 500
+    `).all();
+
+    // Parse check counts
+    const parsedCycles = cycles.map(c => {
+      let passedCount = 0;
+      let failedCount = 0;
+      try {
+        const passed = c.checks_passed ? JSON.parse(c.checks_passed) : [];
+        const failed = c.checks_failed ? JSON.parse(c.checks_failed) : [];
+        passedCount = passed.length;
+        failedCount = failed.length;
+      } catch (e) { /* invalid JSON */ }
+
+      return {
+        cycleNumber: c.cycle_number,
+        instanceId: c.instance_id,
+        accountId: c.account_id,
+        direction: c.direction,
+        seed: c.seed,
+        intendedHoldMs: c.intended_hold_ms,
+        actualHoldMs: c.actual_hold_ms,
+        openedAt: c.opened_at,
+        closedAt: c.closed_at,
+        intendedQty: c.intended_qty,
+        filledQty: c.filled_qty,
+        entryOrderId: c.entry_order_id,
+        exitOrderId: c.exit_order_id,
+        entryDecisionPriceCents: c.entry_decision_price_cents,
+        entryFillPriceCents: c.entry_fill_price_cents,
+        exitDecisionPriceCents: c.exit_decision_price_cents,
+        exitFillPriceCents: c.exit_fill_price_cents,
+        snapshotAgeMs: c.snapshot_age_ms,
+        tripwiresArmed: c.tripwires_armed,
+        tripwiresDisarmed: c.tripwires_disarmed,
+        reconOpenResult: c.recon_open_result,
+        reconFlatResult: c.recon_flat_result,
+        expectedPnlCents: c.expected_pnl_cents,
+        recordedPnlCents: c.recorded_pnl_cents,
+        commissionCents: c.commission_cents,
+        evaluationsCount: c.evaluations_count,
+        signalsCount: c.signals_count,
+        ordersCount: c.orders_count,
+        checksPassed: passedCount,
+        checksFailed: failedCount,
+        outcome: c.outcome,
+        failureStage: c.failure_stage,
+        entryFilled: c.entry_filled,
+        stuckInPhase: c.stuck_in_phase,
+        flipLeg: c.flip_leg,
+        pendingQtyAtCheck: c.pending_qty_at_check,
+        createdAt: c.created_at
+      };
+    });
+
+    // Calculate stats
+    const stats = {
+      total: cycles.length,
+      completed: cycles.filter(c => c.outcome === 'completed').length,
+      stopped_out: cycles.filter(c => c.outcome === 'stopped_out').length,
+      failed: cycles.filter(c => c.outcome === 'failed').length,
+      timeout: cycles.filter(c => c.outcome === 'timeout').length,
+      session_end: cycles.filter(c => c.outcome === 'session_end').length,
+      entry_failed: cycles.filter(c => c.outcome === 'entry_failed').length,
+      interrupted: cycles.filter(c => c.outcome === 'interrupted').length,
+      in_progress: cycles.filter(c => c.outcome === 'in_progress').length
+    };
+
+    // Hold duration distribution
+    const holdDurations = cycles
+      .filter(c => c.actual_hold_ms)
+      .map(c => c.actual_hold_ms);
+
+    res.json({
+      cycles: parsedCycles,
+      stats,
+      holdDurations
+    });
+  } catch (err) {
+    console.error('Error fetching cycles:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// =============================================================================
+// 5.4 Pipeline Funnel Data
+// =============================================================================
+
+/**
+ * GET /control-strategy/api/funnel
+ * Returns pipeline stage counts for the funnel visualization
+ */
+router.get('/api/funnel', (req, res) => {
+  try {
+    const database = db ? db.getDb() : null;
+
+    if (!database) {
+      return res.json({
+        evaluations: 0,
+        context_built: 0,
+        strategy_evaluated: 0,
+        signal_produced: 0,
+        passed_rules: 0,
+        passed_risk_gate: 0,
+        sized: 0,
+        reserved: 0,
+        intent_translated: 0,
+        order_built: 0,
+        bracket_validated: 0,
+        journalled: 0,
+        submitted: 0,
+        acknowledged: 0,
+        filled: 0,
+        position_updated: 0,
+        tripwires_armed: 0,
+        exit_sequence: 0,
+        tripwires_disarmed: 0,
+        reconciled: 0
+      });
+    }
+
+    // Get session start (last 8 hours)
+    const sessionStart = Date.now() - (8 * 60 * 60 * 1000);
+
+    // Count events by stage
+    const stageCounts = database.prepare(`
+      SELECT stage, COUNT(*) as count
+      FROM control_cycle_events
+      WHERE timestamp > ?
+      GROUP BY stage
+    `).all(sessionStart);
+
+    // Build response object
+    const stages = {
+      evaluations: 0,
+      context_built: 0,
+      strategy_evaluated: 0,
+      signal_produced: 0,
+      passed_rules: 0,
+      passed_risk_gate: 0,
+      sized: 0,
+      reserved: 0,
+      intent_translated: 0,
+      order_built: 0,
+      bracket_validated: 0,
+      journalled: 0,
+      submitted: 0,
+      acknowledged: 0,
+      filled: 0,
+      position_updated: 0,
+      tripwires_armed: 0,
+      exit_sequence: 0,
+      tripwires_disarmed: 0,
+      reconciled: 0
+    };
+
+    stageCounts.forEach(row => {
+      if (stages.hasOwnProperty(row.stage)) {
+        stages[row.stage] = row.count;
+      }
+    });
+
+    // Calculate evaluations from cycles table
+    const evalCount = database.prepare(`
+      SELECT COALESCE(SUM(evaluations_count), 0) as total
+      FROM control_cycles
+      WHERE created_at > ?
+    `).get(sessionStart);
+
+    stages.evaluations = evalCount?.total || 0;
+
+    // Calculate signal count
+    const signalCount = database.prepare(`
+      SELECT COALESCE(SUM(signals_count), 0) as total
+      FROM control_cycles
+      WHERE created_at > ?
+    `).get(sessionStart);
+
+    stages.signal_produced = signalCount?.total || 0;
+
+    res.json(stages);
+  } catch (err) {
+    console.error('Error fetching funnel data:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * GET /control-strategy/api/funnel/dropouts
+ * Returns dropout details for a specific stage
+ */
+router.get('/api/funnel/dropouts', (req, res) => {
+  try {
+    const stage = req.query.stage;
+    const database = db ? db.getDb() : null;
+
+    if (!database || !stage) {
+      return res.json({ dropouts: [] });
+    }
+
+    // Get session start (last 8 hours)
+    const sessionStart = Date.now() - (8 * 60 * 60 * 1000);
+
+    // Query dropouts for this stage
+    // A dropout is when a cycle has an event at the previous stage but not at this stage
+    const dropouts = database.prepare(`
+      SELECT
+        cce.cycle_number,
+        cce.timestamp,
+        cce.detail
+      FROM control_cycle_events cce
+      INNER JOIN control_cycles cc ON cce.cycle_number = cc.cycle_number
+      WHERE cce.timestamp > ?
+        AND cc.failure_stage = ?
+      ORDER BY cce.timestamp DESC
+      LIMIT 50
+    `).all(sessionStart, stage);
+
+    res.json({
+      dropouts: dropouts.map(d => {
+        let detail = '';
+        let reason = '';
+        try {
+          if (d.detail) {
+            const parsed = JSON.parse(d.detail);
+            reason = parsed.reason || '';
+            detail = parsed.detail || JSON.stringify(parsed);
+          }
+        } catch (e) {
+          detail = d.detail || '';
+        }
+        return {
+          cycleNumber: d.cycle_number,
+          timestamp: d.timestamp,
+          reason,
+          detail
+        };
+      })
+    });
+  } catch (err) {
+    console.error('Error fetching dropout details:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
 
 // =============================================================================
 // 5.5 Order Lifecycle Intervals

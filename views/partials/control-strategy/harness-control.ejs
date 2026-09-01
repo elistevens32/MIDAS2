@@ -1,0 +1,173 @@
+<!-- 5.2 Harness Control Panel -->
+<!-- Start/Stop, seed restart, cycle counters, uptime, trades/hour -->
+<div class="card shadow mb-4">
+    <div class="card-header py-3 d-flex justify-content-between align-items-center">
+        <h6 class="m-0 font-weight-bold text-primary">
+            <i class="fas fa-cogs mr-2"></i>Harness Control
+        </h6>
+        <span class="badge" id="harness-status-badge">STOPPED</span>
+    </div>
+    <div class="card-body">
+        <!-- Start/Stop Buttons -->
+        <div class="row mb-3">
+            <div class="col-6">
+                <button class="btn btn-success btn-block" id="btn-harness-start" onclick="ControlStrategyCore.startHarness()">
+                    <i class="fas fa-play mr-1"></i> Start
+                </button>
+            </div>
+            <div class="col-6">
+                <button class="btn btn-danger btn-block" id="btn-harness-stop" disabled onclick="ControlStrategyCore.stopHarness()">
+                    <i class="fas fa-stop mr-1"></i> Stop
+                </button>
+            </div>
+        </div>
+
+        <!-- Instance Selector -->
+        <div class="form-group">
+            <label class="small font-weight-bold text-uppercase text-muted mb-1">Instance</label>
+            <select class="form-control form-control-sm" id="harness-instance">
+                <option value="SPY">SPY (Primary)</option>
+                <option value="QQQ">QQQ</option>
+                <option value="IWM">IWM</option>
+                <option value="TLT">TLT</option>
+            </select>
+        </div>
+
+        <!-- Current Seed Display -->
+        <div class="form-group">
+            <label class="small font-weight-bold text-uppercase text-muted mb-1">Current Seed</label>
+            <div class="input-group input-group-sm">
+                <input type="text" class="form-control mono" id="current-seed" value="--" readonly>
+                <div class="input-group-append">
+                    <button class="btn btn-outline-secondary" type="button" onclick="ControlStrategyCore.copySeed()" title="Copy seed">
+                        <i class="fas fa-copy"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Restart with Seed - CRITICAL FOR REPRODUCIBILITY -->
+        <div class="form-group">
+            <label class="small font-weight-bold text-uppercase text-muted mb-1">
+                Restart with Seed
+                <i class="fas fa-info-circle text-info ml-1" title="Reproduce a failure by restarting with its seed"></i>
+            </label>
+            <div class="input-group input-group-sm">
+                <input type="text" class="form-control mono" id="restart-seed" placeholder="Enter seed to reproduce...">
+                <div class="input-group-append">
+                    <button class="btn btn-primary" type="button" onclick="ControlStrategyCore.restartWithSeed()">
+                        <i class="fas fa-redo mr-1"></i> Restart
+                    </button>
+                </div>
+            </div>
+            <small class="text-muted">Failure at cycle 47 with seed 12345? Paste it here.</small>
+        </div>
+
+        <hr>
+
+        <!-- Cycle Counters -->
+        <div class="row text-center mb-3">
+            <div class="col-4">
+                <div class="h4 mb-0 font-weight-bold text-gray-800" id="cycles-completed">0</div>
+                <div class="small text-muted">Completed</div>
+            </div>
+            <div class="col-4">
+                <div class="h4 mb-0 font-weight-bold text-success" id="cycles-passed">0</div>
+                <div class="small text-muted">Passed</div>
+            </div>
+            <div class="col-4">
+                <div class="h4 mb-0 font-weight-bold text-danger" id="cycles-failed">0</div>
+                <div class="small text-muted">Failed</div>
+            </div>
+        </div>
+
+        <!-- Pass Rate Bar -->
+        <div class="mb-3">
+            <div class="d-flex justify-content-between small mb-1">
+                <span>Pass Rate</span>
+                <span id="pass-rate">--</span>
+            </div>
+            <div class="progress" style="height: 8px;">
+                <div class="progress-bar bg-success" id="pass-rate-bar" style="width: 0%"></div>
+            </div>
+        </div>
+
+        <hr>
+
+        <!-- Uptime and Rate -->
+        <div class="row text-center">
+            <div class="col-6">
+                <div class="small text-muted">Uptime</div>
+                <div class="font-weight-bold mono" id="harness-uptime">00:00:00</div>
+            </div>
+            <div class="col-6">
+                <div class="small text-muted">Trades/Hour</div>
+                <div class="font-weight-bold">
+                    <span id="trades-per-hour">0</span>
+                    <span class="text-muted small">/ 45 expected</span>
+                </div>
+            </div>
+        </div>
+
+        <hr>
+
+        <!-- Current Cycle Status -->
+        <div class="small">
+            <div class="d-flex justify-content-between mb-1">
+                <span class="text-muted">Current Cycle</span>
+                <span class="font-weight-bold" id="current-cycle-number">#--</span>
+            </div>
+            <div class="d-flex justify-content-between mb-1">
+                <span class="text-muted">Direction</span>
+                <span id="current-direction">--</span>
+            </div>
+            <div class="d-flex justify-content-between mb-1">
+                <span class="text-muted">Phase</span>
+                <span class="badge" id="current-phase">IDLE</span>
+            </div>
+            <div class="d-flex justify-content-between mb-1">
+                <span class="text-muted">Time Remaining</span>
+                <span class="mono" id="time-remaining">--</span>
+            </div>
+            <div class="d-flex justify-content-between">
+                <span class="text-muted">Is Flip?</span>
+                <span id="is-flip">--</span>
+            </div>
+        </div>
+
+        <!-- Consecutive Failures Warning -->
+        <div class="alert alert-warning mt-3 mb-0 d-none" id="consecutive-failures-alert">
+            <i class="fas fa-exclamation-triangle mr-1"></i>
+            <strong>Warning:</strong> <span id="consecutive-failures-count">0</span> consecutive failures.
+            Circuit breaker triggers at 3.
+        </div>
+    </div>
+</div>
+
+<style>
+#harness-status-badge {
+    padding: 5px 10px;
+}
+#harness-status-badge.running {
+    background-color: #1cc88a;
+    color: white;
+}
+#harness-status-badge.stopped {
+    background-color: #858796;
+    color: white;
+}
+#harness-status-badge.stuck {
+    background-color: #e74a3b;
+    color: white;
+    animation: pulse 1s infinite;
+}
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+}
+#current-phase.badge-idle { background-color: #858796; color: white; }
+#current-phase.badge-holding { background-color: #4e73df; color: white; }
+#current-phase.badge-closing { background-color: #f6c23e; color: black; }
+#current-phase.badge-stuck { background-color: #e74a3b; color: white; }
+#current-phase.badge-session_end { background-color: #36b9cc; color: white; }
+</style>

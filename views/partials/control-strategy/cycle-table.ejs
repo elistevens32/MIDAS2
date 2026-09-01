@@ -1,0 +1,241 @@
+<!-- 5.3 Cycle Table - The Core of the Page -->
+<!-- One row per cycle, newest first, live-updating via SSE -->
+<!-- Row coloring: green=passed, amber=stopped_out/session_end, red=failed -->
+<div class="card shadow mb-4">
+    <div class="card-header py-3">
+        <div class="d-flex justify-content-between align-items-center flex-wrap">
+            <h6 class="m-0 font-weight-bold text-primary">
+                <i class="fas fa-table mr-2"></i>Cycle History
+            </h6>
+
+            <!-- Filters -->
+            <div class="btn-toolbar" role="toolbar">
+                <!-- Outcome Filter -->
+                <div class="btn-group btn-group-sm mr-2" role="group">
+                    <button type="button" class="btn btn-outline-secondary filter-btn active" data-filter="all">All</button>
+                    <button type="button" class="btn btn-outline-danger filter-btn" data-filter="failed">Failed Only</button>
+                </div>
+
+                <!-- Direction Filter -->
+                <div class="btn-group btn-group-sm mr-2" role="group">
+                    <button type="button" class="btn btn-outline-secondary filter-btn active" data-filter-dir="all">All Dir</button>
+                    <button type="button" class="btn btn-outline-secondary filter-btn" data-filter-dir="long">Long</button>
+                    <button type="button" class="btn btn-outline-secondary filter-btn" data-filter-dir="short">Short</button>
+                    <button type="button" class="btn btn-outline-secondary filter-btn" data-filter-dir="flip">Flip</button>
+                </div>
+
+                <!-- Instance Filter -->
+                <select class="form-control form-control-sm" id="filter-instance" style="width: auto;">
+                    <option value="all">All Instances</option>
+                    <option value="SPY">SPY</option>
+                    <option value="QQQ">QQQ</option>
+                    <option value="IWM">IWM</option>
+                    <option value="TLT">TLT</option>
+                </select>
+            </div>
+        </div>
+    </div>
+    <div class="card-body p-0">
+        <!-- Aggregate Stats Row -->
+        <div class="bg-light px-3 py-2 border-bottom">
+            <div class="row small">
+                <div class="col-auto">
+                    <strong>Total:</strong> <span id="total-cycles">0</span>
+                </div>
+                <div class="col-auto">
+                    <span class="text-success"><i class="fas fa-check-circle"></i> Completed: <span id="completed-cycles">0</span></span>
+                </div>
+                <div class="col-auto">
+                    <span class="text-warning"><i class="fas fa-exclamation-triangle"></i> Stopped Out: <span id="stopped-out-cycles">0</span></span>
+                </div>
+                <div class="col-auto">
+                    <span class="text-danger"><i class="fas fa-times-circle"></i> Failed: <span id="failed-cycles">0</span></span>
+                </div>
+                <div class="col-auto">
+                    <span class="text-info"><i class="fas fa-clock"></i> Timeout: <span id="timeout-cycles">0</span></span>
+                </div>
+                <div class="col-auto">
+                    <span class="text-secondary"><i class="fas fa-power-off"></i> Session End: <span id="session-end-cycles">0</span></span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Hold Duration Histogram -->
+        <div class="bg-light px-3 py-2 border-bottom">
+            <div class="d-flex align-items-center">
+                <span class="small text-muted mr-2" style="width: 120px;">Hold Duration:</span>
+                <div class="histogram-container flex-grow-1" id="hold-duration-histogram">
+                    <!-- Populated by JS -->
+                </div>
+                <span class="small text-muted ml-2">30s - 60s</span>
+            </div>
+            <small class="text-muted">Distribution should be spread. A single bar indicates PRNG bug.</small>
+        </div>
+
+        <!-- Cycle Table -->
+        <div class="table-responsive" style="max-height: 500px; overflow-y: auto;">
+            <table class="table table-sm table-hover mb-0" id="cycle-table">
+                <thead class="thead-light sticky-top">
+                    <tr>
+                        <th style="width: 50px;">#</th>
+                        <th style="width: 60px;">Instance</th>
+                        <th style="width: 50px;">Dir</th>
+                        <th style="width: 70px;">Phase</th>
+                        <th style="width: 90px;">Opened</th>
+                        <th style="width: 100px;">Held</th>
+                        <th style="width: 80px;">Qty</th>
+                        <th style="width: 120px;">Entry</th>
+                        <th style="width: 120px;">Exit</th>
+                        <th style="width: 50px;">Trips</th>
+                        <th style="width: 60px;">Recon</th>
+                        <th style="width: 50px;">Checks</th>
+                        <th style="width: 70px;">P&L</th>
+                        <th style="width: 100px;">Outcome</th>
+                    </tr>
+                </thead>
+                <tbody id="cycle-tbody">
+                    <tr id="cycle-empty-row">
+                        <td colspan="14" class="text-center text-muted py-4">
+                            <i class="fas fa-info-circle mr-2"></i>No cycles yet. Start the harness to begin.
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Cycle Row Template -->
+<template id="cycle-row-template">
+    <tr class="cycle-row" data-cycle-number="">
+        <td class="cycle-number mono">#--</td>
+        <td class="cycle-instance small">--</td>
+        <td class="cycle-direction">
+            <span class="badge badge-secondary">--</span>
+        </td>
+        <td class="cycle-phase">
+            <span class="badge badge-secondary">--</span>
+        </td>
+        <td class="cycle-opened mono small">--</td>
+        <td class="cycle-held small">
+            <span class="actual">--</span>
+            <span class="text-muted">/ <span class="intended">--</span></span>
+        </td>
+        <td class="cycle-qty small">
+            <span class="filled">--</span>
+            <span class="text-muted">/ <span class="intended">--</span></span>
+        </td>
+        <td class="cycle-entry mono small">
+            <span class="decision">--</span>
+            <span class="text-muted">&rarr;</span>
+            <span class="fill">--</span>
+            <br>
+            <small class="slippage text-muted">--</small>
+        </td>
+        <td class="cycle-exit mono small">
+            <span class="decision">--</span>
+            <span class="text-muted">&rarr;</span>
+            <span class="fill">--</span>
+            <br>
+            <small class="slippage text-muted">--</small>
+        </td>
+        <td class="cycle-trips small">
+            <span class="armed">--</span>/<span class="disarmed">--</span>
+        </td>
+        <td class="cycle-recon small">
+            <span class="recon-open" title="While open">--</span>
+            <span class="recon-flat" title="When flat">--</span>
+        </td>
+        <td class="cycle-checks">
+            <span class="badge badge-success">--/10</span>
+        </td>
+        <td class="cycle-pnl mono small">--</td>
+        <td class="cycle-outcome">
+            <span class="badge badge-secondary">--</span>
+            <small class="failure-stage text-danger d-none"></small>
+        </td>
+    </tr>
+</template>
+
+<style>
+#cycle-table th {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+}
+#cycle-table td {
+    vertical-align: middle;
+    font-size: 0.8rem;
+}
+.cycle-row {
+    cursor: pointer;
+    transition: background-color 0.2s;
+}
+.cycle-row:hover {
+    filter: brightness(95%);
+}
+/* Row coloring by outcome */
+.cycle-row.passed {
+    background-color: #d4edda !important;
+}
+.cycle-row.stopped {
+    background-color: #fff3cd !important;
+}
+.cycle-row.failed {
+    background-color: #f8d7da !important;
+}
+.cycle-row.in-progress {
+    background-color: #e2e3e5 !important;
+}
+/* Direction badges */
+.badge-long { background-color: #1cc88a; color: white; }
+.badge-short { background-color: #e74a3b; color: white; }
+.badge-flip { background-color: #6610f2; color: white; }
+/* Phase badges */
+.badge-idle { background-color: #858796; color: white; }
+.badge-holding { background-color: #4e73df; color: white; }
+.badge-closing { background-color: #f6c23e; color: black; }
+.badge-stuck { background-color: #e74a3b; color: white; }
+.badge-session_end { background-color: #36b9cc; color: white; }
+/* Outcome badges */
+.badge-completed { background-color: #1cc88a; color: white; }
+.badge-stopped_out { background-color: #f6c23e; color: black; }
+.badge-entry_failed { background-color: #e74a3b; color: white; }
+.badge-timeout { background-color: #e74a3b; color: white; }
+.badge-session_end { background-color: #36b9cc; color: white; }
+.badge-interrupted { background-color: #858796; color: white; }
+.badge-failed { background-color: #e74a3b; color: white; }
+.badge-in_progress { background-color: #4e73df; color: white; }
+/* Recon indicators */
+.recon-open, .recon-flat {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    margin-right: 2px;
+}
+.recon-clean { background-color: #1cc88a; }
+.recon-dirty { background-color: #e74a3b; }
+.recon-pending { background-color: #858796; }
+/* Qty mismatch highlight */
+.qty-mismatch {
+    color: #e74a3b;
+    font-weight: bold;
+}
+/* Trips mismatch (not 2/2) */
+.trips-mismatch {
+    color: #e74a3b;
+    font-weight: bold;
+}
+/* Sticky header */
+.sticky-top {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: #f8f9fc;
+}
+/* P&L coloring */
+.pnl-positive { color: #1cc88a; }
+.pnl-negative { color: #e74a3b; }
+</style>
