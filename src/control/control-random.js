@@ -12,6 +12,8 @@
  * - No external randomness (no Math.random, no Date.now for randomness)
  */
 
+const clock = require('../core/clock');
+
 /**
  * Mulberry32 - Simple, fast 32-bit PRNG.
  *
@@ -291,7 +293,7 @@ class ControlRandomStrategy {
     const isInPosition = currentQty !== 0;
 
     const decision = {
-      timestamp: context.bar?.timestamp || Date.now(),
+      timestamp: context.bar?.timestamp || clock.now(),
       symbol: context.symbol,
       currentPosition: currentQty,
       rngState: this.rng.getState()

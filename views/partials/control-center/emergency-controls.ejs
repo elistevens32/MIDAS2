@@ -1,0 +1,68 @@
+<!-- Emergency Controls -->
+<div class="card shadow mb-4 border-left-danger">
+    <div class="card-header py-3 bg-danger text-white">
+        <h6 class="m-0 font-weight-bold">
+            <i class="fas fa-exclamation-triangle mr-2"></i>Emergency Controls
+        </h6>
+    </div>
+    <div class="card-body">
+        <p class="small text-muted mb-4">
+            These controls work in every mode, including when <code>MIDAS_NO_TRADE=true</code>.
+            Safety-increasing actions are one click. They are always available.
+        </p>
+        <div class="row">
+            <!-- Kill Switch -->
+            <div class="col-md-4 mb-3">
+                <button class="btn btn-danger emergency-btn w-100"
+                        id="btn-kill-switch"
+                        data-action="kill-switch"
+                        data-confirm="true"
+                        data-consequences="This will FLATTEN ALL POSITIONS immediately.">
+                    <i class="fas fa-skull-crossbones"></i>
+                    KILL SWITCH
+                </button>
+                <small class="text-muted d-block text-center mt-2">
+                    Flattens all positions immediately
+                </small>
+            </div>
+            <!-- Force All Paper -->
+            <div class="col-md-4 mb-3">
+                <button class="btn btn-warning emergency-btn w-100"
+                        id="btn-force-paper"
+                        data-action="force-paper"
+                        data-confirm="true"
+                        data-consequences="All instances will be demoted to paper immediately.">
+                    <i class="fas fa-flask"></i>
+                    FORCE ALL PAPER
+                </button>
+                <small class="text-muted d-block text-center mt-2">
+                    Demotes all instances to paper
+                </small>
+            </div>
+            <!-- Wind Down -->
+            <div class="col-md-4 mb-3">
+                <button class="btn btn-secondary emergency-btn w-100"
+                        id="btn-wind-down"
+                        data-action="wind-down"
+                        data-confirm="true"
+                        data-consequences="System will stop opening new positions and close existing ones at next opportunity.">
+                    <i class="fas fa-power-off"></i>
+                    WIND DOWN
+                </button>
+                <small class="text-muted d-block text-center mt-2">
+                    Close-only mode, no new positions
+                </small>
+            </div>
+        </div>
+        <!-- Per-Account Wind Down -->
+        <div class="mt-4">
+            <h6 class="font-weight-bold text-muted mb-3">Per-Account Wind Down</h6>
+            <div class="row" id="account-wind-down-controls">
+                <!-- Populated dynamically -->
+                <div class="col-12 text-center text-muted">
+                    <i class="fas fa-spinner fa-spin mr-2"></i>Loading accounts...
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

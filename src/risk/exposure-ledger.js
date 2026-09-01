@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Exposure Reservation Ledger - Phase 12.2
+ * Exposure Reservation Ledger - Phase 12.2 / Phase 4 Multi-Account
  *
  * THE MOST IMPORTANT THING IN THIS PHASE.
  *
@@ -15,6 +15,11 @@
  * The fix: Reserve exposure BEFORE order submission.
  * All limit checks evaluate against (filled + reserved), never filled alone.
  *
+ * Phase 4 Multi-Account Enhancement:
+ * - All reservations are scoped to an account
+ * - A paper reservation cannot release a live reservation
+ * - Each account has independent exposure limits
+ *
  * Lifecycle:
  * - reserve(): On risk gate approval, BEFORE order submission
  * - release(): On fill, rejection, cancellation, or chaser abandonment
@@ -24,6 +29,7 @@
 
 const db = require('../core/db');
 const clock = require('../core/clock');
+const accountRegistry = require('../core/account-registry');
 
 // Default reservation expiry (2 minutes)
 const DEFAULT_EXPIRY_MS = 120000;
@@ -53,7 +59,11 @@ function configure(newConfig) {
  * Called BEFORE order submission.
  * The reservation holds the slot until the order's fate is known.
  *
+ * CRITICAL (Phase 4): accountId is REQUIRED. A reservation without an account
+ * is a bug that could allow cross-account interference.
+ *
  * @param {Object} params - Reservation parameters
+ * @param {string} params.accountId - Account ID (REQUIRED)
  * @param {string} params.instanceId - Instance ID
  * @param {string} params.symbol - Symbol
  * @param {number} params.signedQuantity - Signed quantity (negative for short)
@@ -61,20 +71,31 @@ function configure(newConfig) {
  * @param {string} params.clientOrderId - Client order ID
  * @returns {string} Reservation ID
  */
-function reserve({ instanceId, symbol, signedQuantity, notionalCents, clientOrderId }) {
+function reserve({ accountId, instanceId, symbol, signedQuantity, notionalCents, clientOrderId }) {
+  // Phase 4: Require accountId
+  if (!accountId) {
+    throw new Error('accountId is required for exposure reservation');
+  }
+
+  // Validate account exists
+  if (!accountRegistry.accountExists(accountId)) {
+    throw new Error(`Account not found: ${accountId}`);
+  }
+
   const now = clock.now();
   const reservationId = `res-${clientOrderId}`;
   const expiresAt = now + config.expiryMs;
 
   db.run(`
     INSERT INTO exposure_reservations
-    (id, instance_id, symbol, quantity, notional_cents, order_id, created_at, expires_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `, [reservationId, instanceId, symbol, signedQuantity, notionalCents, clientOrderId, now, expiresAt]);
+    (id, account_id, instance_id, symbol, quantity, notional_cents, order_id, created_at, expires_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `, [reservationId, accountId, instanceId, symbol, signedQuantity, notionalCents, clientOrderId, now, expiresAt]);
 
   // Update cache
   reservationCache.set(reservationId, {
     id: reservationId,
+    accountId,
     instanceId,
     symbol,
     quantity: signedQuantity,
@@ -90,12 +111,35 @@ function reserve({ instanceId, symbol, signedQuantity, notionalCents, clientOrde
 /**
  * Release reservation on fill, rejection, cancellation, or abandonment.
  *
+ * Phase 4 CRITICAL: When accountId is provided, validates the reservation
+ * belongs to that account before releasing. This prevents a paper fill
+ * from releasing a live reservation.
+ *
  * @param {string} reservationId - Reservation ID
  * @param {string} reason - Release reason
+ * @param {string} [accountId] - Account ID for validation (Phase 4)
  * @returns {boolean} True if released
+ * @throws {Error} If accountId mismatch (Phase 4 safety)
  */
-function release(reservationId, reason) {
+function release(reservationId, reason, accountId = null) {
   const now = clock.now();
+
+  // Phase 4: Validate account ownership if accountId provided
+  if (accountId) {
+    const reservation = db.queryOne(`
+      SELECT account_id FROM exposure_reservations
+      WHERE id = ? AND released_at IS NULL
+    `, [reservationId]);
+
+    if (reservation && reservation.account_id !== accountId) {
+      // CRITICAL: Cross-account release attempt detected
+      throw new Error(
+        `CRITICAL: Cross-account release attempt! ` +
+        `Reservation ${reservationId} belongs to account ${reservation.account_id}, ` +
+        `but release was attempted by account ${accountId}`
+      );
+    }
+  }
 
   const result = db.run(`
     UPDATE exposure_reservations
@@ -112,13 +156,16 @@ function release(reservationId, reason) {
 /**
  * Release reservation by client order ID.
  *
+ * Phase 4: Pass accountId for cross-account release prevention.
+ *
  * @param {string} clientOrderId - Client order ID
  * @param {string} reason - Release reason
+ * @param {string} [accountId] - Account ID for validation (Phase 4)
  * @returns {boolean} True if released
  */
-function releaseByOrderId(clientOrderId, reason) {
+function releaseByOrderId(clientOrderId, reason, accountId = null) {
   const reservationId = `res-${clientOrderId}`;
-  return release(reservationId, reason);
+  return release(reservationId, reason, accountId);
 }
 
 /**
@@ -166,22 +213,35 @@ function partialFill(reservationId, filledQuantity) {
 }
 
 /**
- * Get all active reservations.
+ * Get all active reservations, optionally filtered by account.
  *
  * Used by limit checks to calculate filled + reserved.
  *
+ * Phase 4: When accountId is provided, returns only that account's reservations.
+ * This is CRITICAL for per-account limit enforcement.
+ *
+ * @param {string} [accountId] - Optional account ID filter
  * @returns {Object} Active reservations summary
  */
-function getActiveReservations() {
+function getActiveReservations(accountId = null) {
   const now = clock.now();
 
-  const rows = db.query(`
+  let sql = `
     SELECT * FROM exposure_reservations
     WHERE released_at IS NULL AND expires_at > ?
-  `, [now]);
+  `;
+  const params = [now];
+
+  if (accountId) {
+    sql += ` AND account_id = ?`;
+    params.push(accountId);
+  }
+
+  const rows = db.query(sql, params);
 
   const bySymbol = {};
   const byInstance = {};
+  const byAccount = {};
   let totalNotionalCents = 0;
 
   for (const row of rows) {
@@ -195,6 +255,13 @@ function getActiveReservations() {
     byInstance[row.instance_id].count++;
     byInstance[row.instance_id].notionalCents += Math.abs(row.notional_cents);
 
+    // By account (Phase 4)
+    if (!byAccount[row.account_id]) {
+      byAccount[row.account_id] = { count: 0, notionalCents: 0 };
+    }
+    byAccount[row.account_id].count++;
+    byAccount[row.account_id].notionalCents += Math.abs(row.notional_cents);
+
     totalNotionalCents += Math.abs(row.notional_cents);
   }
 
@@ -203,80 +270,127 @@ function getActiveReservations() {
     totalNotionalCents,
     bySymbol,
     byInstance,
+    byAccount,
     reservations: rows
   };
 }
 
 /**
- * Get count of active reservations.
+ * Get count of active reservations for an account.
  *
  * Fast check for max_concurrent_positions.
  *
+ * Phase 4: When accountId is provided, returns only that account's count.
+ *
+ * @param {string} [accountId] - Optional account ID filter
  * @returns {number} Active reservation count
  */
-function getActiveCount() {
+function getActiveCount(accountId = null) {
   const now = clock.now();
 
-  const result = db.queryOne(`
+  let sql = `
     SELECT COUNT(*) as count FROM exposure_reservations
     WHERE released_at IS NULL AND expires_at > ?
-  `, [now]);
+  `;
+  const params = [now];
+
+  if (accountId) {
+    sql += ` AND account_id = ?`;
+    params.push(accountId);
+  }
+
+  const result = db.queryOne(sql, params);
 
   return result ? result.count : 0;
 }
 
 /**
- * Get total reserved exposure in cents.
+ * Get total reserved exposure in cents for an account.
  *
+ * Phase 4: When accountId is provided, returns only that account's total.
+ *
+ * @param {string} [accountId] - Optional account ID filter
  * @returns {number} Total notional cents
  */
-function getTotalExposureCents() {
+function getTotalExposureCents(accountId = null) {
   const now = clock.now();
 
-  const result = db.queryOne(`
+  let sql = `
     SELECT SUM(ABS(notional_cents)) as total FROM exposure_reservations
     WHERE released_at IS NULL AND expires_at > ?
-  `, [now]);
+  `;
+  const params = [now];
+
+  if (accountId) {
+    sql += ` AND account_id = ?`;
+    params.push(accountId);
+  }
+
+  const result = db.queryOne(sql, params);
 
   return result ? (result.total || 0) : 0;
 }
 
 /**
- * Check if a symbol has an active reservation.
+ * Check if a symbol has an active reservation for an account.
+ *
+ * Phase 4: When accountId is provided, checks only that account.
  *
  * @param {string} symbol - Symbol
+ * @param {string} [accountId] - Optional account ID filter
  * @returns {boolean} True if has reservation
  */
-function hasReservation(symbol) {
+function hasReservation(symbol, accountId = null) {
   const now = clock.now();
 
-  const result = db.queryOne(`
+  let sql = `
     SELECT 1 FROM exposure_reservations
     WHERE symbol = ? AND released_at IS NULL AND expires_at > ?
-    LIMIT 1
-  `, [symbol, now]);
+  `;
+  const params = [symbol, now];
+
+  if (accountId) {
+    sql += ` AND account_id = ?`;
+    params.push(accountId);
+  }
+
+  sql += ` LIMIT 1`;
+
+  const result = db.queryOne(sql, params);
 
   return !!result;
 }
 
 /**
- * Expire stale reservations.
+ * Expire stale reservations, optionally for a specific account.
  *
  * An expired reservation means an order's fate was never determined.
  * This is a loud alert condition.
  *
+ * Phase 4: When accountId is provided, only expires that account's reservations.
+ *
+ * @param {string} [accountId] - Optional account ID filter
  * @returns {Array} Expired reservations
  */
-function expireStale() {
+function expireStale(accountId = null) {
   const now = clock.now();
 
-  const expired = db.query(`
+  let sql = `
     SELECT * FROM exposure_reservations
     WHERE released_at IS NULL AND expires_at <= ?
-  `, [now]);
+  `;
+  const params = [now];
+
+  if (accountId) {
+    sql += ` AND account_id = ?`;
+    params.push(accountId);
+  }
+
+  const expired = db.query(sql, params);
 
   for (const reservation of expired) {
-    release(reservation.id, 'expired');
+    // Release with account validation for safety
+    release(reservation.id, 'expired', reservation.account_id);
 
     // Log loud alert (will be picked up by outbox)
     db.run(`
@@ -285,7 +399,7 @@ function expireStale() {
     `, [
       'telegram',
       'warning',
-      `Exposure reservation expired — order fate unknown: ${reservation.order_id}`,
+      `Exposure reservation expired — order fate unknown: ${reservation.order_id} (account: ${reservation.account_id})`,
       `reservation_expired:${reservation.id}`,
       now
     ]);
@@ -299,13 +413,23 @@ function expireStale() {
  *
  * Orphaned reservations (no matching broker order) are released and logged.
  *
+ * Phase 4: When accountId is provided, only reconciles that account's reservations.
+ * This is important because each account's orders come from its own adapter.
+ *
  * @param {Array} brokerOrders - Active broker orders
+ * @param {string} [accountId] - Optional account ID filter
  * @returns {Object} Reconciliation result
  */
-function reconcileOnStartup(brokerOrders) {
-  const active = db.query(`
-    SELECT * FROM exposure_reservations WHERE released_at IS NULL
-  `);
+function reconcileOnStartup(brokerOrders, accountId = null) {
+  let sql = `SELECT * FROM exposure_reservations WHERE released_at IS NULL`;
+  const params = [];
+
+  if (accountId) {
+    sql += ` AND account_id = ?`;
+    params.push(accountId);
+  }
+
+  const active = db.query(sql, params);
 
   const brokerOrderIds = new Set(brokerOrders.map(o => o.clientOrderId));
   const orphaned = [];
@@ -313,7 +437,8 @@ function reconcileOnStartup(brokerOrders) {
   for (const reservation of active) {
     if (!brokerOrderIds.has(reservation.order_id)) {
       // No matching broker order - orphaned
-      release(reservation.id, 'orphaned');
+      // Use account validation for safety
+      release(reservation.id, 'orphaned', reservation.account_id);
       orphaned.push(reservation);
     }
   }
@@ -324,12 +449,15 @@ function reconcileOnStartup(brokerOrders) {
   return {
     checked: active.length,
     orphaned: orphaned.length,
-    orphanedReservations: orphaned
+    orphanedReservations: orphaned,
+    accountId: accountId || 'all'
   };
 }
 
 /**
  * Rebuild in-memory cache from database.
+ *
+ * Phase 4: Cache now includes accountId for each reservation.
  */
 function rebuildCache() {
   reservationCache.clear();
@@ -343,6 +471,7 @@ function rebuildCache() {
   for (const row of active) {
     reservationCache.set(row.id, {
       id: row.id,
+      accountId: row.account_id,
       instanceId: row.instance_id,
       symbol: row.symbol,
       quantity: row.quantity,

@@ -1,0 +1,134 @@
+<!-- System Readiness Checklist -->
+<div class="card shadow mb-4 border-left-primary">
+    <div class="card-header py-3">
+        <h6 class="m-0 font-weight-bold text-primary">
+            <i class="fas fa-clipboard-check mr-2"></i>System Readiness Checklist
+        </h6>
+    </div>
+    <div class="card-body">
+        <!-- Readiness Summary Badges -->
+        <div class="d-flex justify-content-center mb-4">
+            <div class="mx-3 text-center">
+                <span id="paper-ready-badge" class="badge badge-danger px-4 py-2" style="font-size: 1.1rem;">
+                    <i class="fas fa-file-alt mr-2"></i>Paper: NOT READY
+                </span>
+            </div>
+            <div class="mx-3 text-center">
+                <span id="live-ready-badge" class="badge badge-danger px-4 py-2" style="font-size: 1.1rem;">
+                    <i class="fas fa-broadcast-tower mr-2"></i>Live: NOT READY
+                </span>
+            </div>
+        </div>
+
+        <p class="small text-muted mb-3">
+            Items marked <span class="badge badge-info badge-sm">PAPER</span> are required for paper trading.
+            Items marked <span class="badge badge-warning badge-sm">LIVE</span> are required for live trading.
+        </p>
+        <div class="table-responsive">
+            <table class="table table-bordered mb-0" id="readiness-table">
+                <thead class="thead-light">
+                    <tr>
+                        <th style="width: 40px;"></th>
+                        <th>Requirement</th>
+                        <th style="width: 80px;">Scope</th>
+                        <th style="width: 120px;">Status</th>
+                        <th>How to Change</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr data-requirement="no-trade" data-scope="both">
+                        <td class="text-center"><span class="status-indicator status-red"></span></td>
+                        <td><strong>MIDAS_NO_TRADE</strong> guard disabled</td>
+                        <td class="text-center">
+                            <span class="badge badge-info badge-sm">PAPER</span>
+                            <span class="badge badge-warning badge-sm">LIVE</span>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge badge-danger">BLOCKING</span>
+                        </td>
+                        <td class="small text-muted">Set <code>MIDAS_NO_TRADE=false</code> in .env and restart</td>
+                    </tr>
+                    <tr data-requirement="paper-connected" data-scope="paper">
+                        <td class="text-center"><span class="status-indicator status-grey"></span></td>
+                        <td>Paper IBKR connection established</td>
+                        <td class="text-center">
+                            <span class="badge badge-info badge-sm">PAPER</span>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge badge-secondary">PENDING</span>
+                        </td>
+                        <td class="small text-muted">Start IBKR Gateway on port 4002 and connect</td>
+                    </tr>
+                    <tr data-requirement="isolation-tests" data-scope="both">
+                        <td class="text-center"><span class="status-indicator status-grey"></span></td>
+                        <td>All isolation tests passed</td>
+                        <td class="text-center">
+                            <span class="badge badge-info badge-sm">PAPER</span>
+                            <span class="badge badge-warning badge-sm">LIVE</span>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge badge-secondary">NOT RUN</span>
+                        </td>
+                        <td class="small text-muted">Run <code>npm run test:isolation</code></td>
+                    </tr>
+                    <tr data-requirement="no-active-causes" data-scope="both">
+                        <td class="text-center"><span class="status-indicator status-green"></span></td>
+                        <td>Zero active mode causes</td>
+                        <td class="text-center">
+                            <span class="badge badge-info badge-sm">PAPER</span>
+                            <span class="badge badge-warning badge-sm">LIVE</span>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge badge-success">OK</span>
+                        </td>
+                        <td class="small text-muted">Clear all mode causes with valid reasons</td>
+                    </tr>
+                    <tr data-requirement="enabled-instances" data-scope="paper">
+                        <td class="text-center"><span class="status-indicator status-grey"></span></td>
+                        <td>At least one enabled instance</td>
+                        <td class="text-center">
+                            <span class="badge badge-info badge-sm">PAPER</span>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge badge-secondary">NONE</span>
+                        </td>
+                        <td class="small text-muted">Enable a strategy instance for paper trading</td>
+                    </tr>
+                    <tr data-requirement="live-enabled" data-scope="live">
+                        <td class="text-center"><span class="status-indicator status-red"></span></td>
+                        <td><strong>IBKR_LIVE_ENABLED</strong> set to true</td>
+                        <td class="text-center">
+                            <span class="badge badge-warning badge-sm">LIVE</span>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge badge-danger">BLOCKING</span>
+                        </td>
+                        <td class="small text-muted">Set <code>IBKR_LIVE_ENABLED=true</code> in .env and restart</td>
+                    </tr>
+                    <tr data-requirement="live-connected" data-scope="live">
+                        <td class="text-center"><span class="status-indicator status-grey"></span></td>
+                        <td>Live IBKR connection established</td>
+                        <td class="text-center">
+                            <span class="badge badge-warning badge-sm">LIVE</span>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge badge-secondary">PENDING</span>
+                        </td>
+                        <td class="small text-muted">Start IBKR Gateway on port 4001 and connect</td>
+                    </tr>
+                    <tr data-requirement="promoted-instances" data-scope="live">
+                        <td class="text-center"><span class="status-indicator status-grey"></span></td>
+                        <td>At least one promoted instance</td>
+                        <td class="text-center">
+                            <span class="badge badge-warning badge-sm">LIVE</span>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge badge-secondary">NONE</span>
+                        </td>
+                        <td class="small text-muted">Promote a qualifying strategy instance</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>

@@ -114,7 +114,7 @@ function isShortable(symbol) {
  */
 function checkSSR(symbol) {
   const now = clock.now();
-  const today = new Date(now).toISOString().split('T')[0];
+  const today = clock.toDate(now).toISOString().split('T')[0];
 
   // Clear stale cache
   if (ssrCacheDate !== today) {
@@ -139,8 +139,8 @@ function checkSSR(symbol) {
   let result;
   if (ssr) {
     // SSR lasts until next day close
-    const ssrDate = new Date(ssr.date);
-    const nextDayClose = new Date(ssrDate);
+    const ssrDate = clock.toDate(ssr.date);
+    const nextDayClose = clock.toDate(ssrDate);
     nextDayClose.setDate(nextDayClose.getDate() + 1);
     nextDayClose.setHours(16, 0, 0, 0); // 4 PM
 
@@ -164,12 +164,12 @@ function checkSSR(symbol) {
  */
 function recordSSRTrigger(symbol) {
   const now = clock.now();
-  const today = new Date(now).toISOString().split('T')[0];
+  const today = clock.toDate(now).toISOString().split('T')[0];
 
   db.run(`
     INSERT OR REPLACE INTO market_events (date, type, name, event_time, source, fetched_at)
     VALUES (?, 'ssr', ?, ?, 'detected', ?)
-  `, [today, symbol, new Date(now).toISOString(), now]);
+  `, [today, symbol, clock.toDate(now).toISOString(), now]);
 
   // Clear cache for this symbol
   ssrCache.delete(symbol);
@@ -199,7 +199,7 @@ function getLocateInfo(symbol) {
     symbol,
     availableShares: instrument.shortable ? 100000 : 0,
     borrowFeeAnnual: 0.005, // 0.5% default
-    locateId: `loc-${symbol}-${Date.now()}`
+    locateId: `loc-${symbol}-${clock.now()}`
   };
 }
 

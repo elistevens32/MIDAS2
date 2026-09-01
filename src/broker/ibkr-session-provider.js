@@ -77,18 +77,18 @@ function parseTradingHours(tradingHours) {
  * @returns {number} Hours offset from UTC (4 for EDT, 5 for EST)
  */
 function getEasternOffset(timestamp) {
-  const d = new Date(timestamp);
+  const d = clock.toDate(timestamp);
   const year = d.getUTCFullYear();
 
   // US DST rules (since 2007):
   // Starts: Second Sunday of March at 2:00 AM
   // Ends: First Sunday of November at 2:00 AM
 
-  const march = new Date(Date.UTC(year, 2, 1)); // March 1
-  const november = new Date(Date.UTC(year, 10, 1)); // November 1
+  const march = clock.toDate(Date.UTC(year, 2, 1)); // March 1
+  const november = clock.toDate(Date.UTC(year, 10, 1)); // November 1
 
   // Find second Sunday of March
-  let marchSunday = new Date(march);
+  let marchSunday = clock.toDate(march.getTime());
   while (marchSunday.getUTCDay() !== 0) {
     marchSunday.setUTCDate(marchSunday.getUTCDate() + 1);
   }
@@ -96,7 +96,7 @@ function getEasternOffset(timestamp) {
   marchSunday.setUTCHours(7, 0, 0, 0); // 2 AM ET = 7 AM UTC during EST
 
   // Find first Sunday of November
-  let novSunday = new Date(november);
+  let novSunday = clock.toDate(november.getTime());
   while (novSunday.getUTCDay() !== 0) {
     novSunday.setUTCDate(novSunday.getUTCDate() + 1);
   }
@@ -141,7 +141,7 @@ function createIBKRProvider() {
       };
     }
 
-    const d = new Date(timestamp);
+    const d = clock.toDate(timestamp);
     const dateKey = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
     const dayOfWeek = d.getUTCDay();
 

@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <%- include('../../partials/header') %>
+    <title><%= title %></title>
+    <!-- TradingView Lightweight Charts -->
+    <script src="https://unpkg.com/lightweight-charts@4.1.0/dist/lightweight-charts.standalone.production.js"></script>
+    <style>
+        /* Account accent styling - Red for live */
+        .account-header-band {
+            height: 4px;
+            background-color: <%= account ? account.accentColour : '#F44336' %>;
+        }
+        .account-badge {
+            background-color: <%= account ? account.accentColour : '#F44336' %>;
+            color: white;
+        }
+        /* Strategy instance styling */
+        .strategy-item {
+            border-left: 3px solid transparent;
+            transition: all 0.2s ease;
+            cursor: pointer;
+        }
+        .strategy-item:hover {
+            background-color: rgba(0,0,0,0.05);
+        }
+        .strategy-item.disabled {
+            opacity: 0.6;
+        }
+        .strategy-item.selected {
+            border-left-color: <%= account ? account.accentColour : '#F44336' %>;
+            background-color: rgba(0,0,0,0.03);
+        }
+        /* State dots */
+        .state-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+        .state-dot.enabled { background-color: #28a745; }
+        .state-dot.disabled { background-color: #6c757d; }
+        .state-dot.circuit-open { background-color: #dc3545; }
+        .state-dot.circuit-half { background-color: #ffc107; }
+        /* Chart container */
+        .chart-container {
+            width: 100%;
+            height: 450px;
+            position: relative;
+        }
+        .chart-placeholder {
+            min-height: 400px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background-color: #f8f9fc;
+            border: 2px dashed #d1d3e2;
+            border-radius: 0.35rem;
+        }
+        /* Strategy sidebar */
+        .strategy-sidebar {
+            border-right: 1px solid #e3e6f0;
+            min-height: calc(100vh - 200px);
+            max-height: calc(100vh - 200px);
+            overflow-y: auto;
+        }
+        /* Live warning styling */
+        .live-warning {
+            background-color: #fff3cd;
+            border-color: #ffc107;
+        }
+        /* Timeframe buttons */
+        .timeframe-btn {
+            padding: 0.25rem 0.5rem;
+            font-size: 0.75rem;
+            border-radius: 0.2rem;
+        }
+        .timeframe-btn.active {
+            background-color: <%= account ? account.accentColour : '#F44336' %>;
+            border-color: <%= account ? account.accentColour : '#F44336' %>;
+            color: white;
+        }
+        /* Symbol selector */
+        .symbol-selector {
+            font-size: 0.75rem;
+            padding: 0.2rem 0.4rem;
+            border-radius: 0.2rem;
+            min-width: 80px;
+        }
+        .symbol-selector.multi-symbol {
+            border-color: <%= account ? account.accentColour : '#F44336' %>;
+        }
+        /* Floating panel */
+        .strategy-panel {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(255, 255, 255, 0.95);
+            border: 1px solid #e3e6f0;
+            border-radius: 0.35rem;
+            padding: 0.75rem;
+            min-width: 200px;
+            max-width: 240px;
+            box-shadow: 0 0.15rem 1.75rem 0 rgba(58, 59, 69, 0.15);
+            z-index: 100;
+            font-size: 0.85rem;
+        }
+        .strategy-panel h6 {
+            margin-bottom: 0.5rem;
+            font-size: 0.9rem;
+        }
+        .strategy-panel .panel-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 0.15rem 0;
+            border-bottom: 1px solid #f0f0f0;
+        }
+        .strategy-panel .panel-row:last-child {
+            border-bottom: none;
+        }
+        .strategy-panel .panel-label {
+            color: #6c757d;
+        }
+        .strategy-panel .panel-value {
+            font-weight: 500;
+        }
+        .strategy-panel .panel-value.positive { color: #28a745; }
+        .strategy-panel .panel-value.negative { color: #dc3545; }
+        /* Controls */
+        .strategy-controls {
+            margin-top: 0.75rem;
+            padding-top: 0.75rem;
+            border-top: 1px solid #e3e6f0;
+        }
+        .strategy-controls .btn {
+            font-size: 0.75rem;
+            padding: 0.25rem 0.5rem;
+        }
+        /* Chart loading overlay */
+        .chart-loading {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(255, 255, 255, 0.8);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 50;
+        }
+        /* Marker tooltip */
+        .marker-tooltip {
+            position: absolute;
+            background: rgba(0, 0, 0, 0.85);
+            color: white;
+            padding: 0.5rem 0.75rem;
+            border-radius: 4px;
+            font-size: 0.75rem;
+            white-space: pre-line;
+            z-index: 200;
+            pointer-events: none;
+            max-width: 250px;
+        }
+        /* Live badge pulse animation */
+        .live-badge-pulse {
+            animation: pulse-red 2s infinite;
+        }
+        @keyframes pulse-red {
+            0% { box-shadow: 0 0 0 0 rgba(244, 67, 54, 0.4); }
+            70% { box-shadow: 0 0 0 6px rgba(244, 67, 54, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(244, 67, 54, 0); }
+        }
+        /* Mobile sidebar toggle */
+        .sidebar-toggle-mobile {
+            display: none;
+        }
+        /* Mobile responsive styles */
+        @media (max-width: 767.98px) {
+            .chart-container {
+                height: 350px;
+            }
+            .chart-placeholder {
+                min-height: 300px;
+            }
+            .strategy-sidebar {
+                min-height: auto;
+                max-height: 200px;
+                border-right: none;
+                border-bottom: 1px solid #e3e6f0;
+            }
+            .strategy-panel {
+                position: relative;
+                top: 0;
+                left: 0;
+                margin: 0.5rem;
+                max-width: none;
+                width: calc(100% - 1rem);
+            }
+            .timeframe-btn {
+                padding: 0.2rem 0.35rem;
+                font-size: 0.65rem;
+            }
+            .sidebar-toggle-mobile {
+                display: block;
+            }
+            .strategy-sidebar.collapsed {
+                max-height: 0;
+                overflow: hidden;
+                padding: 0;
+            }
+            .card-header {
+                flex-wrap: wrap;
+                gap: 0.5rem;
+            }
+            .card-header .btn-group {
+                order: 10;
+                width: 100%;
+                justify-content: center;
+            }
+            #chart-title {
+                font-size: 0.8rem;
+            }
+            .live-badge-pulse {
+                font-size: 0.55rem;
+            }
+        }
+        @media (max-width: 575.98px) {
+            .container-fluid {
+                padding-left: 0.5rem;
+                padding-right: 0.5rem;
+            }
+            .strategy-panel .panel-row {
+                font-size: 0.75rem;
+            }
+            .strategy-controls .btn {
+                font-size: 0.65rem;
+                padding: 0.2rem 0.35rem;
+            }
+        }
+    </style>
+</head>
+<body id="page-top">
+    <!-- Page Wrapper -->
+    <div id="wrapper">
+
+        <%- include('../../partials/sidebar') %>
+
+        <!-- Content Wrapper -->
+        <div id="content-wrapper" class="d-flex flex-column">
+
+            <!-- Account Header Band -->
+            <div class="account-header-band"></div>
+
+            <!-- Main Content -->
+            <div id="content">
+
+                <%- include('../../partials/topbar') %>
+
+                <!-- Begin Page Content -->
+                <div class="container-fluid">
+
+                    <!-- Page Heading -->
+                    <div class="d-sm-flex align-items-center justify-content-between mb-4">
+                        <h1 class="h3 mb-0 text-gray-800">
+                            <i class="fas fa-bolt mr-2 text-danger"></i>Live Dashboard
+                            <% if (account) { %>
+                            <span class="badge account-badge ml-2"><%= account.displayName %></span>
+                            <% } %>
+                        </h1>
+                        <% if (configured && account) { %>
+                        <small class="text-muted">
+                            Account: <code><%= account.id %></code>
+                        </small>
+                        <% } %>
+                    </div>
+
+                    <% if (!configured) { %>
+                    <!-- No Account Configured -->
+                    <div class="row">
+                        <div class="col-12">
+                            <div class="card shadow mb-4">
+                                <div class="card-body text-center py-5">
+                                    <i class="fas fa-info-circle fa-3x text-info mb-3"></i>
+                                    <h5 class="text-gray-800">No Live Account Configured</h5>
+                                    <p class="text-muted mb-3">
+                                        Live trading is configured in Phase 7 of the multi-account plan.
+                                    </p>
+                                    <p class="small text-muted mb-0">
+                                        To configure a live account, add it to <code>config/accounts.yaml</code>
+                                        and set <code>IBKR_LIVE_ENABLED=true</code> in your environment.
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <% } else if (!adapterAvailable) { %>
+                    <!-- Live Adapter Not Available -->
+                    <div class="row">
+                        <div class="col-12">
+                            <div class="alert alert-warning live-warning" role="alert">
+                                <i class="fas fa-shield-alt mr-2"></i>
+                                <strong>Live Trading Disabled:</strong> <%= adapterError %>
+                            </div>
+                            <div class="card shadow mb-4">
+                                <div class="card-body text-center py-5">
+                                    <i class="fas fa-lock fa-3x text-warning mb-3"></i>
+                                    <h5 class="text-gray-800">Live Trading is Disabled</h5>
+                                    <p class="text-muted mb-3">
+                                        The live adapter cannot be instantiated because
+                                        <code>IBKR_LIVE_ENABLED</code> is set to <code>false</code>.
+                                    </p>
+                                    <p class="small text-muted mb-0">
+                                        Live account: <code><%= account.id %></code> (<%= account.displayName %>)
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <% } else if (instances.length === 0) { %>
+                    <!-- No Instances Assigned -->
+                    <div class="row">
+                        <div class="col-12">
+                            <div class="card shadow mb-4">
+                                <div class="card-body text-center py-5">
+                                    <i class="fas fa-inbox fa-3x text-muted mb-3"></i>
+                                    <h5 class="text-gray-800">No Strategy Instances Assigned to Live</h5>
+                                    <p class="text-muted mb-3">
+                                        Strategy instances must be promoted from paper to live through the
+                                        promotion workflow (Phase 9).
+                                    </p>
+                                    <p class="small text-muted mb-0">
+                                        Live account: <code><%= account.id %></code> is configured and ready.
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <% } else { %>
+                    <!-- Main Content Row -->
+                    <div class="row">
+                        <!-- Strategy Sidebar -->
+                        <div class="col-lg-3 col-md-4 mb-4">
+                            <div class="card shadow h-100">
+                                <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                                    <h6 class="m-0 font-weight-bold text-danger">
+                                        <i class="fas fa-list mr-2"></i>Live Strategies
+                                        <button class="btn btn-sm btn-link sidebar-toggle-mobile p-0 ml-2 text-danger" id="sidebar-toggle">
+                                            <i class="fas fa-chevron-down"></i>
+                                        </button>
+                                    </h6>
+                                    <span class="badge badge-danger"><%= instanceCount %></span>
+                                </div>
+                                <div class="card-body p-0 strategy-sidebar">
+                                    <div class="list-group list-group-flush">
+                                        <% instances.forEach((instance, index) => { %>
+                                        <a href="#"
+                                           class="list-group-item list-group-item-action strategy-item <%= !instance.enabled ? 'disabled' : '' %> <%= index === 0 ? 'selected' : '' %>"
+                                           data-instance-id="<%= instance.id %>">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <div>
+                                                    <span class="state-dot <%= instance.enabled ? 'enabled' : 'disabled' %> mr-2"
+                                                          title="<%= instance.enabled ? 'Enabled' : 'Disabled' %>"></span>
+                                                    <strong><%= instance.strategy_name %></strong>
+                                                </div>
+                                                <% if (!instance.enabled) { %>
+                                                <span class="badge badge-secondary">Disabled</span>
+                                                <% } else if (instance.circuit_state === 'open') { %>
+                                                <span class="badge badge-danger">Circuit Open</span>
+                                                <% } else if (instance.circuit_state === 'half_open') { %>
+                                                <span class="badge badge-warning">Half Open</span>
+                                                <% } else { %>
+                                                <span class="badge badge-success">Active</span>
+                                                <% } %>
+                                            </div>
+                                            <small class="text-muted">
+                                                <%= instance.symbols.join(', ') %> &bull; <%= instance.timeframes.join(', ') %>
+                                            </small>
+                                        </a>
+                                        <% }); %>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Chart Area -->
+                        <div class="col-lg-9 col-md-8 mb-4">
+                            <div class="card shadow h-100">
+                                <div class="card-header py-3 d-flex justify-content-between align-items-center flex-wrap">
+                                    <h6 class="m-0 font-weight-bold text-danger">
+                                        <i class="fas fa-chart-area mr-2"></i>
+                                        <span id="chart-title">
+                                            <%= instances[0].strategy_name %>
+                                            <% if (instances[0].symbols.length > 1) { %>
+                                            <select id="symbol-selector" class="form-control form-control-sm symbol-selector multi-symbol ml-2 d-inline-block">
+                                                <% instances[0].symbols.forEach((sym, idx) => { %>
+                                                <option value="<%= sym %>" <%= idx === 0 ? 'selected' : '' %>><%= sym %><%= idx === 0 ? ' (primary)' : '' %></option>
+                                                <% }); %>
+                                            </select>
+                                            <% } else { %>
+                                            <span class="text-muted">&middot; <%= instances[0].symbols[0] || '' %></span>
+                                            <% } %>
+                                        </span>
+                                        <span class="badge badge-danger ml-2 live-badge-pulse">LIVE</span>
+                                    </h6>
+                                    <div class="btn-group" role="group" id="timeframe-buttons">
+                                        <button type="button" class="btn btn-outline-secondary timeframe-btn" data-tf="1m">1m</button>
+                                        <button type="button" class="btn btn-outline-secondary timeframe-btn active" data-tf="5m">5m</button>
+                                        <button type="button" class="btn btn-outline-secondary timeframe-btn" data-tf="15m">15m</button>
+                                        <button type="button" class="btn btn-outline-secondary timeframe-btn" data-tf="1h">1h</button>
+                                        <button type="button" class="btn btn-outline-secondary timeframe-btn" data-tf="1d">1D</button>
+                                    </div>
+                                </div>
+                                <div class="card-body p-0 position-relative">
+                                    <!-- Chart Container -->
+                                    <div id="chart-container" class="chart-container"></div>
+
+                                    <!-- Loading Overlay -->
+                                    <div id="chart-loading" class="chart-loading" style="display: none;">
+                                        <div class="spinner-border text-danger" role="status">
+                                            <span class="sr-only">Loading...</span>
+                                        </div>
+                                    </div>
+
+                                    <!-- Floating Strategy Panel -->
+                                    <div id="strategy-panel" class="strategy-panel">
+                                        <h6 id="panel-title"><%= instances[0].strategy_name %></h6>
+                                        <div class="d-flex align-items-center mb-2">
+                                            <span class="state-dot <%= instances[0].enabled ? 'enabled' : 'disabled' %> mr-2"></span>
+                                            <span id="panel-state" class="small <%= instances[0].enabled ? 'text-success' : 'text-muted' %>">
+                                                <%= instances[0].enabled ? 'ACTIVE' : 'PAUSED' %>
+                                            </span>
+                                            <span class="badge badge-danger ml-auto" style="font-size: 0.65rem;">LIVE</span>
+                                        </div>
+
+                                        <div class="panel-section mb-2">
+                                            <div class="panel-row">
+                                                <span class="panel-label">Position</span>
+                                                <span id="panel-position" class="panel-value">--</span>
+                                            </div>
+                                            <div class="panel-row">
+                                                <span class="panel-label">Entry</span>
+                                                <span id="panel-entry" class="panel-value">--</span>
+                                            </div>
+                                            <div class="panel-row">
+                                                <span class="panel-label">Unrealized P&L</span>
+                                                <span id="panel-unrealized" class="panel-value">--</span>
+                                            </div>
+                                        </div>
+
+                                        <div class="panel-section mb-2">
+                                            <div class="panel-row">
+                                                <span class="panel-label">Today P&L</span>
+                                                <span id="panel-today-pnl" class="panel-value">--</span>
+                                            </div>
+                                            <div class="panel-row">
+                                                <span class="panel-label">Trades</span>
+                                                <span id="panel-trades" class="panel-value">--</span>
+                                            </div>
+                                            <div class="panel-row">
+                                                <span class="panel-label">Win Rate</span>
+                                                <span id="panel-winrate" class="panel-value">--</span>
+                                            </div>
+                                        </div>
+
+                                        <div class="panel-section">
+                                            <div class="panel-row">
+                                                <span class="panel-label">Stop</span>
+                                                <span id="panel-stop" class="panel-value">--</span>
+                                            </div>
+                                            <div class="panel-row">
+                                                <span class="panel-label">Target</span>
+                                                <span id="panel-target" class="panel-value">--</span>
+                                            </div>
+                                        </div>
+
+                                        <div class="strategy-controls">
+                                            <div class="btn-group w-100" role="group">
+                                                <button type="button" id="btn-pause" class="btn btn-warning btn-sm" title="Pause strategy (stops opening new positions)">
+                                                    <i class="fas fa-pause"></i> Pause
+                                                </button>
+                                                <button type="button" id="btn-flatten" class="btn btn-danger btn-sm" title="Flatten position and pause">
+                                                    <i class="fas fa-times-circle"></i> Flatten
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Marker Tooltip -->
+                                    <div id="marker-tooltip" class="marker-tooltip" style="display: none;"></div>
+
+                                    <!-- No Data Message -->
+                                    <div id="no-data-message" class="chart-placeholder" style="display: none;">
+                                        <div class="text-center text-muted">
+                                            <i class="fas fa-database fa-3x mb-3"></i>
+                                            <h5>No Bar Data Available</h5>
+                                            <p class="mb-0">
+                                                No market data for <strong id="no-data-symbol"></strong>.<br>
+                                                Data will appear once the market opens.
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <% } %>
+
+                </div>
+                <!-- /.container-fluid -->
+
+            </div>
+            <!-- End of Main Content -->
+
+            <%- include('../../partials/footer') %>
+
+        </div>
+        <!-- End of Content Wrapper -->
+
+    </div>
+    <!-- End of Page Wrapper -->
+
+    <%- include('../../partials/scroll-to-top') %>
+    <%- include('../../partials/bootstrap-js') %>
+    <script src="/js/strategy-chart.js"></script>
+
+    <% if (configured && adapterAvailable && instances.length > 0) { %>
+    <script>
+        // Strategy instances data
+        const instances = <%- JSON.stringify(instances) %>;
+        const accountType = 'live';
+
+        // Current state
+        let currentInstance = instances[0];
+        let currentSymbol = currentInstance && currentInstance.symbols ? currentInstance.symbols[0] : null;
+        let currentTimeframe = '5m';
+        let chart = null;
+
+        // Initialize chart
+        initChart();
+
+        // Mobile sidebar toggle
+        document.getElementById('sidebar-toggle')?.addEventListener('click', function() {
+            const sidebar = document.querySelector('.strategy-sidebar');
+            const icon = this.querySelector('i');
+            if (sidebar) {
+                sidebar.classList.toggle('collapsed');
+                icon.classList.toggle('fa-chevron-down');
+                icon.classList.toggle('fa-chevron-up');
+            }
+        });
+
+        /**
+         * Initialize the chart.
+         */
+        function initChart() {
+            const container = document.getElementById('chart-container');
+            if (!container) return;
+
+            chart = new StrategyChart('chart-container', {
+                timeframe: currentTimeframe,
+                barCount: 300
+            });
+
+            // Load initial symbol
+            if (currentInstance && currentInstance.symbols && currentInstance.symbols.length > 0) {
+                loadInstanceChart(currentInstance);
+            }
+
+            // Setup crosshair move for tooltips
+            chart.onCrosshairMove(handleCrosshairMove);
+
+            // Setup click for marker details
+            chart.onClick(handleChartClick);
+        }
+
+        /**
+         * Load chart for a strategy instance.
+         */
+        async function loadInstanceChart(instance, symbol = null) {
+            if (!chart || !instance) return;
+
+            // Use provided symbol or fall back to first symbol
+            const chartSymbol = symbol || instance.symbols[0];
+            if (!chartSymbol) {
+                showNoSymbolsState(instance);
+                return;
+            }
+
+            currentSymbol = chartSymbol;
+            showLoading(true);
+
+            try {
+                await chart.loadSymbol(chartSymbol, {
+                    instanceId: instance.id,
+                    accountType: accountType,
+                    timeframe: currentTimeframe
+                });
+
+                // Update panel
+                updatePanel(instance);
+
+                // Hide no-data message
+                document.getElementById('no-data-message').style.display = 'none';
+                document.getElementById('chart-container').style.display = 'block';
+
+            } catch (err) {
+                console.error('Failed to load chart:', err);
+                // Show no-data message
+                document.getElementById('no-data-symbol').textContent = chartSymbol;
+                document.getElementById('no-data-message').style.display = 'flex';
+                document.getElementById('chart-container').style.display = 'none';
+            }
+
+            showLoading(false);
+        }
+
+        /**
+         * Show empty state when instance has no symbols.
+         */
+        function showNoSymbolsState(instance) {
+            document.getElementById('no-data-symbol').textContent = 'this strategy';
+            document.getElementById('no-data-message').querySelector('p').innerHTML =
+                'No symbols configured for <strong>' + instance.strategy_name + '</strong>.<br>' +
+                'Add symbols to the strategy configuration.';
+            document.getElementById('no-data-message').style.display = 'flex';
+            document.getElementById('chart-container').style.display = 'none';
+        }
+
+        /**
+         * Update the symbol selector dropdown for current instance.
+         */
+        function updateSymbolSelector(instance) {
+            const selector = document.getElementById('symbol-selector');
+            const titleEl = document.getElementById('chart-title');
+
+            if (!instance || !instance.symbols || instance.symbols.length === 0) {
+                if (selector) selector.style.display = 'none';
+                return;
+            }
+
+            if (instance.symbols.length > 1) {
+                // Multiple symbols - show dropdown
+                if (selector) {
+                    selector.innerHTML = instance.symbols.map((sym, idx) =>
+                        `<option value="${sym}" ${idx === 0 ? 'selected' : ''}>${sym}${idx === 0 ? ' (primary)' : ''}</option>`
+                    ).join('');
+                    selector.style.display = 'inline-block';
+                } else {
+                    // Create selector if it doesn't exist
+                    const newSelector = document.createElement('select');
+                    newSelector.id = 'symbol-selector';
+                    newSelector.className = 'form-control form-control-sm symbol-selector multi-symbol ml-2 d-inline-block';
+                    newSelector.innerHTML = instance.symbols.map((sym, idx) =>
+                        `<option value="${sym}" ${idx === 0 ? 'selected' : ''}>${sym}${idx === 0 ? ' (primary)' : ''}</option>`
+                    ).join('');
+                    newSelector.addEventListener('change', handleSymbolChange);
+                    titleEl.appendChild(newSelector);
+                }
+            } else {
+                // Single symbol - hide dropdown
+                if (selector) selector.style.display = 'none';
+            }
+        }
+
+        /**
+         * Handle symbol selector change.
+         */
+        function handleSymbolChange(e) {
+            const newSymbol = e.target.value;
+            if (currentInstance && newSymbol !== currentSymbol) {
+                loadInstanceChart(currentInstance, newSymbol);
+            }
+        }
+
+        // Attach symbol selector event listener
+        document.getElementById('symbol-selector')?.addEventListener('change', handleSymbolChange);
+
+        /**
+         * Update the floating panel with instance data.
+         */
+        async function updatePanel(instance) {
+            document.getElementById('panel-title').textContent = instance.strategy_name;
+
+            const stateEl = document.getElementById('panel-state');
+            const stateDot = document.querySelector('#strategy-panel .state-dot');
+            const pauseBtn = document.getElementById('btn-pause');
+
+            if (instance.enabled) {
+                stateEl.textContent = 'ACTIVE';
+                stateEl.className = 'small text-success';
+                stateDot.className = 'state-dot enabled mr-2';
+                if (pauseBtn) {
+                    pauseBtn.innerHTML = '<i class="fas fa-pause"></i> Pause';
+                    pauseBtn.className = 'btn btn-warning btn-sm';
+                }
+            } else {
+                stateEl.textContent = 'PAUSED';
+                stateEl.className = 'small text-muted';
+                stateDot.className = 'state-dot disabled mr-2';
+                if (pauseBtn) {
+                    pauseBtn.innerHTML = '<i class="fas fa-play"></i> Start';
+                    pauseBtn.className = 'btn btn-success btn-sm';
+                }
+            }
+
+            // Fetch instance stats
+            try {
+                const response = await fetch(`/strategies/api/${accountType}/${instance.id}/stats`);
+                if (response.ok) {
+                    const stats = await response.json();
+
+                    // Update position
+                    if (stats.position) {
+                        const posSign = stats.position.quantity > 0 ? '+' : '';
+                        document.getElementById('panel-position').textContent = posSign + stats.position.quantity;
+                        document.getElementById('panel-position').className = 'panel-value ' +
+                            (stats.position.quantity > 0 ? 'positive' : stats.position.quantity < 0 ? 'negative' : '');
+
+                        if (stats.position.avgPrice) {
+                            document.getElementById('panel-entry').textContent = '$' + stats.position.avgPrice.toFixed(2);
+                        }
+                    } else {
+                        document.getElementById('panel-position').textContent = 'Flat';
+                        document.getElementById('panel-position').className = 'panel-value';
+                        document.getElementById('panel-entry').textContent = '--';
+                    }
+
+                    // Update today stats
+                    document.getElementById('panel-trades').textContent = stats.today.trades || '0';
+
+                    // Update all-time stats
+                    if (stats.allTime.winRate) {
+                        document.getElementById('panel-winrate').textContent = (stats.allTime.winRate * 100).toFixed(0) + '%';
+                    }
+                }
+            } catch (err) {
+                console.warn('Could not fetch instance stats:', err.message);
+            }
+        }
+
+        /**
+         * Show/hide loading overlay.
+         */
+        function showLoading(show) {
+            const loading = document.getElementById('chart-loading');
+            if (loading) {
+                loading.style.display = show ? 'flex' : 'none';
+            }
+        }
+
+        /**
+         * Handle crosshair move for marker tooltips.
+         */
+        function handleCrosshairMove(param) {
+            const tooltip = document.getElementById('marker-tooltip');
+            if (!tooltip || !param.point) {
+                tooltip.style.display = 'none';
+                return;
+            }
+
+            if (param.time) {
+                const markerData = chart.getMarkerAt(param.time);
+                if (markerData && markerData._data && markerData._data.tooltip) {
+                    tooltip.textContent = markerData._data.tooltip;
+                    tooltip.style.display = 'block';
+                    tooltip.style.left = (param.point.x + 15) + 'px';
+                    tooltip.style.top = (param.point.y - 30) + 'px';
+                    return;
+                }
+            }
+
+            tooltip.style.display = 'none';
+        }
+
+        /**
+         * Handle chart click for marker details.
+         */
+        function handleChartClick(param) {
+            if (!param.time) return;
+
+            const markerData = chart.getMarkerAt(param.time);
+            if (markerData && markerData._data) {
+                const fillId = markerData._data.id;
+                if (fillId) {
+                    console.log('Navigate to decision log for fill:', fillId);
+                }
+            }
+        }
+
+        // Strategy selection handling
+        document.querySelectorAll('.strategy-item').forEach(item => {
+            item.addEventListener('click', function(e) {
+                e.preventDefault();
+
+                document.querySelectorAll('.strategy-item').forEach(i => i.classList.remove('selected'));
+                this.classList.add('selected');
+
+                const instanceId = this.dataset.instanceId;
+                const instance = instances.find(i => i.id === instanceId);
+
+                if (instance) {
+                    currentInstance = instance;
+                    const symbol = instance.symbols[0] || '';
+
+                    // Update title (without static symbol text if multi-symbol)
+                    const titleSpan = document.getElementById('chart-title');
+                    const existingSelector = document.getElementById('symbol-selector');
+
+                    if (instance.symbols.length > 1) {
+                        // Multi-symbol - show selector
+                        titleSpan.innerHTML = instance.strategy_name;
+                        updateSymbolSelector(instance);
+                        // Re-add the LIVE badge
+                        const liveBadge = document.createElement('span');
+                        liveBadge.className = 'badge badge-danger ml-2 live-badge-pulse';
+                        liveBadge.textContent = 'LIVE';
+                        titleSpan.parentElement.appendChild(liveBadge);
+                    } else {
+                        // Single symbol - show static text
+                        titleSpan.innerHTML = instance.strategy_name +
+                            (symbol ? ' <span class="text-muted">&middot; ' + symbol + '</span>' : '');
+                        if (existingSelector) existingSelector.style.display = 'none';
+                    }
+
+                    loadInstanceChart(instance);
+
+                    // On mobile, collapse sidebar after selection
+                    if (window.innerWidth < 768) {
+                        const sidebar = document.querySelector('.strategy-sidebar');
+                        const toggle = document.getElementById('sidebar-toggle');
+                        if (sidebar && !sidebar.classList.contains('collapsed')) {
+                            sidebar.classList.add('collapsed');
+                            if (toggle) {
+                                const icon = toggle.querySelector('i');
+                                icon.classList.remove('fa-chevron-up');
+                                icon.classList.add('fa-chevron-down');
+                            }
+                        }
+                    }
+                }
+            });
+        });
+
+        // Timeframe button handling
+        document.querySelectorAll('.timeframe-btn').forEach(btn => {
+            btn.addEventListener('click', async function(e) {
+                e.preventDefault();
+
+                document.querySelectorAll('.timeframe-btn').forEach(b => b.classList.remove('active'));
+                this.classList.add('active');
+
+                currentTimeframe = this.dataset.tf;
+                if (chart && currentInstance) {
+                    showLoading(true);
+                    await chart.setTimeframe(currentTimeframe);
+                    showLoading(false);
+                }
+            });
+        });
+
+        // Pause/Start button - LIVE has extra confirmation
+        document.getElementById('btn-pause')?.addEventListener('click', async function() {
+            if (!currentInstance) return;
+
+            const isEnabled = currentInstance.enabled;
+            const action = isEnabled ? 'pause' : 'start';
+
+            let confirmMsg;
+            if (isEnabled) {
+                confirmMsg = 'LIVE ACCOUNT: Pause this strategy? It will stop opening new positions but will continue managing existing ones.';
+            } else {
+                confirmMsg = 'LIVE ACCOUNT: Start this strategy? It will resume normal trading with REAL MONEY.';
+            }
+
+            if (confirm(confirmMsg)) {
+                try {
+                    const response = await fetch(`/strategies/api/${accountType}/${currentInstance.id}/${action}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ reason: `User ${action} from live dashboard` })
+                    });
+
+                    const result = await response.json();
+
+                    if (result.success) {
+                        currentInstance.enabled = !isEnabled;
+                        updatePanel(currentInstance);
+
+                        const sidebarItem = document.querySelector(`.strategy-item[data-instance-id="${currentInstance.id}"]`);
+                        if (sidebarItem) {
+                            const dot = sidebarItem.querySelector('.state-dot');
+                            if (dot) {
+                                dot.className = 'state-dot ' + (currentInstance.enabled ? 'enabled' : 'disabled') + ' mr-2';
+                            }
+                        }
+                    } else {
+                        alert('Failed: ' + (result.error || 'Unknown error'));
+                    }
+                } catch (err) {
+                    alert('Error: ' + err.message);
+                }
+            }
+        });
+
+        // Flatten button - LIVE requires typed confirmation
+        document.getElementById('btn-flatten')?.addEventListener('click', async function() {
+            if (!currentInstance) return;
+
+            const confirmText = prompt(
+                'LIVE ACCOUNT - FLATTEN AND PAUSE\n\n' +
+                'This will close any open position at market price and pause the strategy.\n\n' +
+                'Type "FLATTEN" to confirm:'
+            );
+
+            if (confirmText === 'FLATTEN') {
+                try {
+                    const response = await fetch(`/strategies/api/${accountType}/${currentInstance.id}/flatten`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            reason: 'User flatten from live dashboard',
+                            confirmation: 'FLATTEN'
+                        })
+                    });
+
+                    const result = await response.json();
+
+                    if (result.success) {
+                        currentInstance.enabled = false;
+                        updatePanel(currentInstance);
+
+                        const sidebarItem = document.querySelector(`.strategy-item[data-instance-id="${currentInstance.id}"]`);
+                        if (sidebarItem) {
+                            const dot = sidebarItem.querySelector('.state-dot');
+                            if (dot) {
+                                dot.className = 'state-dot disabled mr-2';
+                            }
+                        }
+
+                        alert(result.message);
+                    } else {
+                        alert('Failed: ' + (result.error || 'Unknown error'));
+                    }
+                } catch (err) {
+                    alert('Error: ' + err.message);
+                }
+            } else if (confirmText !== null) {
+                alert('Confirmation text did not match. Action cancelled.');
+            }
+        });
+    </script>
+    <% } %>
+</body>
+</html>

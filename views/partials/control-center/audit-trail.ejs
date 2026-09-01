@@ -1,0 +1,76 @@
+<!-- Audit Trail -->
+<div class="card shadow mb-4">
+    <div class="card-header py-3 d-flex justify-content-between align-items-center">
+        <h6 class="m-0 font-weight-bold text-primary">
+            <i class="fas fa-history mr-2"></i>Audit Trail
+        </h6>
+        <div>
+            <select class="form-control form-control-sm d-inline-block" style="width: auto;"
+                    id="audit-filter-action">
+                <option value="">All Actions</option>
+                <option value="kill-switch">Kill Switch</option>
+                <option value="mode-change">Mode Change</option>
+                <option value="clear-cause">Clear Cause</option>
+                <option value="promote">Promote</option>
+                <option value="demote">Demote</option>
+                <option value="instance-toggle">Instance Toggle</option>
+                <option value="rule-toggle">Rule Toggle</option>
+                <option value="reload-config">Reload Config</option>
+                <option value="reconcile">Reconcile</option>
+            </select>
+            <button class="btn btn-sm btn-outline-secondary ml-2" id="btn-refresh-audit">
+                <i class="fas fa-sync-alt"></i>
+            </button>
+        </div>
+    </div>
+    <div class="card-body">
+        <p class="small text-muted mb-3">
+            Last 50 control actions. All actions are permanently retained.
+        </p>
+        <div class="table-responsive">
+            <table class="table table-sm table-striped mb-0" id="audit-table">
+                <thead class="thead-light">
+                    <tr>
+                        <th style="width: 160px;">Timestamp</th>
+                        <th style="width: 100px;">Actor</th>
+                        <th>Action</th>
+                        <th>Target</th>
+                        <th>Reason</th>
+                        <th style="width: 80px;">Result</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <!-- Populated dynamically -->
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Loading State -->
+        <div id="audit-loading" class="text-center py-4">
+            <i class="fas fa-spinner fa-spin mr-2"></i>Loading audit trail...
+        </div>
+
+        <!-- No Entries State -->
+        <div id="no-audit" class="text-center text-muted py-4 d-none">
+            <i class="fas fa-info-circle mr-2"></i>No control actions recorded
+        </div>
+    </div>
+</div>
+
+<!-- Audit Row Template (hidden) -->
+<template id="audit-row-template">
+    <tr>
+        <td class="small audit-timestamp"></td>
+        <td>
+            <span class="badge badge-secondary audit-actor"></span>
+        </td>
+        <td class="audit-action">
+            <span class="badge"></span>
+        </td>
+        <td class="small audit-target text-monospace"></td>
+        <td class="small audit-reason text-muted"></td>
+        <td class="text-center audit-result">
+            <span class="badge"></span>
+        </td>
+    </tr>
+</template>

@@ -10,6 +10,8 @@
  */
 
 const https = require('https');
+const clock = require('../core/clock');
+const resourceRegistry = require('../core/resource-registry');
 
 // Configuration
 let config = {
@@ -66,18 +68,20 @@ async function send(message) {
   if (!config.botToken) {
     return {
       success: false,
-      timestamp: Date.now(),
+      timestamp: clock.now(),
       error: 'Telegram not initialized'
     };
   }
 
   // Rate limiting
-  const now = Date.now();
+  const now = clock.now();
   const elapsed = now - lastSendTime;
   if (elapsed < MIN_SEND_INTERVAL_MS) {
-    await new Promise(resolve => setTimeout(resolve, MIN_SEND_INTERVAL_MS - elapsed));
+    await new Promise(resolve => {
+      resourceRegistry.registerTimeout('telegram-rate-limit', resolve, MIN_SEND_INTERVAL_MS - elapsed);
+    });
   }
-  lastSendTime = Date.now();
+  lastSendTime = clock.now();
 
   stats.sent++;
 
@@ -106,10 +110,10 @@ async function send(message) {
           const response = JSON.parse(data);
           if (response.ok) {
             stats.delivered++;
-            stats.lastSendAt = Date.now();
+            stats.lastSendAt = clock.now();
             resolve({
               success: true,
-              timestamp: Date.now(),
+              timestamp: clock.now(),
               messageId: response.result?.message_id
             });
           } else {
@@ -117,7 +121,7 @@ async function send(message) {
             stats.lastError = response.description || 'Unknown error';
             resolve({
               success: false,
-              timestamp: Date.now(),
+              timestamp: clock.now(),
               error: response.description
             });
           }
@@ -126,7 +130,7 @@ async function send(message) {
           stats.lastError = parseErr.message;
           resolve({
             success: false,
-            timestamp: Date.now(),
+            timestamp: clock.now(),
             error: `Parse error: ${parseErr.message}`
           });
         }
@@ -138,7 +142,7 @@ async function send(message) {
       stats.lastError = err.message;
       resolve({
         success: false,
-        timestamp: Date.now(),
+        timestamp: clock.now(),
         error: err.message
       });
     });
@@ -149,7 +153,7 @@ async function send(message) {
       stats.lastError = 'Request timeout';
       resolve({
         success: false,
-        timestamp: Date.now(),
+        timestamp: clock.now(),
         error: 'Request timeout'
       });
     });
@@ -169,7 +173,7 @@ async function healthCheck() {
     return { healthy: false, error: 'Not initialized' };
   }
 
-  const start = Date.now();
+  const start = clock.now();
 
   return new Promise((resolve) => {
     const req = https.request({
@@ -182,7 +186,7 @@ async function healthCheck() {
       let data = '';
       res.on('data', chunk => { data += chunk; });
       res.on('end', () => {
-        const latency = Date.now() - start;
+        const latency = clock.now() - start;
         try {
           const response = JSON.parse(data);
           resolve({

@@ -74,6 +74,12 @@ function setup() {
   migrations.migrateUp(migrationsDir);
   clock.resetToLive();
   accountState.configure({ stalenessThresholdMs: 60000 });
+
+  // Create test account for foreign key constraint
+  db.run(`
+    INSERT INTO accounts (id, type, enabled, display_name, accent_colour, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `, ['DU123456', 'paper', 1, 'Test Account', '#4CAF50', Date.now()]);
 }
 
 function teardown() {

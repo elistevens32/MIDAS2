@@ -240,7 +240,7 @@ function getDecisionPrice(context) {
  * Format: MIDAS-{type}-{timestamp}-{random}
  */
 function generateClientOrderId(type) {
-  const timestamp = Date.now();
+  const timestamp = clock.now();
   const random = Math.random().toString(36).substring(2, 8);
   return `MIDAS-${type}-${timestamp}-${random}`;
 }

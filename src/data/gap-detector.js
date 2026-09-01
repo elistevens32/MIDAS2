@@ -165,7 +165,7 @@ function detectRepairableGaps(params) {
  */
 function formatLargeGapAlert(symbol, timeframe, largeGaps) {
   const gapList = largeGaps.map(g =>
-    `  ${new Date(g.startTime).toISOString()} - ${g.missingBars} bars`
+    `  ${clock.toDate(g.startTime).toISOString()} - ${g.missingBars} bars`
   ).join('\n');
 
   return [

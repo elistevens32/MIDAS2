@@ -13,6 +13,7 @@
  * NO event bus. NO signal emitter.
  */
 
+const clock = require('../core/clock');
 const strategyLoader = require('./strategy-loader');
 const strategyContext = require('./strategy-context');
 const stateManager = require('./state-manager');
@@ -41,7 +42,7 @@ function evaluate({
   timestamp,
   instanceConfig
 }) {
-  const startTime = Date.now();
+  const startTime = clock.now();
   const result = {
     instanceId,
     strategyName,
@@ -59,7 +60,7 @@ function evaluate({
   if (circuitState.state === 'open') {
     result.outcome = 'circuit_open';
     result.error = `Circuit breaker open for ${instanceId}: ${circuitState.reason}`;
-    result.durationMs = Date.now() - startTime;
+    result.durationMs = clock.now() - startTime;
     return result;
   }
 
@@ -70,7 +71,7 @@ function evaluate({
   } catch (err) {
     result.outcome = 'load_error';
     result.error = err.message;
-    result.durationMs = Date.now() - startTime;
+    result.durationMs = clock.now() - startTime;
     circuitBreaker.recordFailure(instanceId, err.message);
     return result;
   }
@@ -92,7 +93,7 @@ function evaluate({
   } catch (err) {
     result.outcome = 'context_error';
     result.error = `Failed to build context: ${err.message}`;
-    result.durationMs = Date.now() - startTime;
+    result.durationMs = clock.now() - startTime;
     circuitBreaker.recordFailure(instanceId, err.message);
     return result;
   }
@@ -107,7 +108,7 @@ function evaluate({
     // Other instances continue evaluating
     result.outcome = 'evaluation_error';
     result.error = `Strategy threw: ${err.message}`;
-    result.durationMs = Date.now() - startTime;
+    result.durationMs = clock.now() - startTime;
     circuitBreaker.recordFailure(instanceId, err.message);
     return result;
   }
@@ -117,7 +118,7 @@ function evaluate({
   if (!validation.valid) {
     result.outcome = 'invalid_result';
     result.error = validation.error;
-    result.durationMs = Date.now() - startTime;
+    result.durationMs = clock.now() - startTime;
     circuitBreaker.recordFailure(instanceId, validation.error);
     return result;
   }
@@ -129,7 +130,7 @@ function evaluate({
     // State save failed (likely 64KB cap exceeded)
     result.outcome = 'state_error';
     result.error = err.message;
-    result.durationMs = Date.now() - startTime;
+    result.durationMs = clock.now() - startTime;
     circuitBreaker.recordFailure(instanceId, err.message);
     return result;
   }
@@ -138,7 +139,7 @@ function evaluate({
   result.targetPosition = evalResult.targetPosition;
   result.nextState = evalResult.nextState;
   result.outcome = 'success';
-  result.durationMs = Date.now() - startTime;
+  result.durationMs = clock.now() - startTime;
 
   // Record success for circuit breaker
   circuitBreaker.recordSuccess(instanceId);

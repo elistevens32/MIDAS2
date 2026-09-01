@@ -14,6 +14,7 @@ const Database = require('better-sqlite3');
 const path = require('path');
 const fs = require('fs');
 
+const { expect } = require('expect');
 const dedup = require('../../src/notifications/dedup');
 const clock = require('../../src/core/clock');
 
@@ -53,13 +54,13 @@ describe('Deduplication', () => {
   });
 
   describe('suppression windows', () => {
-    test('first alert is not suppressed', () => {
+    it('first alert is not suppressed', () => {
       const result = dedup.check('test.alert', 'info');
       expect(result.suppress).toBe(false);
       expect(result.suppressedCount).toBe(0);
     });
 
-    test('second identical alert within window is suppressed', () => {
+    it('second identical alert within window is suppressed', () => {
       // First alert
       dedup.recordAlert('test.alert', 'info', 'telegram');
       dedup.markSent(1, clock.now());
@@ -72,7 +73,7 @@ describe('Deduplication', () => {
       expect(result.suppressedCount).toBe(1);
     });
 
-    test('suppressed count accumulates', () => {
+    it('suppressed count accumulates', () => {
       // First alert - sent
       dedup.recordAlert('test.alert', 'info', 'telegram');
       dedup.markSent(1, clock.now());
@@ -86,7 +87,7 @@ describe('Deduplication', () => {
       }
     });
 
-    test('alert after window expires is not suppressed', () => {
+    it('alert after window expires is not suppressed', () => {
       // First alert
       dedup.recordAlert('test.alert', 'info', 'telegram');
       dedup.markSent(1, clock.now());
@@ -98,7 +99,7 @@ describe('Deduplication', () => {
       expect(result.suppress).toBe(false);
     });
 
-    test('different alert keys are independent', () => {
+    it('different alert keys are independent', () => {
       // First alert for key A
       dedup.recordAlert('alert.a', 'info', 'telegram');
       dedup.markSent(1, clock.now());
@@ -110,23 +111,23 @@ describe('Deduplication', () => {
   });
 
   describe('severity-specific windows', () => {
-    test('info has 600 second window', () => {
+    it('info has 600 second window', () => {
       expect(dedup.getWindowMs('info')).toBe(600 * 1000);
     });
 
-    test('warning has 300 second window', () => {
+    it('warning has 300 second window', () => {
       expect(dedup.getWindowMs('warning')).toBe(300 * 1000);
     });
 
-    test('error has 120 second window', () => {
+    it('error has 120 second window', () => {
       expect(dedup.getWindowMs('error')).toBe(120 * 1000);
     });
 
-    test('critical has 60 second window', () => {
+    it('critical has 60 second window', () => {
       expect(dedup.getWindowMs('critical')).toBe(60 * 1000);
     });
 
-    test('critical window is shorter but still suppresses', () => {
+    it('critical window is shorter but still suppresses', () => {
       // First critical - sent
       dedup.recordAlert('critical.alert', 'critical', 'telegram');
       dedup.markSent(1, clock.now());
@@ -137,7 +138,7 @@ describe('Deduplication', () => {
       expect(result.suppress).toBe(true);
     });
 
-    test('critical alert not suppressed after 60 second window', () => {
+    it('critical alert not suppressed after 60 second window', () => {
       // First critical - sent
       dedup.recordAlert('critical.alert.new', 'critical', 'telegram');
       dedup.markSent(1, clock.now());
@@ -150,7 +151,7 @@ describe('Deduplication', () => {
   });
 
   describe('force send after max suppressed', () => {
-    test('forces send after maxSuppressedBeforeForce', () => {
+    it('forces send after maxSuppressedBeforeForce', () => {
       // First alert - sent
       dedup.recordAlert('test.alert', 'info', 'telegram');
       dedup.markSent(1, clock.now());
@@ -171,7 +172,7 @@ describe('Deduplication', () => {
   });
 
   describe('suppressed count in eventual message', () => {
-    test('returns suppressed count for force-sent message', () => {
+    it('returns suppressed count for force-sent message', () => {
       // Setup: first alert sent
       dedup.recordAlert('test.alert', 'info', 'telegram');
       dedup.markSent(1, clock.now());
@@ -192,7 +193,7 @@ describe('Deduplication', () => {
   });
 
   describe('statistics', () => {
-    test('tracks total sent and suppressed', () => {
+    it('tracks total sent and suppressed', () => {
       // Send one
       const entryId = dedup.recordAlert('stats.test', 'info', 'telegram');
       dedup.markSent(entryId, clock.now());
@@ -210,7 +211,7 @@ describe('Deduplication', () => {
   });
 
   describe('cleanup', () => {
-    test('removes old entries', () => {
+    it('removes old entries', () => {
       // Create an old entry
       db.prepare(`
         INSERT INTO notification_log (alert_key, severity, channel, created_at, suppressed_count)

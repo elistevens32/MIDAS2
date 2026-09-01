@@ -1,0 +1,82 @@
+# yaml-language-server: $schema=schemas/risk-limits.schema.json
+#
+# Risk Limits - Live Account - Phase 4
+#
+# Risk limits for live trading account.
+# These are TIGHTER than paper to protect real capital.
+#
+# CRITICAL: These limits are independent of paper account limits.
+# A live account limit breach triggers immediate mode escalation.
+#
+# Standing Constraint: Live limits are ALWAYS >= paper limits in restrictiveness.
+
+account_type: live
+
+# Position limits
+positions:
+  # Maximum concurrent positions across all strategies
+  # TIGHTER than paper (10 -> 5)
+  max_concurrent: 5
+
+  # Maximum position size per symbol (shares)
+  # TIGHTER than paper (1000 -> 500)
+  max_per_symbol: 500
+
+  # Maximum notional value per position (dollars)
+  # TIGHTER than paper (50000 -> 25000)
+  max_notional_per_position: 25000
+
+# Exposure limits
+exposure:
+  # Maximum total notional exposure (dollars)
+  # TIGHTER than paper (100000 -> 50000)
+  max_total_notional: 50000
+
+  # Maximum exposure per sector (dollars)
+  # TIGHTER than paper (50000 -> 25000)
+  max_per_sector: 25000
+
+  # Maximum exposure per symbol (dollars)
+  # TIGHTER than paper (25000 -> 15000)
+  max_per_symbol: 15000
+
+# Order limits
+orders:
+  # Maximum orders per minute (rate limit)
+  # TIGHTER than paper (30 -> 20)
+  max_per_minute: 20
+
+  # Maximum order size (shares)
+  # TIGHTER than paper (500 -> 200)
+  max_size: 200
+
+  # Maximum order notional (dollars)
+  # TIGHTER than paper (25000 -> 15000)
+  max_notional: 15000
+
+# Loss limits
+loss:
+  # Maximum daily loss before wind_down (dollars)
+  # TIGHTER than paper (5000 -> 2000)
+  max_daily: 2000
+
+  # Maximum weekly loss before wind_down (dollars)
+  # TIGHTER than paper (15000 -> 5000)
+  max_weekly: 5000
+
+  # Maximum drawdown from peak (percent)
+  # TIGHTER than paper (10 -> 5)
+  max_drawdown_percent: 5
+
+# Strategy-specific overrides
+# These override the account defaults for specific strategies
+strategy_overrides:
+  # Note: control-random should NEVER run on live
+  # This entry exists only to enforce zero limits if somehow promoted
+  control-random:
+    positions:
+      max_concurrent: 0  # BLOCKED - cannot have any positions
+    exposure:
+      max_total_notional: 0  # BLOCKED
+    orders:
+      max_size: 0  # BLOCKED

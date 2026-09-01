@@ -1,0 +1,69 @@
+# yaml-language-server: $schema=schemas/risk-limits.schema.json
+#
+# Risk Limits - Paper Account - Phase 4
+#
+# Risk limits for paper trading account.
+# These are more permissive than live to allow testing.
+#
+# CRITICAL: These limits are independent of live account limits.
+# A paper account limit breach does not affect live trading.
+
+account_type: paper
+
+# Position limits
+positions:
+  # Maximum concurrent positions across all strategies
+  max_concurrent: 10
+
+  # Maximum position size per symbol (shares)
+  max_per_symbol: 1000
+
+  # Maximum notional value per position (dollars)
+  max_notional_per_position: 50000
+
+# Exposure limits
+exposure:
+  # Maximum total notional exposure (dollars)
+  max_total_notional: 100000
+
+  # Maximum exposure per sector (dollars)
+  max_per_sector: 50000
+
+  # Maximum exposure per symbol (dollars)
+  max_per_symbol: 25000
+
+# Order limits
+orders:
+  # Maximum orders per minute (rate limit)
+  max_per_minute: 30
+
+  # Maximum order size (shares)
+  max_size: 500
+
+  # Maximum order notional (dollars)
+  max_notional: 25000
+
+# Loss limits
+loss:
+  # Maximum daily loss before wind_down (dollars)
+  max_daily: 5000
+
+  # Maximum weekly loss before wind_down (dollars)
+  max_weekly: 15000
+
+  # Maximum drawdown from peak (percent)
+  max_drawdown_percent: 10
+
+# Strategy-specific overrides
+# These override the account defaults for specific strategies
+strategy_overrides:
+  # Control strategy has very tight limits
+  control-random:
+    positions:
+      max_concurrent: 2
+      max_per_symbol: 100
+    exposure:
+      max_total_notional: 10000
+    orders:
+      max_size: 50
+      max_notional: 5000

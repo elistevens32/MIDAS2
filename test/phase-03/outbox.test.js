@@ -15,6 +15,7 @@ const Database = require('better-sqlite3');
 const path = require('path');
 const fs = require('fs');
 
+const { expect } = require('expect');
 const outbox = require('../../src/notifications/outbox');
 const channel = require('../../src/notifications/channel');
 const clock = require('../../src/core/clock');
@@ -59,7 +60,7 @@ describe('Outbox', () => {
   });
 
   describe('queue', () => {
-    test('queues a message to the outbox', () => {
+    it('queues a message to the outbox', () => {
       const id = outbox.queue({
         channel: 'telegram',
         text: 'Test message',
@@ -70,7 +71,7 @@ describe('Outbox', () => {
       expect(outbox.getPendingCount()).toBe(1);
     });
 
-    test('message persists to database', () => {
+    it('message persists to database', () => {
       outbox.queue({
         channel: 'telegram',
         text: 'Test message',
@@ -88,7 +89,7 @@ describe('Outbox', () => {
   });
 
   describe('durability - CRITICAL', () => {
-    test('message queued before "kill" is found after "restart"', () => {
+    it('message queued before "kill" is found after "restart"', () => {
       // Queue a message
       outbox.queue({
         channel: 'telegram',
@@ -114,7 +115,7 @@ describe('Outbox', () => {
   });
 
   describe('drain and delivery', () => {
-    test('drains and sends pending messages', async () => {
+    it('drains and sends pending messages', async () => {
       // Register a mock channel
       const mockSend = jest.fn().mockResolvedValue({ success: true, messageId: '123' });
       channel.register({ name: 'telegram', send: mockSend });
@@ -140,7 +141,7 @@ describe('Outbox', () => {
       expect(outbox.getPendingCount()).toBe(0);
     });
 
-    test('logs successful delivery to notification_log', async () => {
+    it('logs successful delivery to notification_log', async () => {
       channel.register({
         name: 'telegram',
         send: jest.fn().mockResolvedValue({ success: true })
@@ -162,7 +163,7 @@ describe('Outbox', () => {
   });
 
   describe('retry with backoff', () => {
-    test('failed send increments retry count', async () => {
+    it('failed send increments retry count', async () => {
       channel.register({
         name: 'telegram',
         send: jest.fn().mockResolvedValue({ success: false, error: 'Network error' })
@@ -182,7 +183,7 @@ describe('Outbox', () => {
       expect(row.sent_at).toBeNull(); // Still pending
     });
 
-    test('respects exponential backoff', () => {
+    it('respects exponential backoff', () => {
       expect(outbox.calculateRetryDelay(0)).toBe(100);   // Initial
       expect(outbox.calculateRetryDelay(1)).toBe(200);   // 100 * 2
       expect(outbox.calculateRetryDelay(2)).toBe(400);   // 100 * 4
@@ -190,7 +191,7 @@ describe('Outbox', () => {
       expect(outbox.calculateRetryDelay(4)).toBe(1000);  // Capped at max
     });
 
-    test('marks message as failed after max retries', async () => {
+    it('marks message as failed after max retries', async () => {
       // Use test time to control backoff timing
       clock.setTestTime(Date.UTC(2024, 0, 15, 12, 0, 0));
 
@@ -217,7 +218,7 @@ describe('Outbox', () => {
       expect(stats.failed).toBeGreaterThan(0);
     });
 
-    test('retry visible in notification_log', async () => {
+    it('retry visible in notification_log', async () => {
       // Use test time to control backoff timing
       clock.setTestTime(Date.UTC(2024, 0, 15, 12, 0, 0));
 
@@ -252,7 +253,7 @@ describe('Outbox', () => {
   });
 
   describe('bounded size', () => {
-    test('enforces maximum outbox size', () => {
+    it('enforces maximum outbox size', () => {
       // Queue more than max (10)
       for (let i = 0; i < 12; i++) {
         outbox.queue({
@@ -267,7 +268,7 @@ describe('Outbox', () => {
       expect(outbox.getStats().dropped).toBeGreaterThan(0);
     });
 
-    test('drops oldest non-critical when full', () => {
+    it('drops oldest non-critical when full', () => {
       // Fill with info messages
       for (let i = 0; i < 10; i++) {
         outbox.queue({
@@ -291,7 +292,7 @@ describe('Outbox', () => {
       expect(critical).toBeDefined();
     });
 
-    test('critical messages are NEVER dropped', () => {
+    it('critical messages are NEVER dropped', () => {
       // Fill with critical messages
       for (let i = 0; i < 10; i++) {
         outbox.queue({
@@ -315,7 +316,7 @@ describe('Outbox', () => {
       expect(criticalCount).toBe(11); // Allowed to exceed max for critical
     });
 
-    test('drops are logged to notification_log', () => {
+    it('drops are logged to notification_log', () => {
       // Fill outbox
       for (let i = 0; i < 10; i++) {
         outbox.queue({
@@ -343,7 +344,7 @@ describe('Outbox', () => {
   });
 
   describe('sustained failure handling', () => {
-    test('outbox does not grow without limit during sustained failure', async () => {
+    it('outbox does not grow without limit during sustained failure', async () => {
       // Disable the channel to simulate sustained failure
       channel.register({
         name: 'telegram',
@@ -366,7 +367,7 @@ describe('Outbox', () => {
   });
 
   describe('priority ordering', () => {
-    test('critical messages are drained first', async () => {
+    it('critical messages are drained first', async () => {
       const sendOrder = [];
       channel.register({
         name: 'telegram',

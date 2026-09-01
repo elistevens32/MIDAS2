@@ -15,6 +15,7 @@
 
 const db = require('../core/db');
 const clock = require('../core/clock');
+const resourceRegistry = require('../core/resource-registry');
 
 // Shutdown states
 const SHUTDOWN_STATE = Object.freeze({
@@ -318,7 +319,7 @@ function forceExit(reason) {
   console.error(`[shutdown] Forcing exit: ${reason}`);
 
   // Give a moment for log to flush
-  setTimeout(() => {
+  resourceRegistry.registerTimeout('shutdown-force', () => {
     process.exit(1);
   }, 100);
 }
@@ -343,7 +344,7 @@ function logEvent(eventData) {
  * Sleep helper.
  */
 function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
+  return new Promise(resolve => resourceRegistry.registerTimeout('shutdown-sleep', resolve, ms));
 }
 
 /**

@@ -1,0 +1,53 @@
+# yaml-language-server: $schema=schemas/accounts.schema.json
+#
+# MIDAS Account Configuration - Phase 1
+#
+# Defines all IBKR accounts (paper and live) that MIDAS can trade on.
+# Each account has its own gateway connection and client ID.
+#
+# CRITICAL: client_id must be unique across all accounts to prevent
+# API collision. The database enforces this with a unique index.
+#
+# Account ID format:
+# - DU* = Paper trading account (demo)
+# - U*  = Live trading account
+#
+# Gateway ports:
+# - 4002 = Paper trading
+# - 4001 = Live trading
+
+# Default values applied to all accounts unless overridden
+defaults:
+  gatewayHost: "127.0.0.1"
+  enabled: false
+
+accounts:
+  # Paper trading account (verified in Gate 0)
+  - id: DUT059793
+    type: paper
+    gatewayHost: "127.0.0.1"
+    gatewayPort: 4002
+    clientId: 1
+    enabled: true
+    displayName: "Paper Trading"
+    accentColour: "#4CAF50"  # Green - safe testing
+
+  # Live trading account - Phase 7
+  # Configured for connection verification. Orders remain blocked until
+  # promotion is enabled in later phases.
+  #
+  # CRITICAL CHECKS (Standing Constraint from Phase 5):
+  # - Account ID does NOT begin with 'D' (confirmed live, not paper)
+  # - Gateway port is 4001 (live port)
+  # - Client ID is unique (enforced by database unique index)
+  #
+  # NOTE: Replace U1234567 with your actual live account ID once verified.
+  # The account ID will be confirmed in Phase 7.3 when connection reaches ready.
+  - id: U15373914
+    type: live
+    gatewayHost: "127.0.0.1"
+    gatewayPort: 4001
+    clientId: 2
+    enabled: true
+    displayName: "Live Trading"
+    accentColour: "#F44336"  # Red - real money

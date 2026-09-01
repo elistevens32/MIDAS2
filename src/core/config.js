@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const yaml = require('js-yaml');
 const Ajv2020 = require('ajv/dist/2020');
+const clock = require('./clock');
 
 let configInstance = null;
 
@@ -124,7 +125,7 @@ function loadConfig(options = {}) {
 
   const config = {
     system: systemConfig,
-    _meta: { loadedAt: Date.now(), configDir }
+    _meta: { loadedAt: clock.now(), configDir }
   };
 
   configInstance = deepFreeze(config);

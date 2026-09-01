@@ -17,6 +17,7 @@
 
 const { SeededRandom } = require('../control/control-random');
 const { createLiveGuard, LiveGuardError } = require('../control/live-guard');
+const clock = require('../core/clock');
 
 /**
  * Fault types that can be injected.
@@ -68,7 +69,7 @@ class ChaosInjectorError extends Error {
     super(message);
     this.name = 'ChaosInjectorError';
     this.details = details;
-    this.timestamp = new Date().toISOString();
+    this.timestamp = clock.toDate().toISOString();
   }
 }
 
@@ -202,7 +203,7 @@ class ChaosInjector {
       probability,
       roll,
       shouldInject,
-      timestamp: new Date().toISOString(),
+      timestamp: clock.toDate().toISOString(),
       rngState: this._rng.getState(),
       context
     };
@@ -233,7 +234,7 @@ class ChaosInjector {
     const fault = {
       type: FaultType.CONNECTION_DROP,
       reconnectDelay,
-      timestamp: new Date().toISOString(),
+      timestamp: clock.toDate().toISOString(),
       faultId: this._generateFaultId()
     };
 
@@ -262,7 +263,7 @@ class ChaosInjector {
     const fault = {
       type: FaultType.CALLBACK_DELAYED,
       delay,
-      timestamp: new Date().toISOString(),
+      timestamp: clock.toDate().toISOString(),
       faultId: this._generateFaultId()
     };
 
@@ -289,7 +290,7 @@ class ChaosInjector {
     const fault = {
       type: FaultType.ORDER_REJECTED,
       reason,
-      timestamp: new Date().toISOString(),
+      timestamp: clock.toDate().toISOString(),
       faultId: this._generateFaultId(),
       context
     };
@@ -323,7 +324,7 @@ class ChaosInjector {
       filledQuantity,
       remainingQuantity,
       fillPercent,
-      timestamp: new Date().toISOString(),
+      timestamp: clock.toDate().toISOString(),
       faultId: this._generateFaultId()
     };
 
@@ -349,7 +350,7 @@ class ChaosInjector {
       type: FaultType.ORDER_DUPLICATE,
       originalReport: executionReport,
       duplicateReport: { ...executionReport, isDuplicate: true },
-      timestamp: new Date().toISOString(),
+      timestamp: clock.toDate().toISOString(),
       faultId: this._generateFaultId()
     };
 
@@ -381,7 +382,7 @@ class ChaosInjector {
       spikedPrice,
       direction: direction > 0 ? 'up' : 'down',
       multiplier: this._params.spikeMultiplier,
-      timestamp: new Date().toISOString(),
+      timestamp: clock.toDate().toISOString(),
       faultId: this._generateFaultId()
     };
 
@@ -407,7 +408,7 @@ class ChaosInjector {
     const fault = {
       type: FaultType.DATA_GAP,
       gapBars,
-      timestamp: new Date().toISOString(),
+      timestamp: clock.toDate().toISOString(),
       faultId: this._generateFaultId()
     };
 
@@ -482,7 +483,7 @@ class ChaosInjector {
   _createFault(faultType, context) {
     const fault = {
       type: faultType,
-      timestamp: new Date().toISOString(),
+      timestamp: clock.toDate().toISOString(),
       faultId: this._generateFaultId(),
       context
     };

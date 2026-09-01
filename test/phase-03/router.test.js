@@ -14,6 +14,7 @@ const Database = require('better-sqlite3');
 const path = require('path');
 const fs = require('fs');
 
+const { expect } = require('expect');
 const router = require('../../src/notifications/router');
 const dedup = require('../../src/notifications/dedup');
 const outbox = require('../../src/notifications/outbox');
@@ -75,7 +76,7 @@ describe('Router', () => {
   });
 
   describe('quiet hours', () => {
-    test('suppresses info during quiet hours', () => {
+    it('suppresses info during quiet hours', () => {
       // Set time to 6 AM UTC (within quiet hours 4-12)
       clock.setTestTime(Date.UTC(2024, 0, 15, 6, 0, 0));
 
@@ -89,7 +90,7 @@ describe('Router', () => {
       expect(result.reason).toBe('quiet_hours');
     });
 
-    test('suppresses warning during quiet hours', () => {
+    it('suppresses warning during quiet hours', () => {
       clock.setTestTime(Date.UTC(2024, 0, 15, 6, 0, 0));
 
       const result = router.route({
@@ -102,7 +103,7 @@ describe('Router', () => {
       expect(result.reason).toBe('quiet_hours');
     });
 
-    test('allows error during quiet hours', () => {
+    it('allows error during quiet hours', () => {
       clock.setTestTime(Date.UTC(2024, 0, 15, 6, 0, 0));
 
       const result = router.route({
@@ -115,7 +116,7 @@ describe('Router', () => {
       expect(result.suppressed).toBe(false);
     });
 
-    test('CRITICAL ALWAYS SENDS - even during quiet hours', () => {
+    it('CRITICAL ALWAYS SENDS - even during quiet hours', () => {
       // Set time to 6 AM UTC (within quiet hours)
       clock.setTestTime(Date.UTC(2024, 0, 15, 6, 0, 0));
 
@@ -129,7 +130,7 @@ describe('Router', () => {
       expect(result.suppressed).toBe(false);
     });
 
-    test('allows info outside quiet hours', () => {
+    it('allows info outside quiet hours', () => {
       // Set time to 2 PM UTC (outside quiet hours)
       clock.setTestTime(Date.UTC(2024, 0, 15, 14, 0, 0));
 
@@ -143,7 +144,7 @@ describe('Router', () => {
       expect(result.suppressed).toBe(false);
     });
 
-    test('detects quiet hours correctly', () => {
+    it('detects quiet hours correctly', () => {
       // During quiet hours
       clock.setTestTime(Date.UTC(2024, 0, 15, 6, 0, 0));
       expect(router.isQuietHours()).toBe(true);
@@ -168,7 +169,7 @@ describe('Router', () => {
       clock.setTestTime(Date.UTC(2024, 0, 15, 14, 0, 0));
     });
 
-    test('routes to configured channels', () => {
+    it('routes to configured channels', () => {
       const result = router.route({
         alertKey: 'route.test',
         text: 'Test message',
@@ -182,7 +183,7 @@ describe('Router', () => {
       expect(pending).toBe(1);
     });
 
-    test('respects deduplication', () => {
+    it('respects deduplication', () => {
       // First message
       router.route({
         alertKey: 'dedup.test',
@@ -207,7 +208,7 @@ describe('Router', () => {
       clock.setTestTime(Date.UTC(2024, 0, 15, 14, 0, 0));
     });
 
-    test('tracks critical alerts for escalation', () => {
+    it('tracks critical alerts for escalation', () => {
       router.route({
         alertKey: 'escalate.test',
         text: 'Critical issue',
@@ -220,7 +221,7 @@ describe('Router', () => {
       expect(status.acknowledged).toBe(false);
     });
 
-    test('acknowledging prevents escalation', () => {
+    it('acknowledging prevents escalation', () => {
       router.route({
         alertKey: 'escalate.test',
         text: 'Critical issue',
@@ -237,7 +238,7 @@ describe('Router', () => {
       expect(result.escalated).not.toContain('escalate.test');
     });
 
-    test('escalates after interval', () => {
+    it('escalates after interval', () => {
       router.route({
         alertKey: 'escalate.test',
         text: 'Critical issue',
@@ -254,7 +255,7 @@ describe('Router', () => {
       expect(status.attempts).toBe(2);
     });
 
-    test('stops escalating after max attempts', () => {
+    it('stops escalating after max attempts', () => {
       router.route({
         alertKey: 'escalate.test',
         text: 'Critical issue',
@@ -295,7 +296,7 @@ describe('Router', () => {
       });
     });
 
-    test('includes suppressed count when sending after suppression', () => {
+    it('includes suppressed count when sending after suppression', () => {
       // First message - sent
       router.route({
         alertKey: 'count.test',

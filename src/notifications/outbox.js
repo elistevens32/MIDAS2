@@ -22,6 +22,7 @@
  */
 
 const clock = require('../core/clock');
+const resourceRegistry = require('../core/resource-registry');
 const channel = require('./channel');
 
 // Dependencies (injected)
@@ -188,7 +189,7 @@ function stop() {
 function scheduleDrain() {
   if (!running) return;
 
-  drainTimer = setTimeout(async () => {
+  drainTimer = resourceRegistry.registerTimeout('outbox-drain', async () => {
     await drain();
     scheduleDrain();
   }, config.drainIntervalMs);

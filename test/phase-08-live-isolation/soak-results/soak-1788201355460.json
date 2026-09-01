@@ -1,0 +1,63 @@
+{
+  "startTime": 1788201355460,
+  "endTime": 1788201655525,
+  "configuration": {
+    "durationHours": 0.0833,
+    "sampleIntervalMs": 10000,
+    "heapGrowthThresholdMB": 100
+  },
+  "analysis": {
+    "duration": 300064,
+    "sampleCount": 32,
+    "heapGrowthMB": -0.35355377197265625,
+    "maxHeapMB": 10.299514770507812,
+    "minHeapMB": 9.831512451171875,
+    "listenerLeaks": [],
+    "timerLeaks": [],
+    "connectionIssues": [
+      "DUT059793: not connected at end of test"
+    ],
+    "passed": true
+  },
+  "sampleCount": 32,
+  "firstSample": {
+    "timestamp": 1788201355460,
+    "heap": {
+      "timestamp": 1788201355460,
+      "heapUsedMB": 10.299514770507812,
+      "heapTotalMB": 18.046875,
+      "externalMB": 1.484013557434082,
+      "rssMB": 65.03125
+    },
+    "adapters": [
+      {
+        "accountId": "DUT059793",
+        "connected": false,
+        "listenerCount": 0,
+        "timerCount": 0,
+        "disconnectsToday": 0,
+        "reconnectAttempts": 0
+      }
+    ]
+  },
+  "lastSample": {
+    "timestamp": 1788201655524,
+    "heap": {
+      "timestamp": 1788201655524,
+      "heapUsedMB": 9.945960998535156,
+      "heapTotalMB": 18.046875,
+      "externalMB": 1.4840517044067383,
+      "rssMB": 65.234375
+    },
+    "adapters": [
+      {
+        "accountId": "DUT059793",
+        "connected": false,
+        "listenerCount": 0,
+        "timerCount": 0,
+        "disconnectsToday": 0,
+        "reconnectAttempts": 0
+      }
+    ]
+  }
+}

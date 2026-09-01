@@ -10,6 +10,8 @@
  * - Visual verification hooks for real-time display
  */
 
+const clock = require('../core/clock');
+
 /**
  * Session verification error.
  */
@@ -18,7 +20,7 @@ class SessionVerificationError extends Error {
     super(message);
     this.name = 'SessionVerificationError';
     this.details = details;
-    this.timestamp = new Date().toISOString();
+    this.timestamp = clock.toDate().toISOString();
   }
 }
 
@@ -34,7 +36,7 @@ class PositionVerification {
     this.brokerAvgCost = null;
     this.matches = false;
     this.discrepancy = null;
-    this.timestamp = new Date().toISOString();
+    this.timestamp = clock.toDate().toISOString();
   }
 
   setLocal(quantity, avgCost) {
@@ -108,7 +110,7 @@ class SessionCloseVerifier {
    */
   startVerification(sessionId) {
     this._sessionId = sessionId;
-    this._startTime = new Date().toISOString();
+    this._startTime = clock.toDate().toISOString();
     this._verifications = [];
     this._log(`Starting session close verification for session ${sessionId}`);
   }
@@ -171,7 +173,7 @@ class SessionCloseVerifier {
    * @returns {Object} Summary
    */
   getSummary() {
-    this._endTime = new Date().toISOString();
+    this._endTime = clock.toDate().toISOString();
 
     const matches = this._verifications.filter(v => v.matches);
     const mismatches = this._verifications.filter(v => !v.matches);
@@ -256,7 +258,7 @@ class TradeVisualizer {
   emitTrade(trade) {
     const enrichedTrade = {
       ...trade,
-      visualTimestamp: Date.now(),
+      visualTimestamp: clock.now(),
       attribution: this._attributionPrefix
     };
 

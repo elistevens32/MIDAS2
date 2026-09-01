@@ -14,6 +14,8 @@
  */
 
 const EventEmitter = require('events');
+const clock = require('./clock');
+const resourceRegistry = require('./resource-registry');
 
 class StateStore extends EventEmitter {
   constructor() {
@@ -189,11 +191,11 @@ class StateStore extends EventEmitter {
    * @param {Object} data - Data to write
    */
   queueWrite(table, data) {
-    this.writeQueue.push({ table, data, timestamp: Date.now() });
+    this.writeQueue.push({ table, data, timestamp: clock.now() });
 
     // Start batch timer if not running
     if (!this.batchTimer) {
-      this.batchTimer = setTimeout(() => this.flushWrites(), this.batchIntervalMs);
+      this.batchTimer = resourceRegistry.registerTimeout('state-store-batch-flush', () => this.flushWrites(), this.batchIntervalMs);
     }
   }
 
@@ -263,7 +265,7 @@ class StateStore extends EventEmitter {
     this.state.clear();
     this.writeQueue = [];
     if (this.batchTimer) {
-      clearTimeout(this.batchTimer);
+      resourceRegistry.clearTimeout(this.batchTimer);
       this.batchTimer = null;
     }
     this.removeAllListeners();

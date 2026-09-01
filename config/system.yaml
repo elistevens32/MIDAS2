@@ -41,3 +41,79 @@ durability:
 strategyState:
   # Maximum size of strategy state JSON (bytes) - 64KB limit enforced in code
   maxSizeBytes: 65536
+
+# Phase 3 - Notifications
+notifications:
+  telegram:
+    enabled: ${TELEGRAM_ENABLED:-false}
+    botToken: ${TELEGRAM_BOT_TOKEN}
+    chatId: ${TELEGRAM_CHAT_ID}
+    apiTimeout: 10000
+    parseMode: HTML
+
+  routing:
+    info:
+      channels: ['telegram']
+      respectQuietHours: true
+    warning:
+      channels: ['telegram']
+      respectQuietHours: true
+    error:
+      channels: ['telegram']
+      respectQuietHours: false
+    critical:
+      channels: ['telegram']
+      respectQuietHours: false
+      bypassDedup: false
+
+  quietHours:
+    enabled: true
+    start: '04:00'  # UTC
+    end: '12:00'    # UTC
+    daysOfWeek: [0, 1, 2, 3, 4, 5, 6]
+
+  dedup:
+    defaultWindowSec: 300
+    windowsBySeverity:
+      info: 600
+      warning: 300
+      error: 120
+      critical: 60
+    maxSuppressedBeforeForce: 10
+
+  outbox:
+    maxSize: 1000
+    drainIntervalMs: 1000
+    initialRetryDelayMs: 1000
+    maxRetryDelayMs: 60000
+    backoffMultiplier: 2
+    maxRetries: 10
+
+  escalation:
+    intervalSec: 300
+    maxAttempts: 3
+    prefix: '[ESCALATION]'
+
+  healthchecks:
+    enabled: ${HEALTHCHECKS_ENABLED:-false}
+    urls:
+      process: ${HC_PROCESS_URL}
+      broker: ${HC_BROKER_URL}
+      data: ${HC_DATA_URL}
+      scheduler: ${HC_SCHEDULER_URL}
+      database: ${HC_DATABASE_URL}
+      notifications: ${HC_NOTIFICATIONS_URL}
+    gatewayRestartWindow:
+      enabled: true
+      startHour: 4
+      startMinute: 45
+      durationMinutes: 30
+    credentialWindow:
+      enabled: true
+      dayOfWeek: 0
+      startHour: 5
+      startMinute: 0
+      durationMinutes: 120
+
+  commands:
+    allowedChatIds: ${TELEGRAM_ALLOWED_CHAT_IDS:-[]}

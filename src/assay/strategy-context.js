@@ -23,6 +23,7 @@
  * - lastEvaluationAt: Timestamp of last evaluation
  */
 
+const clock = require('../core/clock');
 const barStore = require('../data/bar-store');
 
 // Position tracker - loaded dynamically
@@ -279,7 +280,7 @@ function buildSession(timestamp, instruments) {
   }
 
   // Default session calculation
-  const date = new Date(timestamp);
+  const date = clock.toDate(timestamp);
   const hours = date.getUTCHours();
   const minutes = date.getUTCMinutes();
 
@@ -325,7 +326,7 @@ function buildSession(timestamp, instruments) {
  * CRITICAL: Derived from timestamp, NOT wall clock.
  */
 function buildToday(timestamp) {
-  const date = new Date(timestamp);
+  const date = clock.toDate(timestamp);
 
   return {
     date: date.toISOString().split('T')[0], // YYYY-MM-DD

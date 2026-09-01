@@ -365,7 +365,7 @@ function normalizeTimestamp(timestamp) {
     }
 
     // Try ISO format
-    const date = new Date(timestamp);
+    const date = clock.toDate(timestamp);
     if (!isNaN(date.getTime())) {
       return date.getTime();
     }

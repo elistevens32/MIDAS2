@@ -445,7 +445,7 @@ function formatConnectionAlert(status) {
     'BROKER CONNECTION LOST',
     '',
     `Reason: ${status.reason || 'Unknown'}`,
-    status.lastConnected ? `Last connected: ${new Date(status.lastConnected).toISOString()}` : '',
+    status.lastConnected ? `Last connected: ${clock.toDate(status.lastConnected).toISOString()}` : '',
     '',
     'WHAT HAPPENED:',
     'Connection to IBKR has been lost.',

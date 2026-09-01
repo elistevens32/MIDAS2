@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const db = require('./db');
+const clock = require('./clock');
 
 const MIGRATIONS_TABLE = '_migrations';
 
@@ -85,7 +86,7 @@ function runMigrationUp(name, content) {
     db.exec(up);
     db.run(
       `INSERT INTO ${MIGRATIONS_TABLE} (name, applied_at, checksum) VALUES (?, ?, ?)`,
-      [name, Date.now(), checksum]
+      [name, clock.now(), checksum]
     );
   });
 }

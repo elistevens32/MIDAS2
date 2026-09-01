@@ -93,8 +93,8 @@ function getMode() {
   return mode;
 }
 
-function toDate() {
-  return new Date(now());
+function toDate(timestamp) {
+  return new Date(timestamp ?? now());
 }
 
 function toISO() {

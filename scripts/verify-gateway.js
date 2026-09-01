@@ -27,6 +27,7 @@
  */
 
 const { IBApi, EventName } = require('@stoqey/ib');
+const { CLIENT_ID_BANDS } = require('../config/client-id-bands');
 
 // ═══════════════════════════════════════════════════════════════════════════
 // CONFIGURATION
@@ -34,7 +35,7 @@ const { IBApi, EventName } = require('@stoqey/ib');
 
 const DEFAULT_HOST = '127.0.0.1';
 const DEFAULT_PORT = 4002;  // Gateway paper trading
-const DEFAULT_CLIENT_ID = 999;  // Unique ID for verification script
+const DEFAULT_CLIENT_ID = CLIENT_ID_BANDS.probe.defaults.paper;  // 200 - probe band
 const TIMEOUT_MS = 15000;  // 15 seconds
 
 // Parse command line arguments

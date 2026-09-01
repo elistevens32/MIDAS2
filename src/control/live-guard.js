@@ -17,8 +17,15 @@
  * - Guard must be INVOKED at load, not merely defined
  */
 
-// Paper trading ports (configurable via environment)
-const DEFAULT_PAPER_PORTS = new Set([4001, 4002, 7497]);
+const clock = require('../core/clock');
+const { PORTS } = require('../broker/constants');
+
+// Paper trading ports derived from constants (configurable via environment)
+const DEFAULT_PAPER_PORTS = new Set([
+  PORTS.GATEWAY_LIVE,    // 4001 - can be paper in some configurations
+  PORTS.GATEWAY_PAPER,   // 4002
+  PORTS.TWS_PAPER        // 7497
+]);
 
 /**
  * Verification result structure.
@@ -188,7 +195,7 @@ class LiveGuardError extends Error {
     super(message);
     this.name = 'LiveGuardError';
     this.verificationResults = verificationResults;
-    this.timestamp = Date.now();
+    this.timestamp = clock.now();
   }
 }
 
@@ -239,7 +246,7 @@ async function verifyPaperAccount(options) {
     accountIdPrefix: results.accountIdPrefix,
     portInPaperSet: results.portInPaperSet,
     accountType: results.accountType,
-    timestamp: Date.now()
+    timestamp: clock.now()
   };
 
   // REFUSE if any check failed

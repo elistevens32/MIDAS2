@@ -9,6 +9,8 @@
  * Replacing a same-named timer cancels the old one.
  */
 
+const clock = require('./clock');
+
 const timers = new Map();
 const intervals = new Map();
 
@@ -45,7 +47,7 @@ function registerTimeout(name, callback, delayMs) {
     type: 'timeout',
     callback,
     delayMs,
-    createdAt: Date.now()
+    createdAt: clock.now()
   });
 
   return name;
@@ -81,7 +83,7 @@ function registerInterval(name, callback, intervalMs) {
     type: 'interval',
     callback,
     intervalMs,
-    createdAt: Date.now()
+    createdAt: clock.now()
   });
 
   return name;

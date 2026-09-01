@@ -1,0 +1,60 @@
+# yaml-language-server: $schema=schemas/gateway.schema.json
+#
+# Paper Gateway Configuration - Phase 2
+#
+# Configuration for the IBKR Gateway connection to the paper trading account.
+# This file contains connection parameters only - credentials are stored
+# in the IBC configuration file outside the repository.
+#
+# Gateway Ports:
+# - 4002: Paper trading (TWS Gateway)
+# - 4001: Live trading (TWS Gateway)
+# - 7497: Paper trading (TWS Workstation)
+# - 7496: Live trading (TWS Workstation)
+
+gateway:
+  # Host where IB Gateway is running
+  host: "127.0.0.1"
+
+  # Paper trading port (4002 for Gateway, 7497 for TWS)
+  port: 4002
+
+  # API client ID - must be unique across all connections
+  # CRITICAL: Collision with another client ID will cause disconnection
+  clientId: 1
+
+# Connection behavior
+connection:
+  # Maximum reconnection attempts before giving up
+  maxReconnectAttempts: 10
+
+  # Delay between reconnection attempts (milliseconds)
+  reconnectDelayMs: 5000
+
+  # Heartbeat interval for connection health (milliseconds)
+  heartbeatIntervalMs: 30000
+
+  # Connection timeout (milliseconds)
+  connectTimeoutMs: 10000
+
+# Health monitoring
+health:
+  # Maximum acceptable latency (milliseconds)
+  maxLatencyMs: 1000
+
+  # Maximum acceptable clock drift (milliseconds)
+  maxClockDriftMs: 5000
+
+  # Staleness threshold for market data (milliseconds)
+  stalenessThresholdMs: 60000
+
+# Logging
+logging:
+  # Log level for gateway-specific messages
+  level: info
+
+  # Include raw API messages (verbose)
+  includeRawMessages: false
+
+  # Attribution prefix for log messages
+  prefix: "[GATEWAY:PAPER]"

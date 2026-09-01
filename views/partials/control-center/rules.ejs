@@ -1,0 +1,57 @@
+<!-- Rules -->
+<div class="card shadow mb-4">
+    <div class="card-header py-3">
+        <h6 class="m-0 font-weight-bold text-primary">
+            <i class="fas fa-gavel mr-2"></i>Trading Rules
+        </h6>
+    </div>
+    <div class="card-body">
+        <p class="small text-muted mb-3">
+            Rules that veto signals. Disabling a rule requires typed confirmation.
+            Rules are enabled by default.
+        </p>
+        <div class="table-responsive">
+            <table class="table table-sm mb-0" id="rules-table">
+                <thead class="thead-light">
+                    <tr>
+                        <th>Rule</th>
+                        <th>Description</th>
+                        <th>Vetoes Today</th>
+                        <th style="width: 120px;">Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <!-- Populated dynamically -->
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Loading State -->
+        <div id="rules-loading" class="text-center py-4">
+            <i class="fas fa-spinner fa-spin mr-2"></i>Loading rules...
+        </div>
+
+        <!-- No Rules State -->
+        <div id="no-rules" class="text-center text-muted py-4 d-none">
+            <i class="fas fa-info-circle mr-2"></i>No rules configured
+        </div>
+    </div>
+</div>
+
+<!-- Rule Row Template (hidden) -->
+<template id="rule-row-template">
+    <tr data-rule-id="">
+        <td>
+            <strong class="rule-name"></strong>
+        </td>
+        <td class="small text-muted rule-description"></td>
+        <td class="text-center rule-vetoes">
+            <span class="badge badge-secondary">0</span>
+        </td>
+        <td class="text-center">
+            <button class="btn btn-sm rule-toggle-btn">
+                <!-- Enabled/Disabled state -->
+            </button>
+        </td>
+    </tr>
+</template>

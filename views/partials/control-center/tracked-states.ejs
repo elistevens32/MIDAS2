@@ -1,0 +1,45 @@
+<!-- Tracked Reversals / Interim States -->
+<div class="card shadow mb-4">
+    <div class="card-header py-3">
+        <h6 class="m-0 font-weight-bold text-primary">
+            <i class="fas fa-hourglass-half mr-2"></i>Tracked Reversals
+        </h6>
+    </div>
+    <div class="card-body">
+        <p class="small text-muted mb-3">
+            Interim states that must be removed before live trading.
+            <span class="days-amber">Amber</span> after 14 days,
+            <span class="days-red">red</span> after 30 days.
+        </p>
+        <div class="table-responsive">
+            <table class="table table-sm mb-0" id="tracked-states-table">
+                <thead class="thead-light">
+                    <tr>
+                        <th>State</th>
+                        <th>Purpose</th>
+                        <th class="text-center" style="width: 100px;">Days Active</th>
+                        <th style="width: 100px;">Remove At</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr data-state="no-trade">
+                        <td><code>MIDAS_NO_TRADE=true</code></td>
+                        <td class="small">Blocks orders while safety layer is rebuilt</td>
+                        <td class="text-center font-weight-bold" id="no-trade-days">0</td>
+                        <td class="small">Gate A</td>
+                    </tr>
+                    <tr data-state="force-paper" class="d-none">
+                        <td><code>MIDAS_FORCE_ALL_PAPER=true</code></td>
+                        <td class="small">Routes all orders to paper account</td>
+                        <td class="text-center font-weight-bold" id="force-paper-days">0</td>
+                        <td class="small">Phase 5</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div id="no-tracked-states" class="text-center text-muted py-3 d-none">
+            <i class="fas fa-check-circle text-success mr-2"></i>
+            No interim states active
+        </div>
+    </div>
+</div>

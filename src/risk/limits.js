@@ -144,7 +144,7 @@ function getPortfolioState() {
  */
 function getInstanceDailyStats(instanceId) {
   const now = clock.now();
-  const todayStart = new Date(now).setUTCHours(0, 0, 0, 0);
+  const todayStart = clock.toDate(now).setUTCHours(0, 0, 0, 0);
 
   // Realized P&L today
   const pnl = db.queryOne(`

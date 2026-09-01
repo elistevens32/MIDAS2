@@ -1,0 +1,42 @@
+# MIDAS Monitoring Cron Jobs - Phase 3B
+#
+# Install to /etc/cron.d/midas-monitoring
+#
+# Jobs:
+# 1. Replica freshness check every 5 minutes
+# 2. Daily database snapshot
+# 3. Weekly cleanup of old snapshots and backups
+#
+# Log output goes to /var/log/midas/cron.log
+
+SHELL=/bin/bash
+PATH=/usr/local/bin:/usr/bin:/bin
+MAILTO=""
+
+# -----------------------------------------------------------------------------
+# Replica Freshness Check
+# Every 5 minutes, verify Litestream replica is fresh
+# Alerts via MIDAS notification system if lag exceeds threshold
+# -----------------------------------------------------------------------------
+*/5 * * * * root /opt/midas/deploy/check-replica-freshness.sh --alert >> /var/log/midas/cron.log 2>&1
+
+# -----------------------------------------------------------------------------
+# Daily Database Snapshot
+# At 03:00 UTC daily, create a snapshot for point-in-time recovery
+# Snapshots are kept for 14 days (configurable in create-snapshot.sh)
+# -----------------------------------------------------------------------------
+0 3 * * * root /opt/midas/deploy/create-snapshot.sh >> /var/log/midas/cron.log 2>&1
+
+# -----------------------------------------------------------------------------
+# Weekly Cleanup
+# At 04:00 UTC on Sundays, clean up old snapshots and code backups
+# Keeps last 14 snapshots and last 10 code backups
+# -----------------------------------------------------------------------------
+0 4 * * 0 root /opt/midas/deploy/cleanup-old-backups.sh >> /var/log/midas/cron.log 2>&1
+
+# -----------------------------------------------------------------------------
+# Disk Space Check
+# Every 15 minutes, check disk space and alert if low
+# This is a safety net in case MIDAS's internal monitor fails
+# -----------------------------------------------------------------------------
+*/15 * * * * root /opt/midas/deploy/check-disk-space.sh --alert >> /var/log/midas/cron.log 2>&1

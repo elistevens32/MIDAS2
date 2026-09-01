@@ -1,0 +1,105 @@
+{
+  "$id": "accounts.schema.json",
+  "title": "MIDAS Account Configuration",
+  "description": "Configuration schema for IBKR trading accounts (paper and live)",
+  "type": "object",
+  "required": ["accounts"],
+  "properties": {
+    "accounts": {
+      "type": "array",
+      "description": "List of configured IBKR accounts",
+      "items": {
+        "$ref": "#/$defs/account"
+      },
+      "minItems": 1
+    },
+    "defaults": {
+      "type": "object",
+      "description": "Default values applied to all accounts unless overridden",
+      "properties": {
+        "gatewayHost": {
+          "type": "string",
+          "description": "Default gateway host",
+          "default": "127.0.0.1"
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Default enabled state",
+          "default": false
+        }
+      }
+    }
+  },
+  "$defs": {
+    "account": {
+      "type": "object",
+      "required": ["id", "type", "displayName", "accentColour"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "IBKR account identifier (e.g., DU1234567 for paper, U7654321 for live)",
+          "pattern": "^(DU|U)[0-9]+$"
+        },
+        "type": {
+          "type": "string",
+          "description": "Account type - determines which gateway port to use",
+          "enum": ["paper", "live"]
+        },
+        "gatewayHost": {
+          "type": "string",
+          "description": "TWS/Gateway host address",
+          "default": "127.0.0.1"
+        },
+        "gatewayPort": {
+          "type": "integer",
+          "description": "TWS/Gateway port - 4002 for paper, 4001 for live",
+          "enum": [4001, 4002]
+        },
+        "clientId": {
+          "type": "integer",
+          "description": "Unique API client ID for this connection (must not conflict with other accounts)",
+          "minimum": 1,
+          "maximum": 999
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether this account is active for trading",
+          "default": false
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Human-readable name for UI display",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "accentColour": {
+          "type": "string",
+          "description": "Hex colour code for UI differentiation",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "type": { "const": "paper" } }
+          },
+          "then": {
+            "properties": {
+              "gatewayPort": { "const": 4002 }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "type": { "const": "live" } }
+          },
+          "then": {
+            "properties": {
+              "gatewayPort": { "const": 4001 }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

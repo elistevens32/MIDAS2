@@ -185,7 +185,7 @@ function formatPostEvalAlert(storedBar, refetchedBar, comparison) {
     `BAR CORRECTION AFTER EVALUATION: ${storedBar.symbol}`,
     '',
     `Timeframe: ${storedBar.timeframe}`,
-    `Bar Time: ${new Date(storedBar.openTime).toISOString()}`,
+    `Bar Time: ${clock.toDate(storedBar.openTime).toISOString()}`,
     '',
     'DIVERGENCES:',
     divergenceList,

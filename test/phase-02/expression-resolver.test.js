@@ -110,6 +110,9 @@ async function runTests() {
   // Test 3: Resolve close-30m on HALF DAY (July 3, 2024)
   console.log('\nTest 3: Resolve close-30m on HALF DAY (July 3, 2024)');
   {
+    // Clear cache to ensure fresh lookup for different date
+    bell.clearCache();
+
     // July 3, 2024 - half day (Independence Day Eve)
     // Close is 1:00 PM EDT = 17:00 UTC
     // close-30m should be 12:30 PM EDT = 16:30 UTC
@@ -137,6 +140,9 @@ async function runTests() {
   // Test 4: Compare normal day vs half day - time of day difference
   console.log('\nTest 4: Compare close-30m normal day vs half day - time of day');
   {
+    // Clear cache to ensure fresh lookups
+    bell.clearCache();
+
     const normalDay = Date.UTC(2024, 0, 16, 12, 0, 0);
     const halfDay = Date.UTC(2024, 6, 3, 12, 0, 0);
 
@@ -187,6 +193,9 @@ async function runTests() {
   // Test 6: No session on holiday
   console.log('\nTest 6: Expression fails on holiday');
   {
+    // Clear cache to ensure fresh lookup
+    bell.clearCache();
+
     const holiday = Date.UTC(2024, 0, 1, 12, 0, 0); // New Year's Day
 
     const result = resolver.resolveSessionRelative('close-30m', 'AAPL', holiday);
@@ -198,6 +207,9 @@ async function runTests() {
   // Test 7: No session on weekend
   console.log('\nTest 7: Expression fails on weekend');
   {
+    // Clear cache to ensure fresh lookup
+    bell.clearCache();
+
     const saturday = Date.UTC(2024, 0, 6, 12, 0, 0);
 
     const result = resolver.resolveSessionRelative('close-30m', 'AAPL', saturday);

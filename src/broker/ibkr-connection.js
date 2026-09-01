@@ -6,13 +6,19 @@
  * Maintains a persistent connection to IB Gateway and updates the stateStore
  * so the Health Dashboard reflects the actual connection state.
  *
- * This is a minimal implementation for Phase 0. Phase 4 will build the full
+ * This is a minimal implementation for Phase 0. Phase 4 builds the full
  * Connection Supervisor with per-account connections.
+ *
+ * OUTCOME C COMPLIANCE:
+ * - Uses named handler functions only
+ * - Removes listeners individually (never removeAllListeners)
  */
 
 const { IBApi, EventName } = require('@stoqey/ib');
 const { stateStore, NAMESPACES } = require('../core/state-store');
 const clock = require('../core/clock');
+const resourceRegistry = require('../core/resource-registry');
+const { PORTS } = require('./constants');
 
 // Connection state
 let ib = null;
@@ -35,7 +41,7 @@ const HEARTBEAT_INTERVAL_MS = 30000;
 let heartbeatTimer = null;
 let config = {
   host: process.env.IBKR_HOST || '127.0.0.1',
-  port: parseInt(process.env.IBKR_PORT, 10) || 4002,
+  port: parseInt(process.env.IBKR_PORT, 10) || PORTS.GATEWAY_PAPER,
   clientId: parseInt(process.env.IBKR_CLIENT_ID, 10) || 1
 };
 
@@ -47,7 +53,7 @@ function updateState() {
 
   stateStore.update(NAMESPACES.IBKR, {
     connected,
-    latencyMs: connected ? (Date.now() - (connectTime || Date.now())) : 0,
+    latencyMs: connected ? (clock.now() - (connectTime || clock.now())) : 0,
     account: accountId || (connected ? 'Connected' : (reconnecting ? 'Reconnecting...' : 'Not Connected')),
     marketDataType: connected ? 'Live' : 'N/A',
     farms: farms,
@@ -68,7 +74,7 @@ function handleConnected() {
   connecting = false;
   reconnecting = false;
   reconnectAttempts = 0;
-  connectTime = Date.now();
+  connectTime = clock.now();
   updateState();
   startHeartbeat();
 }
@@ -131,6 +137,13 @@ function handleDisconnected() {
 }
 
 /**
+ * Handle current time response (heartbeat).
+ */
+function handleCurrentTime(time) {
+  // Heartbeat response - connection is alive
+}
+
+/**
  * Handle errors.
  */
 function handleError(err, code, reqId) {
@@ -181,7 +194,7 @@ function scheduleReconnect() {
 
   console.log(`[IBKR] Reconnecting in ${RECONNECT_DELAY_MS}ms (attempt ${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS})`);
 
-  reconnectTimer = setTimeout(() => {
+  reconnectTimer = resourceRegistry.registerTimeout('ibkr-connection-reconnect', () => {
     reconnectTimer = null;
     connect();
   }, RECONNECT_DELAY_MS);
@@ -192,7 +205,7 @@ function scheduleReconnect() {
  */
 function startHeartbeat() {
   stopHeartbeat();
-  heartbeatTimer = setInterval(() => {
+  heartbeatTimer = resourceRegistry.registerInterval('ibkr-connection-heartbeat', () => {
     if (connected && ib) {
       // Request current time to verify connection is alive
       try {
@@ -228,9 +241,17 @@ function connect() {
 
   console.log(`[IBKR] Connecting to ${config.host}:${config.port} (client ${config.clientId})...`);
 
-  // Create new IBApi instance
+  // Teardown existing instance per Outcome C
   if (ib) {
     try {
+      // Remove listeners individually before disconnect
+      ib.removeListener(EventName.connected, handleConnected);
+      ib.removeListener(EventName.server, handleServer);
+      ib.removeListener(EventName.nextValidId, handleNextValidId);
+      ib.removeListener(EventName.managedAccounts, handleManagedAccounts);
+      ib.removeListener(EventName.disconnected, handleDisconnected);
+      ib.removeListener(EventName.error, handleError);
+      ib.removeListener(EventName.currentTime, handleCurrentTime);
       ib.disconnect();
     } catch (err) {
       // Ignore
@@ -243,16 +264,14 @@ function connect() {
     clientId: config.clientId
   });
 
-  // Register event handlers
+  // Register event handlers - named functions per Outcome C
   ib.on(EventName.connected, handleConnected);
   ib.on(EventName.server, handleServer);
   ib.on(EventName.nextValidId, handleNextValidId);
   ib.on(EventName.managedAccounts, handleManagedAccounts);
   ib.on(EventName.disconnected, handleDisconnected);
   ib.on(EventName.error, handleError);
-  ib.on(EventName.currentTime, (time) => {
-    // Heartbeat response - connection is alive
-  });
+  ib.on(EventName.currentTime, handleCurrentTime);
 
   // Connect
   try {
@@ -281,7 +300,14 @@ function disconnect() {
 
   if (ib) {
     try {
-      ib.removeAllListeners();
+      // Remove listeners individually per Outcome C (never removeAllListeners)
+      ib.removeListener(EventName.connected, handleConnected);
+      ib.removeListener(EventName.server, handleServer);
+      ib.removeListener(EventName.nextValidId, handleNextValidId);
+      ib.removeListener(EventName.managedAccounts, handleManagedAccounts);
+      ib.removeListener(EventName.disconnected, handleDisconnected);
+      ib.removeListener(EventName.error, handleError);
+      ib.removeListener(EventName.currentTime, handleCurrentTime);
       ib.disconnect();
     } catch (err) {
       // Ignore

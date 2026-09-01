@@ -53,6 +53,16 @@ function assertCheckConstraintRejects(sql, params, constraintName) {
   }
 }
 
+// Helper to create a test account for foreign key constraints
+function createTestAccount(accountId = 'test_account') {
+  db.run(
+    `INSERT INTO accounts (id, type, enabled, display_name, accent_colour, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [accountId, 'paper', 1, 'Test Account', '#0000FF', Date.now()]
+  );
+  return accountId;
+}
+
 test('instruments: rejects invalid sec_type', () => {
   assertCheckConstraintRejects(
     `INSERT INTO instruments (con_id, symbol, sec_type, exchange, tick_size_cents, last_updated)
@@ -72,10 +82,11 @@ test('trading_calendar: rejects invalid status', () => {
 });
 
 test('strategy_instances: rejects invalid category', () => {
+  createTestAccount('cat_test_account');
   assertCheckConstraintRejects(
-    `INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, params, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ['inst1', 'TestStrategy', '["AAPL"]', '["1m"]', 'scalp', '{}', Date.now()],
+    `INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, account_id, params, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ['inst1', 'TestStrategy', '["AAPL"]', '["1m"]', 'scalp', 'cat_test_account', '{}', Date.now()],
     'category IN (dayTrade, swing, wheel)'
   );
 });
@@ -90,10 +101,11 @@ test('bars: rejects invalid source', () => {
 });
 
 test('signals: rejects invalid direction', () => {
+  createTestAccount('sig_test_account');
   db.run(
-    `INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, params, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ['sig_inst', 'Test', '[]', '[]', 'dayTrade', '{}', Date.now()]
+    `INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, account_id, params, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ['sig_inst', 'Test', '[]', '[]', 'dayTrade', 'sig_test_account', '{}', Date.now()]
   );
 
   assertCheckConstraintRejects(
@@ -105,10 +117,11 @@ test('signals: rejects invalid direction', () => {
 });
 
 test('orders: rejects invalid action', () => {
+  createTestAccount('ord_test_account');
   db.run(
-    `INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, params, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ['ord_inst', 'Test', '[]', '[]', 'dayTrade', '{}', Date.now()]
+    `INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, account_id, params, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ['ord_inst', 'Test', '[]', '[]', 'dayTrade', 'ord_test_account', '{}', Date.now()]
   );
 
   assertCheckConstraintRejects(
@@ -120,10 +133,11 @@ test('orders: rejects invalid action', () => {
 });
 
 test('orders: rejects invalid status', () => {
+  createTestAccount('ord_test_account2');
   db.run(
-    `INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, params, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ['ord_inst2', 'Test', '[]', '[]', 'dayTrade', '{}', Date.now()]
+    `INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, account_id, params, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ['ord_inst2', 'Test', '[]', '[]', 'dayTrade', 'ord_test_account2', '{}', Date.now()]
   );
 
   assertCheckConstraintRejects(
@@ -162,10 +176,11 @@ test('tripwires: rejects invalid enforced_by', () => {
 });
 
 test('instance_health: rejects invalid circuit_state', () => {
+  createTestAccount('health_test_account');
   db.run(
-    `INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, params, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ['health_inst', 'Test', '[]', '[]', 'dayTrade', '{}', Date.now()]
+    `INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, account_id, params, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ['health_inst', 'Test', '[]', '[]', 'dayTrade', 'health_test_account', '{}', Date.now()]
   );
 
   assertCheckConstraintRejects(
@@ -204,15 +219,16 @@ test('expected_position_changes: rejects invalid source', () => {
 });
 
 test('position_history: rejects invalid event_type', () => {
+  createTestAccount('pos_test_account');
   db.run(
-    `INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, params, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ['pos_inst', 'Test', '[]', '[]', 'dayTrade', '{}', Date.now()]
+    `INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, account_id, params, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ['pos_inst', 'Test', '[]', '[]', 'dayTrade', 'pos_test_account', '{}', Date.now()]
   );
   db.run(
-    `INSERT INTO positions (instance_id, symbol, con_id, quantity, avg_entry_cents, opened_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    ['pos_inst', 'AAPL', 12345, 100, 15000, Date.now()]
+    `INSERT INTO positions (account_id, instance_id, symbol, con_id, quantity, avg_entry_cents, opened_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ['pos_test_account', 'pos_inst', 'AAPL', 12345, 100, 15000, Date.now()]
   );
 
   assertCheckConstraintRejects(

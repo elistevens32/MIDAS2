@@ -15,6 +15,7 @@
 const { stateStore, NAMESPACES } = require('../core/state-store');
 const healthAggregator = require('./health-aggregator');
 const clock = require('../core/clock');
+const resourceRegistry = require('../core/resource-registry');
 
 // Active SSE connections
 const connections = new Set();
@@ -112,10 +113,10 @@ function broadcastLatency() {
  */
 function startUpdateTimer() {
   if (updateTimer) {
-    clearInterval(updateTimer);
+    resourceRegistry.clearInterval(updateTimer);
   }
 
-  updateTimer = setInterval(() => {
+  updateTimer = resourceRegistry.registerInterval('sse-broadcast', () => {
     if (connections.size > 0) {
       broadcastHealth();
     } else {
@@ -130,7 +131,7 @@ function startUpdateTimer() {
  */
 function stopUpdateTimer() {
   if (updateTimer) {
-    clearInterval(updateTimer);
+    resourceRegistry.clearInterval(updateTimer);
     updateTimer = null;
   }
 }

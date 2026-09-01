@@ -93,7 +93,7 @@ function isQuietHours() {
     return false;
   }
 
-  const now = new Date(clock.now());
+  const now = clock.toDate();
   const dayOfWeek = now.getUTCDay();
 
   // Check if today is a quiet day

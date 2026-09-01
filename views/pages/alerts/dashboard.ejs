@@ -1,0 +1,488 @@
+<%- include('../../partials/header') %>
+
+<div id="wrapper">
+    <%- include('../../partials/sidebar') %>
+
+    <div id="content-wrapper" class="d-flex flex-column">
+        <div id="content">
+            <%- include('../../partials/topbar') %>
+
+            <!-- Begin Page Content -->
+            <div class="container-fluid">
+
+                <!-- Page Heading -->
+                <div class="d-sm-flex align-items-center justify-content-between mb-4">
+                    <h1 class="h3 mb-0 text-gray-800">
+                        <i class="fas fa-bell mr-2"></i>Alert Dashboard
+                    </h1>
+                    <div>
+                        <button class="btn btn-sm btn-outline-primary mr-2" id="btn-refresh">
+                            <i class="fas fa-sync-alt"></i> Refresh
+                        </button>
+                        <button class="btn btn-sm btn-success" id="btn-mark-all-read">
+                            <i class="fas fa-check-double"></i> Mark All Read
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Stats Cards -->
+                <div class="row">
+                    <div class="col-xl-3 col-md-6 mb-4">
+                        <div class="card border-left-primary shadow h-100 py-2">
+                            <div class="card-body">
+                                <div class="row no-gutters align-items-center">
+                                    <div class="col mr-2">
+                                        <div class="text-xs font-weight-bold text-primary text-uppercase mb-1">
+                                            Unread Alerts</div>
+                                        <div class="h5 mb-0 font-weight-bold text-gray-800" id="stat-unread">-</div>
+                                    </div>
+                                    <div class="col-auto">
+                                        <i class="fas fa-envelope fa-2x text-gray-300"></i>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-xl-3 col-md-6 mb-4">
+                        <div class="card border-left-success shadow h-100 py-2">
+                            <div class="card-body">
+                                <div class="row no-gutters align-items-center">
+                                    <div class="col mr-2">
+                                        <div class="text-xs font-weight-bold text-success text-uppercase mb-1">
+                                            Sent (24h)</div>
+                                        <div class="h5 mb-0 font-weight-bold text-gray-800" id="stat-sent">-</div>
+                                    </div>
+                                    <div class="col-auto">
+                                        <i class="fas fa-paper-plane fa-2x text-gray-300"></i>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-xl-3 col-md-6 mb-4">
+                        <div class="card border-left-warning shadow h-100 py-2">
+                            <div class="card-body">
+                                <div class="row no-gutters align-items-center">
+                                    <div class="col mr-2">
+                                        <div class="text-xs font-weight-bold text-warning text-uppercase mb-1">
+                                            Suppressed (24h)</div>
+                                        <div class="h5 mb-0 font-weight-bold text-gray-800" id="stat-suppressed">-</div>
+                                    </div>
+                                    <div class="col-auto">
+                                        <i class="fas fa-filter fa-2x text-gray-300"></i>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-xl-3 col-md-6 mb-4">
+                        <div class="card border-left-info shadow h-100 py-2">
+                            <div class="card-body">
+                                <div class="row no-gutters align-items-center">
+                                    <div class="col mr-2">
+                                        <div class="text-xs font-weight-bold text-info text-uppercase mb-1">
+                                            Delivery Rate (7d)</div>
+                                        <div class="row no-gutters align-items-center">
+                                            <div class="col-auto">
+                                                <div class="h5 mb-0 mr-3 font-weight-bold text-gray-800" id="stat-delivery">-</div>
+                                            </div>
+                                            <div class="col">
+                                                <div class="progress progress-sm mr-2">
+                                                    <div class="progress-bar bg-info" id="stat-delivery-bar" role="progressbar"
+                                                        style="width: 0%" aria-valuenow="0" aria-valuemin="0"
+                                                        aria-valuemax="100"></div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="col-auto">
+                                        <i class="fas fa-clipboard-list fa-2x text-gray-300"></i>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Filters -->
+                <div class="card shadow mb-4">
+                    <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                        <h6 class="m-0 font-weight-bold text-primary">Filters</h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="row">
+                            <div class="col-md-3 mb-2">
+                                <label class="small font-weight-bold">Severity</label>
+                                <select id="filter-severity" class="form-control form-control-sm">
+                                    <option value="">All</option>
+                                    <option value="critical">Critical</option>
+                                    <option value="error">Error</option>
+                                    <option value="warning">Warning</option>
+                                    <option value="info">Info</option>
+                                </select>
+                            </div>
+                            <div class="col-md-3 mb-2">
+                                <label class="small font-weight-bold">Channel</label>
+                                <select id="filter-channel" class="form-control form-control-sm">
+                                    <option value="">All</option>
+                                    <option value="telegram">Telegram</option>
+                                    <option value="email">Email</option>
+                                </select>
+                            </div>
+                            <div class="col-md-3 mb-2">
+                                <label class="small font-weight-bold">Status</label>
+                                <select id="filter-unread" class="form-control form-control-sm">
+                                    <option value="">All</option>
+                                    <option value="true">Unread Only</option>
+                                </select>
+                            </div>
+                            <div class="col-md-3 mb-2">
+                                <label class="small font-weight-bold">Time Range</label>
+                                <select id="filter-time" class="form-control form-control-sm">
+                                    <option value="24h">Last 24 Hours</option>
+                                    <option value="7d">Last 7 Days</option>
+                                    <option value="30d">Last 30 Days</option>
+                                    <option value="all">All Time</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Alerts Table -->
+                <div class="card shadow mb-4">
+                    <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                        <h6 class="m-0 font-weight-bold text-primary">Alerts</h6>
+                        <span class="badge badge-secondary" id="alerts-count">0 alerts</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="table-responsive">
+                            <table class="table table-hover" id="alerts-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 40px;"></th>
+                                        <th>Alert Key</th>
+                                        <th style="width: 100px;">Severity</th>
+                                        <th style="width: 100px;">Channel</th>
+                                        <th style="width: 150px;">Time</th>
+                                        <th style="width: 80px;">Status</th>
+                                        <th style="width: 80px;">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="alerts-tbody">
+                                    <tr>
+                                        <td colspan="7" class="text-center text-muted">
+                                            <i class="fas fa-spinner fa-spin"></i> Loading alerts...
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- Pagination -->
+                        <div class="d-flex justify-content-between align-items-center mt-3">
+                            <div class="text-muted small">
+                                Showing <span id="pagination-showing">0-0</span> of <span id="pagination-total">0</span>
+                            </div>
+                            <nav>
+                                <ul class="pagination pagination-sm mb-0" id="pagination-nav">
+                                </ul>
+                            </nav>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+            <!-- /.container-fluid -->
+        </div>
+
+        <%- include('../../partials/footer') %>
+    </div>
+</div>
+
+<style>
+/* Severity badges */
+.badge-critical {
+    background-color: #721c24;
+    color: white;
+}
+.badge-error {
+    background-color: #dc3545;
+    color: white;
+}
+.badge-warning {
+    background-color: #ffc107;
+    color: #212529;
+}
+.badge-info {
+    background-color: #17a2b8;
+    color: white;
+}
+
+/* Unread row highlight */
+.alert-row.unread {
+    background-color: #f8f9fc;
+    font-weight: 500;
+}
+.alert-row.unread td:first-child {
+    border-left: 3px solid #4e73df;
+}
+
+/* Hover effect */
+.alert-row:hover {
+    background-color: #eaecf4;
+}
+</style>
+
+<script>
+(function() {
+    let currentPage = 1;
+    let currentFilters = {};
+
+    // Initialize
+    document.addEventListener('DOMContentLoaded', function() {
+        loadStats();
+        loadAlerts();
+
+        // Refresh button
+        document.getElementById('btn-refresh').addEventListener('click', function() {
+            loadStats();
+            loadAlerts();
+        });
+
+        // Mark all read button
+        document.getElementById('btn-mark-all-read').addEventListener('click', function() {
+            if (confirm('Mark all alerts as read?')) {
+                markAllRead();
+            }
+        });
+
+        // Filter changes
+        ['filter-severity', 'filter-channel', 'filter-unread', 'filter-time'].forEach(id => {
+            document.getElementById(id).addEventListener('change', function() {
+                currentPage = 1;
+                loadAlerts();
+            });
+        });
+    });
+
+    // Load stats
+    function loadStats() {
+        fetch('/alerts/stats')
+            .then(r => r.json())
+            .then(data => {
+                document.getElementById('stat-unread').textContent = data.unreadCount || 0;
+                document.getElementById('stat-sent').textContent = data.last24h?.sent || 0;
+                document.getElementById('stat-suppressed').textContent = data.last24h?.suppressed || 0;
+                document.getElementById('stat-delivery').textContent = (data.last7d?.deliveryRate || 100) + '%';
+                document.getElementById('stat-delivery-bar').style.width = (data.last7d?.deliveryRate || 100) + '%';
+            })
+            .catch(err => console.error('Failed to load stats:', err));
+    }
+
+    // Load alerts
+    function loadAlerts() {
+        const severity = document.getElementById('filter-severity').value;
+        const channel = document.getElementById('filter-channel').value;
+        const unread = document.getElementById('filter-unread').value;
+        const timeRange = document.getElementById('filter-time').value;
+
+        // Build query params
+        const params = new URLSearchParams();
+        params.set('page', currentPage);
+        params.set('limit', 50);
+
+        if (severity) params.set('severity', severity);
+        if (channel) params.set('channel', channel);
+        if (unread) params.set('unread', unread);
+
+        // Calculate time range
+        const now = Date.now();
+        if (timeRange === '24h') params.set('since', now - 24 * 60 * 60 * 1000);
+        else if (timeRange === '7d') params.set('since', now - 7 * 24 * 60 * 60 * 1000);
+        else if (timeRange === '30d') params.set('since', now - 30 * 24 * 60 * 60 * 1000);
+
+        fetch('/alerts?' + params.toString())
+            .then(r => r.json())
+            .then(data => {
+                renderAlerts(data.alerts);
+                renderPagination(data.pagination);
+            })
+            .catch(err => {
+                console.error('Failed to load alerts:', err);
+                document.getElementById('alerts-tbody').innerHTML = `
+                    <tr>
+                        <td colspan="7" class="text-center text-danger">
+                            <i class="fas fa-exclamation-circle"></i> Failed to load alerts
+                        </td>
+                    </tr>
+                `;
+            });
+    }
+
+    // Render alerts table
+    function renderAlerts(alerts) {
+        const tbody = document.getElementById('alerts-tbody');
+
+        if (!alerts || alerts.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="7" class="text-center text-muted">
+                        <i class="fas fa-check-circle text-success"></i> No alerts found
+                    </td>
+                </tr>
+            `;
+            return;
+        }
+
+        tbody.innerHTML = alerts.map(alert => `
+            <tr class="alert-row ${alert.isUnread ? 'unread' : ''}" data-id="${alert.id}">
+                <td>
+                    <i class="fas ${alert.severityIcon}" style="color: ${alert.severityColor};"></i>
+                </td>
+                <td>
+                    <span class="alert-key">${escapeHtml(alert.alertKey)}</span>
+                    ${alert.suppressedCount > 0 ? '<span class="badge badge-secondary ml-1">+' + alert.suppressedCount + ' suppressed</span>' : ''}
+                </td>
+                <td>
+                    <span class="badge badge-${alert.severity}">${alert.severity}</span>
+                </td>
+                <td>
+                    <span class="text-muted small">${alert.channel}</span>
+                </td>
+                <td>
+                    <span class="text-muted small">${formatDate(alert.createdAt)}</span>
+                    <br>
+                    <span class="text-muted smaller">${alert.timeAgo}</span>
+                </td>
+                <td>
+                    ${alert.isUnread
+                        ? '<span class="badge badge-warning">Unread</span>'
+                        : '<span class="badge badge-light">Read</span>'}
+                </td>
+                <td>
+                    ${alert.isUnread
+                        ? '<button class="btn btn-sm btn-outline-primary btn-mark-read" data-id="' + alert.id + '"><i class="fas fa-check"></i></button>'
+                        : ''}
+                </td>
+            </tr>
+        `).join('');
+
+        // Add click handlers
+        tbody.querySelectorAll('.btn-mark-read').forEach(btn => {
+            btn.addEventListener('click', function(e) {
+                e.stopPropagation();
+                markRead(this.dataset.id);
+            });
+        });
+    }
+
+    // Render pagination
+    function renderPagination(pagination) {
+        const { page, limit, total, totalPages } = pagination;
+        const start = (page - 1) * limit + 1;
+        const end = Math.min(page * limit, total);
+
+        document.getElementById('pagination-showing').textContent = `${start}-${end}`;
+        document.getElementById('pagination-total').textContent = total;
+        document.getElementById('alerts-count').textContent = `${total} alerts`;
+
+        const nav = document.getElementById('pagination-nav');
+
+        if (totalPages <= 1) {
+            nav.innerHTML = '';
+            return;
+        }
+
+        let html = '';
+
+        // Previous button
+        html += `<li class="page-item ${page === 1 ? 'disabled' : ''}">
+            <a class="page-link" href="#" data-page="${page - 1}">&laquo;</a>
+        </li>`;
+
+        // Page numbers
+        const maxPages = 5;
+        let startPage = Math.max(1, page - Math.floor(maxPages / 2));
+        let endPage = Math.min(totalPages, startPage + maxPages - 1);
+
+        if (endPage - startPage < maxPages - 1) {
+            startPage = Math.max(1, endPage - maxPages + 1);
+        }
+
+        for (let i = startPage; i <= endPage; i++) {
+            html += `<li class="page-item ${i === page ? 'active' : ''}">
+                <a class="page-link" href="#" data-page="${i}">${i}</a>
+            </li>`;
+        }
+
+        // Next button
+        html += `<li class="page-item ${page === totalPages ? 'disabled' : ''}">
+            <a class="page-link" href="#" data-page="${page + 1}">&raquo;</a>
+        </li>`;
+
+        nav.innerHTML = html;
+
+        // Add click handlers
+        nav.querySelectorAll('a.page-link').forEach(link => {
+            link.addEventListener('click', function(e) {
+                e.preventDefault();
+                const newPage = parseInt(this.dataset.page);
+                if (newPage >= 1 && newPage <= totalPages && newPage !== currentPage) {
+                    currentPage = newPage;
+                    loadAlerts();
+                }
+            });
+        });
+    }
+
+    // Mark single alert as read
+    function markRead(alertId) {
+        fetch(`/alerts/${alertId}/read`, { method: 'POST' })
+            .then(r => r.json())
+            .then(() => {
+                loadStats();
+                loadAlerts();
+            })
+            .catch(err => console.error('Failed to mark read:', err));
+    }
+
+    // Mark all alerts as read
+    function markAllRead() {
+        const severity = document.getElementById('filter-severity').value;
+        const body = severity ? { severity } : {};
+
+        fetch('/alerts/read-all', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        })
+            .then(r => r.json())
+            .then(data => {
+                alert(`Marked ${data.markedRead} alerts as read`);
+                loadStats();
+                loadAlerts();
+            })
+            .catch(err => console.error('Failed to mark all read:', err));
+    }
+
+    // Utilities
+    function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
+
+    function formatDate(timestamp) {
+        if (!timestamp) return '-';
+        const d = new Date(timestamp);
+        return d.toLocaleString();
+    }
+})();
+</script>
+
+</body>
+</html>

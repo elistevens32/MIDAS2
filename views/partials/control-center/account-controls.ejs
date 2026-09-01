@@ -1,0 +1,99 @@
+<!-- Account Controls -->
+<div class="card shadow mb-4">
+    <div class="card-header py-3">
+        <h6 class="m-0 font-weight-bold text-primary">
+            <i class="fas fa-user-cog mr-2"></i>Account Controls
+        </h6>
+    </div>
+    <div class="card-body">
+        <p class="small text-muted mb-3">
+            Per-account trading mode and mode causes. Clearing a cause requires a typed reason.
+        </p>
+
+        <!-- Account Tabs -->
+        <ul class="nav nav-tabs" id="accountTabs" role="tablist">
+            <!-- Populated dynamically -->
+        </ul>
+
+        <!-- Account Tab Content -->
+        <div class="tab-content pt-3" id="accountTabContent">
+            <!-- Populated dynamically -->
+        </div>
+
+        <!-- Loading State -->
+        <div id="accounts-loading" class="text-center py-4">
+            <i class="fas fa-spinner fa-spin mr-2"></i>Loading accounts...
+        </div>
+
+        <!-- No Accounts State -->
+        <div id="no-accounts" class="text-center text-muted py-4 d-none">
+            <i class="fas fa-info-circle mr-2"></i>No accounts configured
+        </div>
+    </div>
+</div>
+
+<!-- Account Tab Template (hidden) -->
+<template id="account-tab-template">
+    <li class="nav-item">
+        <a class="nav-link" data-toggle="tab" role="tab">
+            <span class="account-name"></span>
+            <span class="badge badge-secondary ml-2 account-type"></span>
+        </a>
+    </li>
+</template>
+
+<!-- Account Pane Template (hidden) -->
+<template id="account-pane-template">
+    <div class="tab-pane fade" role="tabpanel">
+        <!-- Account Mode -->
+        <div class="row mb-4">
+            <div class="col-md-6">
+                <h6 class="font-weight-bold">Trading Mode</h6>
+                <div class="btn-group w-100" role="group">
+                    <button type="button" class="btn btn-outline-success mode-btn" data-mode="normal">
+                        Normal
+                    </button>
+                    <button type="button" class="btn btn-outline-warning mode-btn" data-mode="close_only">
+                        Close Only
+                    </button>
+                    <button type="button" class="btn btn-outline-danger mode-btn" data-mode="halt">
+                        Halt
+                    </button>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <h6 class="font-weight-bold">Account Status</h6>
+                <div class="d-flex align-items-center">
+                    <span class="account-status-indicator mr-2"></span>
+                    <span class="account-status-text">--</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Mode Causes -->
+        <h6 class="font-weight-bold mb-3">
+            Active Mode Causes
+            <span class="badge badge-secondary ml-2 cause-count">0</span>
+        </h6>
+        <div class="table-responsive">
+            <table class="table table-sm causes-table">
+                <thead class="thead-light">
+                    <tr>
+                        <th>Cause</th>
+                        <th>Mode</th>
+                        <th>Source</th>
+                        <th>Raised</th>
+                        <th style="width: 120px;">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <!-- Populated dynamically -->
+                </tbody>
+            </table>
+        </div>
+        <div class="no-causes text-center text-muted py-3 d-none">
+            <i class="fas fa-check-circle text-success mr-2"></i>
+            No active mode causes
+        </div>
+    </div>
+</template>

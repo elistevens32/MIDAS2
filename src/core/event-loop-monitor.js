@@ -260,8 +260,8 @@ function getStats(since) {
  * @param {number} ms - Milliseconds to block
  */
 function injectDelay(ms) {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
+  const end = clock.now() + ms;
+  while (clock.now() < end) {
     // Busy wait - intentionally blocking
   }
 }

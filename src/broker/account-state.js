@@ -109,6 +109,7 @@ function saveState(state) {
     // Record in account_snapshots (permanent history)
     db.run(`
       INSERT INTO account_snapshots (
+        account_id,
         net_liquidation_cents,
         available_funds_cents,
         buying_power_cents,
@@ -116,8 +117,9 @@ function saveState(state) {
         unrealized_pnl_cents,
         realized_pnl_cents,
         created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `, [
+      state.accountId,
       state.netLiquidationCents,
       state.availableFundsCents,
       state.buyingPowerCents,

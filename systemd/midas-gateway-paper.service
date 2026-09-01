@@ -1,0 +1,62 @@
+# MIDAS Paper Gateway Service - Phase 2
+#
+# Systemd unit for running IB Gateway for paper trading.
+# The Gateway must be started before MIDAS can connect.
+#
+# Installation:
+#   sudo cp midas-gateway-paper.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable midas-gateway-paper
+#   sudo systemctl start midas-gateway-paper
+#
+# Prerequisites:
+# - IB Gateway installed at /opt/ibgateway
+# - IBC (IB Controller) installed at /opt/ibc
+# - IBC config at /etc/ibc/config-paper.ini (chmod 600)
+#
+# The IBC config file contains credentials and should be protected.
+
+[Unit]
+Description=IBKR Paper Gateway for MIDAS
+Documentation=https://github.com/IbcAlpha/IBC
+After=network.target
+
+[Service]
+Type=simple
+User=midas
+Group=midas
+WorkingDirectory=/opt/ibgateway
+
+# Environment variables
+Environment="DISPLAY=:1"
+Environment="TWS_MAJOR_VRSN=10.19"
+Environment="IBC_INI=/etc/ibc/config-paper.ini"
+Environment="TRADING_MODE=paper"
+
+# Start IB Gateway via IBC
+ExecStart=/opt/ibc/scripts/ibcstart.sh \
+    --gateway \
+    --mode=paper \
+    --twsVersion=10.19 \
+    --twsPath=/opt/ibgateway/Jts \
+    --ibcPath=/opt/ibc \
+    --ibcIni=/etc/ibc/config-paper.ini \
+    --port=4002
+
+# Restart policy
+Restart=on-failure
+RestartSec=30
+
+# Timeout for startup
+TimeoutStartSec=120
+
+# Stop timeout
+TimeoutStopSec=30
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=midas-gateway-paper
+
+[Install]
+WantedBy=multi-user.target

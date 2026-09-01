@@ -267,7 +267,7 @@ function purgeOld({ retentionDays = DEFAULT_RETENTION_DAYS } = {}) {
 
   return {
     purged: result.changes,
-    cutoffDate: new Date(cutoff).toISOString()
+    cutoffDate: clock.toDate(cutoff).toISOString()
   };
 }
 

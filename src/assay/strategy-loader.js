@@ -16,6 +16,7 @@
 
 const path = require('path');
 const fs = require('fs');
+const clock = require('../core/clock');
 
 // Registry of loaded strategies
 const loadedStrategies = new Map();
@@ -71,7 +72,7 @@ function load(name) {
     modulePath,
     evaluate: strategyModule.evaluate,
     metadata: strategyModule.metadata || {},
-    loadedAt: Date.now()
+    loadedAt: clock.now()
   };
 
   // Cache it

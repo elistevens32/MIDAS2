@@ -55,7 +55,7 @@ let gatePassCounter = 0;
  */
 function check(context, signal, options = {}) {
   const checks = [];
-  const startTime = Date.now();
+  const startTime = clock.now();
 
   // Determine if this is an entry or exit
   const currentQty = context.position?.quantity || 0;
@@ -75,7 +75,7 @@ function check(context, signal, options = {}) {
       checks,
       isExit: true,
       gatePassToken: generateGatePass(),
-      durationMs: Date.now() - startTime
+      durationMs: clock.now() - startTime
     };
   }
 
@@ -150,7 +150,7 @@ function check(context, signal, options = {}) {
     blockReason,
     isExit: false,
     sizing,
-    durationMs: Date.now() - startTime
+    durationMs: clock.now() - startTime
   };
 
   // Generate gate pass token if approved

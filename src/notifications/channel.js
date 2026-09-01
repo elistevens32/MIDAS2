@@ -9,6 +9,8 @@
  * - name: string
  */
 
+const clock = require('../core/clock');
+
 // Registered channels
 const channels = new Map();
 
@@ -60,7 +62,7 @@ async function send(name, message) {
   if (!channel) {
     return {
       success: false,
-      timestamp: Date.now(),
+      timestamp: clock.now(),
       error: `Channel not found: ${name}`
     };
   }
@@ -79,7 +81,7 @@ async function send(name, message) {
     stats.failures++;
     return {
       success: false,
-      timestamp: Date.now(),
+      timestamp: clock.now(),
       error: err.message
     };
   }

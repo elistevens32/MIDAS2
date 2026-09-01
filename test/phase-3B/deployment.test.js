@@ -323,6 +323,69 @@ test('IBC config template exists', () => {
 });
 
 // ============================================================================
+// New Phase 3B Items (disk monitoring, cron)
+// ============================================================================
+
+test('disk-monitor.js exists with required functions', () => {
+  const monitorPath = path.join(__dirname, '../../src/core/disk-monitor.js');
+  assert.ok(fs.existsSync(monitorPath), 'src/core/disk-monitor.js should exist');
+
+  const content = fs.readFileSync(monitorPath, 'utf8');
+
+  // Check for required exports
+  assert.ok(content.includes('getDiskSpace'), 'Should export getDiskSpace');
+  assert.ok(content.includes('isSafeForWrites'), 'Should export isSafeForWrites');
+  assert.ok(content.includes('getStatus'), 'Should export getStatus');
+
+  // Check thresholds are defined
+  assert.ok(content.includes('THRESHOLD_WARNING'), 'Should define THRESHOLD_WARNING');
+  assert.ok(content.includes('THRESHOLD_CRITICAL'), 'Should define THRESHOLD_CRITICAL');
+  assert.ok(content.includes('THRESHOLD_EMERGENCY'), 'Should define THRESHOLD_EMERGENCY');
+});
+
+test('cron configuration exists with required jobs', () => {
+  const cronPath = path.join(DEPLOY_DIR, 'cron.d/midas-monitoring');
+  assert.ok(fs.existsSync(cronPath), 'deploy/cron.d/midas-monitoring should exist');
+
+  const content = fs.readFileSync(cronPath, 'utf8');
+
+  // Check for required cron jobs
+  assert.ok(content.includes('check-replica-freshness.sh'), 'Should have replica freshness job');
+  assert.ok(content.includes('create-snapshot.sh'), 'Should have snapshot job');
+  assert.ok(content.includes('cleanup-old-backups.sh'), 'Should have cleanup job');
+  assert.ok(content.includes('check-disk-space.sh'), 'Should have disk space job');
+});
+
+test('check-disk-space.sh exists', () => {
+  const scriptPath = path.join(DEPLOY_DIR, 'check-disk-space.sh');
+  assert.ok(fs.existsSync(scriptPath), 'deploy/check-disk-space.sh should exist');
+
+  const content = fs.readFileSync(scriptPath, 'utf8');
+  assert.ok(content.includes('#!/bin/bash'), 'Should be a bash script');
+  assert.ok(content.includes('--alert'), 'Should support --alert option');
+});
+
+test('cleanup-old-backups.sh exists', () => {
+  const scriptPath = path.join(DEPLOY_DIR, 'cleanup-old-backups.sh');
+  assert.ok(fs.existsSync(scriptPath), 'deploy/cleanup-old-backups.sh should exist');
+
+  const content = fs.readFileSync(scriptPath, 'utf8');
+  assert.ok(content.includes('#!/bin/bash'), 'Should be a bash script');
+  assert.ok(content.includes('MAX_SNAPSHOTS'), 'Should define MAX_SNAPSHOTS');
+  assert.ok(content.includes('MAX_CODE_BACKUPS'), 'Should define MAX_CODE_BACKUPS');
+});
+
+test('test-disk-full.sh exists', () => {
+  const scriptPath = path.join(DEPLOY_DIR, 'test-disk-full.sh');
+  assert.ok(fs.existsSync(scriptPath), 'deploy/test-disk-full.sh should exist');
+
+  const content = fs.readFileSync(scriptPath, 'utf8');
+  assert.ok(content.includes('#!/bin/bash'), 'Should be a bash script');
+  assert.ok(content.includes('LOOP_'), 'Should use loop device for testing');
+  assert.ok(content.includes('integrity_check'), 'Should verify database integrity');
+});
+
+// ============================================================================
 // TimeoutStopSec vs Drain Timeout Test
 // ============================================================================
 
@@ -360,6 +423,9 @@ test('all shell scripts are executable', () => {
     'verify-deployment.sh',
     'verify-post-reboot.sh',
     'check-replica-freshness.sh',
+    'check-disk-space.sh',
+    'cleanup-old-backups.sh',
+    'test-disk-full.sh',
     'create-snapshot.sh',
     'ensure-wal-mode.sh',
     'start-gateway.sh'

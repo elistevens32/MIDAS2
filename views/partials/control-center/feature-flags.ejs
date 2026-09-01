@@ -1,0 +1,55 @@
+<!-- Feature Flags -->
+<div class="card shadow mb-4">
+    <div class="card-header py-3">
+        <h6 class="m-0 font-weight-bold text-primary">
+            <i class="fas fa-flag mr-2"></i>Feature Flags
+        </h6>
+    </div>
+    <div class="card-body">
+        <p class="small text-muted mb-3">
+            Toggle feature flags. Safety-affecting flags require typed confirmation to disable.
+        </p>
+        <div class="table-responsive">
+            <table class="table table-sm mb-0" id="flags-table">
+                <thead class="thead-light">
+                    <tr>
+                        <th>Flag</th>
+                        <th>Description</th>
+                        <th>Effect</th>
+                        <th style="width: 100px;">Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <!-- Populated dynamically -->
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Loading State -->
+        <div id="flags-loading" class="text-center py-4">
+            <i class="fas fa-spinner fa-spin mr-2"></i>Loading feature flags...
+        </div>
+
+        <!-- No Flags State -->
+        <div id="no-flags" class="text-center text-muted py-4 d-none">
+            <i class="fas fa-info-circle mr-2"></i>No feature flags configured
+        </div>
+    </div>
+</div>
+
+<!-- Flag Row Template (hidden) -->
+<template id="flag-row-template">
+    <tr data-flag-id="">
+        <td>
+            <code class="flag-name"></code>
+        </td>
+        <td class="small text-muted flag-description"></td>
+        <td class="small flag-effect"></td>
+        <td class="text-center">
+            <div class="custom-control custom-switch">
+                <input type="checkbox" class="custom-control-input flag-toggle">
+                <label class="custom-control-label flag-toggle-label"></label>
+            </div>
+        </td>
+    </tr>
+</template>

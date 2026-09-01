@@ -11,6 +11,8 @@
  * Evaluated by the watcher on each tick.
  */
 
+const clock = require('../../core/clock');
+
 // Default 3 days in milliseconds
 const DEFAULT_MAX_DURATION_MS = 3 * 24 * 60 * 60 * 1000;
 
@@ -46,7 +48,7 @@ function validate(params) {
  */
 function describe(params) {
   const days = (params.maxDurationMs / (24 * 60 * 60 * 1000)).toFixed(1);
-  const expiresDate = new Date(params.expiresAt).toISOString();
+  const expiresDate = clock.toDate(params.expiresAt).toISOString();
   return `Time stop: ${days} days max hold, expires ${expiresDate}`;
 }
 

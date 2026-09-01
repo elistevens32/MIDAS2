@@ -154,7 +154,7 @@ function isInGatewayRestartWindow(timestamp) {
   }
 
   const ts = timestamp ?? clock.now();
-  const d = new Date(ts);
+  const d = clock.toDate(ts);
   const hour = d.getUTCHours();
   const minute = d.getUTCMinutes();
 
@@ -185,7 +185,7 @@ function isInCredentialWindow(timestamp) {
   }
 
   const ts = timestamp ?? clock.now();
-  const d = new Date(ts);
+  const d = clock.toDate(ts);
   const dayOfWeek = d.getUTCDay();
   const hour = d.getUTCHours();
   const minute = d.getUTCMinutes();

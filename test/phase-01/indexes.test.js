@@ -36,6 +36,13 @@ function setup() {
 function insertTestData() {
   const now = Date.now();
 
+  // Add test account for FK constraints
+  db.run(
+    `INSERT INTO accounts (id, type, enabled, display_name, accent_colour, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    ['test_account', 'paper', 1, 'Test Account', '#0000FF', now]
+  );
+
   // Add some bars (consumed and unconsumed)
   for (let i = 0; i < 10; i++) {
     db.run(
@@ -47,55 +54,55 @@ function insertTestData() {
 
   // Add strategy instance for FK constraints
   db.run(
-    `INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, params, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ['test_inst', 'Test', '[]', '[]', 'dayTrade', '{}', now]
+    `INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, account_id, params, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ['test_inst', 'Test', '[]', '[]', 'dayTrade', 'test_account', '{}', now]
   );
 
   // Add some orders (various statuses)
   const statuses = ['filled', 'filled', 'cancelled', 'pending', 'submitted', 'pending'];
   statuses.forEach((status, i) => {
     db.run(
-      `INSERT INTO orders (id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, last_updated)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [`ord_${i}`, `client_${i}`, 'test_inst', 'AAPL', 12345, 'BUY', 100, 'LMT', 'DAY', status, now]
+      `INSERT INTO orders (id, account_id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, last_updated)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [`ord_${i}`, 'test_account', `client_${i}`, 'test_inst', 'AAPL', 12345, 'BUY', 100, 'LMT', 'DAY', status, now]
     );
   });
 
   // Add some positions (open and closed)
   db.run(
-    `INSERT INTO positions (instance_id, symbol, con_id, quantity, avg_entry_cents, opened_at, closed_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ['test_inst', 'AAPL', 12345, 100, 15000, now, null]
+    `INSERT INTO positions (account_id, instance_id, symbol, con_id, quantity, avg_entry_cents, opened_at, closed_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ['test_account', 'test_inst', 'AAPL', 12345, 100, 15000, now, null]
   );
   db.run(
-    `INSERT INTO positions (instance_id, symbol, con_id, quantity, avg_entry_cents, opened_at, closed_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ['test_inst', 'MSFT', 67890, 50, 30000, now - 86400000, now]
+    `INSERT INTO positions (account_id, instance_id, symbol, con_id, quantity, avg_entry_cents, opened_at, closed_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ['test_account', 'test_inst', 'MSFT', 67890, 50, 30000, now - 86400000, now]
   );
 
   // Add order journal entries (in-flight and completed)
   db.run(
-    `INSERT INTO order_journal (client_order_id, intent, in_flight, submitted_at)
-     VALUES (?, ?, ?, ?)`,
-    ['inflight_1', '{}', 1, now]
+    `INSERT INTO order_journal (account_id, client_order_id, intent, in_flight, submitted_at)
+     VALUES (?, ?, ?, ?, ?)`,
+    ['test_account', 'inflight_1', '{}', 1, now]
   );
   db.run(
-    `INSERT INTO order_journal (client_order_id, intent, in_flight, submitted_at, confirmed_at)
-     VALUES (?, ?, ?, ?, ?)`,
-    ['completed_1', '{}', 0, now - 1000, now]
+    `INSERT INTO order_journal (account_id, client_order_id, intent, in_flight, submitted_at, confirmed_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    ['test_account', 'completed_1', '{}', 0, now - 1000, now]
   );
 
   // Add expected position changes (consumed and unconsumed)
   db.run(
-    `INSERT INTO expected_position_changes (symbol, con_id, source, expected_quantity_delta, expected_at, valid_from, valid_until, created_at, consumed_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ['AAPL', 12345, 'fill', 100, now, now, now + 3600000, now, null]
+    `INSERT INTO expected_position_changes (account_id, symbol, con_id, source, expected_quantity_delta, expected_at, valid_from, valid_until, created_at, consumed_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ['test_account', 'AAPL', 12345, 'fill', 100, now, now, now + 3600000, now, null]
   );
   db.run(
-    `INSERT INTO expected_position_changes (symbol, con_id, source, expected_quantity_delta, expected_at, valid_from, valid_until, created_at, consumed_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ['MSFT', 67890, 'fill', 50, now, now, now + 3600000, now, now]
+    `INSERT INTO expected_position_changes (account_id, symbol, con_id, source, expected_quantity_delta, expected_at, valid_from, valid_until, created_at, consumed_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ['test_account', 'MSFT', 67890, 'fill', 50, now, now, now + 3600000, now, now]
   );
 
   // Add mode causes (active and cleared)
@@ -112,14 +119,14 @@ function insertTestData() {
 
   // Add tripwires (active and fired)
   db.run(
-    `INSERT INTO tripwires (position_id, instance_id, symbol, type, enforced_by, params, armed_at, fired_at, disarmed_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ['pos_1', 'test_inst', 'AAPL', 'stop', 'broker', '{}', now, null, null]
+    `INSERT INTO tripwires (account_id, position_id, instance_id, symbol, type, enforced_by, params, armed_at, fired_at, disarmed_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ['test_account', 'pos_1', 'test_inst', 'AAPL', 'stop', 'broker', '{}', now, null, null]
   );
   db.run(
-    `INSERT INTO tripwires (position_id, instance_id, symbol, type, enforced_by, params, armed_at, fired_at, disarmed_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ['pos_2', 'test_inst', 'MSFT', 'target', 'midas', '{}', now - 3600000, now, null]
+    `INSERT INTO tripwires (account_id, position_id, instance_id, symbol, type, enforced_by, params, armed_at, fired_at, disarmed_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ['test_account', 'pos_2', 'test_inst', 'MSFT', 'target', 'midas', '{}', now - 3600000, now, null]
   );
 
   // Add deferred tasks (pending and consumed)
@@ -148,14 +155,14 @@ function insertTestData() {
 
   // Add exposure reservations (active and released)
   db.run(
-    `INSERT INTO exposure_reservations (id, instance_id, symbol, quantity, notional_cents, created_at, expires_at, released_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ['res_1', 'test_inst', 'AAPL', 100, 1500000, now, now + 60000, null]
+    `INSERT INTO exposure_reservations (id, account_id, instance_id, symbol, quantity, notional_cents, created_at, expires_at, released_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ['res_1', 'test_account', 'test_inst', 'AAPL', 100, 1500000, now, now + 60000, null]
   );
   db.run(
-    `INSERT INTO exposure_reservations (id, instance_id, symbol, quantity, notional_cents, created_at, expires_at, released_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ['res_2', 'test_inst', 'MSFT', 50, 1500000, now - 3600000, now, now]
+    `INSERT INTO exposure_reservations (id, account_id, instance_id, symbol, quantity, notional_cents, created_at, expires_at, released_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ['res_2', 'test_account', 'test_inst', 'MSFT', 50, 1500000, now - 3600000, now, now]
   );
 }
 
@@ -318,9 +325,9 @@ test('idx_orders_instance: used for orders by instance', () => {
 test('idx_fills_order: used for fills by order', () => {
   // First add a fill
   db.run(
-    `INSERT INTO fills (order_id, execution_id, quantity, price_cents, filled_at)
-     VALUES (?, ?, ?, ?, ?)`,
-    ['ord_0', 'exec_1', 100, 15000, Date.now()]
+    `INSERT INTO fills (account_id, order_id, execution_id, quantity, price_cents, filled_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    ['test_account', 'ord_0', 'exec_1', 100, 15000, Date.now()]
   );
 
   assertIndexUsed(
@@ -333,9 +340,9 @@ test('idx_fills_order: used for fills by order', () => {
 test('idx_decision_tick: used for decision log by tick', () => {
   // Add a decision log entry
   db.run(
-    `INSERT INTO decision_log (tick_timestamp, instance_id, con_id, outcome, created_at)
-     VALUES (?, ?, ?, ?, ?)`,
-    [Date.now(), 'test_inst', 12345, 'no_signal', Date.now()]
+    `INSERT INTO decision_log (account_id, tick_timestamp, instance_id, con_id, outcome, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    ['test_account', Date.now(), 'test_inst', 12345, 'no_signal', Date.now()]
   );
 
   assertIndexUsed(

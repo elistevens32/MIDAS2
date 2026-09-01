@@ -68,7 +68,7 @@ function hasProvider() {
 }
 
 function getDateKey(timestamp) {
-  const d = new Date(timestamp);
+  const d = clock.toDate(timestamp);
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
 }
 
@@ -106,7 +106,7 @@ function getPhase(symbol, timestamp, boundaries = {}) {
     };
   }
 
-  const dayOfWeek = new Date(ts).getUTCDay();
+  const dayOfWeek = clock.toDate(ts).getUTCDay();
   if (dayOfWeek === 0 || dayOfWeek === 6) {
     if (!session.open && !session.close) {
       return {

@@ -42,6 +42,8 @@ try {
 const healthRoutes = require('./routes/health');
 const chartDataRoutes = require('./routes/chart-data');
 const controlRoutes = require('./routes/controls');
+const strategiesRoutes = require('./routes/strategies');
+const alertsRoutes = require('./routes/alerts');
 
 // Health data collection
 const healthCollector = require('./src/ui/health-collector');
@@ -154,6 +156,12 @@ app.use('/chart-data', ensureAuthenticated, chartDataRoutes);
 // Control routes (authenticated)
 app.use('/controls', ensureAuthenticated, controlRoutes);
 app.use('/control', ensureAuthenticated, controlRoutes);
+
+// Strategy dashboard routes (authenticated)
+app.use('/strategies', ensureAuthenticated, strategiesRoutes);
+
+// Alert routes (authenticated)
+app.use('/alerts', ensureAuthenticated, alertsRoutes);
 
 // Charts page (authenticated)
 app.get('/charts', ensureAuthenticated, (req, res) => {

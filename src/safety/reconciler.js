@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Reconciler - Phase 6.1
+ * Reconciler - Phase 6.1 / Phase 4 Multi-Account
  *
  * Detects when local state and broker state disagree.
  * Four independent checks: position, order, cash, P&L.
@@ -10,6 +10,11 @@
  * - READ-ONLY. Local state is NEVER modified by reconciliation.
  * - The broker is truth. This module detects, never fixes.
  * - Mismatches escalate; they are never silently corrected.
+ *
+ * Phase 4 Multi-Account Enhancement:
+ * - All reconciliation is scoped to a specific account
+ * - A break on account A does not affect account B
+ * - Each account has its own reconciliation history
  *
  * Uses reqAllOpenOrders (NOT reqOpenOrders) to see all orders
  * including those placed manually in TWS.
@@ -21,6 +26,7 @@
 
 const db = require('../core/db');
 const clock = require('../core/clock');
+const accountRegistry = require('../core/account-registry');
 
 // Reconciliation types
 const CHECK_TYPES = {
@@ -329,12 +335,25 @@ function checkPnl({ brokerPnlCents, localPnlCents, toleranceCents = 100 }) {
 }
 
 /**
- * Run all reconciliation checks.
+ * Run all reconciliation checks for an account.
+ *
+ * Phase 4: accountId is REQUIRED. Each reconciliation is scoped to one account.
  *
  * @param {Object} params - All check parameters
+ * @param {string} params.accountId - Account ID (REQUIRED)
  * @returns {Object} Combined results
  */
 function runAllChecks(params) {
+  // Phase 4: Require accountId
+  if (!params.accountId) {
+    throw new Error('accountId is required for reconciliation');
+  }
+
+  // Validate account exists
+  if (!accountRegistry.accountExists(params.accountId)) {
+    throw new Error(`Account not found: ${params.accountId}`);
+  }
+
   const now = clock.now();
 
   const positionResult = params.positions
@@ -360,8 +379,14 @@ function runAllChecks(params) {
     ...pnlResult.breaks
   ];
 
-  // Record reconciliation
+  // Add accountId to each break for tracking
+  for (const brk of allBreaks) {
+    brk.accountId = params.accountId;
+  }
+
+  // Record reconciliation with accountId (Phase 4)
   const reconciliationId = recordReconciliation({
+    accountId: params.accountId,
     positionsChecked: params.positions ? params.positions.localPositions.length : 0,
     ordersChecked: params.orders ? params.orders.localOrders.length : 0,
     breaksFound: allBreaks.length,
@@ -370,6 +395,7 @@ function runAllChecks(params) {
 
   return {
     reconciliationId,
+    accountId: params.accountId,
     startedAt: now,
     completedAt: clock.now(),
     results: {
@@ -386,15 +412,23 @@ function runAllChecks(params) {
 /**
  * Record a reconciliation run.
  *
+ * Phase 4: accountId is required for per-account tracking.
+ *
  * @param {Object} data - Reconciliation data
+ * @param {string} data.accountId - Account ID (REQUIRED)
  * @returns {number} Reconciliation ID
  */
 function recordReconciliation(data) {
+  if (!data.accountId) {
+    throw new Error('accountId is required for recordReconciliation');
+  }
+
   const result = db.run(`
     INSERT INTO reconciliations (
-      started_at, positions_checked, orders_checked, breaks_found, outcome
-    ) VALUES (?, ?, ?, ?, ?)
+      account_id, started_at, positions_checked, orders_checked, breaks_found, outcome
+    ) VALUES (?, ?, ?, ?, ?, ?)
   `, [
+    data.accountId,
     data.startedAt,
     data.positionsChecked || 0,
     data.ordersChecked || 0,
@@ -425,12 +459,23 @@ function completeReconciliation(reconciliationId, data) {
 }
 
 /**
- * Get recent reconciliation runs.
+ * Get recent reconciliation runs, optionally filtered by account.
  *
- * @param {number} [limit=100] - Maximum entries
+ * Phase 4: When accountId is provided, returns only that account's reconciliations.
+ *
+ * @param {Object} [options] - Query options
+ * @param {string} [options.accountId] - Account ID filter
+ * @param {number} [options.limit=100] - Maximum entries
  * @returns {Array<Object>} Recent reconciliations
  */
-function getReconciliations(limit = 100) {
+function getReconciliations({ accountId, limit = 100 } = {}) {
+  if (accountId) {
+    return db.query(
+      'SELECT * FROM reconciliations WHERE account_id = ? ORDER BY started_at DESC LIMIT ?',
+      [accountId, limit]
+    );
+  }
+
   return db.query(
     'SELECT * FROM reconciliations ORDER BY started_at DESC LIMIT ?',
     [limit]

@@ -403,7 +403,7 @@ async function handleStatus(chatId, args, context) {
   }
 
   return {
-    response: `📊 System Status\n\nUptime: ${Math.floor(status.uptime)}s\nCommands: ${status.commandsProcessed}\nTimestamp: ${new Date(status.timestamp).toISOString()}`,
+    response: `📊 System Status\n\nUptime: ${Math.floor(status.uptime)}s\nCommands: ${status.commandsProcessed}\nTimestamp: ${clock.toDate(status.timestamp).toISOString()}`,
     data: status
   };
 }

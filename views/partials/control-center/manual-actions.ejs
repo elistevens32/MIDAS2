@@ -1,0 +1,68 @@
+<!-- Manual Actions -->
+<div class="card shadow mb-4">
+    <div class="card-header py-3">
+        <h6 class="m-0 font-weight-bold text-primary">
+            <i class="fas fa-tools mr-2"></i>Manual Actions
+        </h6>
+    </div>
+    <div class="card-body">
+        <p class="small text-muted mb-3">
+            Administrative actions that can be triggered manually.
+        </p>
+        <div class="row">
+            <!-- Reload Configuration -->
+            <div class="col-md-3 mb-3">
+                <button class="btn btn-outline-primary btn-block"
+                        id="btn-reload-config"
+                        data-action="reload-config">
+                    <i class="fas fa-sync-alt mr-2"></i>
+                    Reload Config
+                </button>
+                <small class="text-muted d-block text-center mt-1">
+                    Reload YAML configuration
+                </small>
+            </div>
+            <!-- Manual Reconciliation -->
+            <div class="col-md-3 mb-3">
+                <button class="btn btn-outline-primary btn-block"
+                        id="btn-reconcile"
+                        data-action="reconcile">
+                    <i class="fas fa-balance-scale mr-2"></i>
+                    Reconcile Now
+                </button>
+                <small class="text-muted d-block text-center mt-1">
+                    Run position reconciliation
+                </small>
+            </div>
+            <!-- Backup Database -->
+            <div class="col-md-3 mb-3">
+                <button class="btn btn-outline-primary btn-block"
+                        id="btn-backup"
+                        data-action="backup">
+                    <i class="fas fa-database mr-2"></i>
+                    Backup Now
+                </button>
+                <small class="text-muted d-block text-center mt-1">
+                    Create database backup
+                </small>
+            </div>
+            <!-- Test Notification -->
+            <div class="col-md-3 mb-3">
+                <button class="btn btn-outline-primary btn-block"
+                        id="btn-test-notification"
+                        data-action="test-notification">
+                    <i class="fab fa-telegram mr-2"></i>
+                    Test Notification
+                </button>
+                <small class="text-muted d-block text-center mt-1">
+                    Send test Telegram message
+                </small>
+            </div>
+        </div>
+
+        <!-- Last Action Result -->
+        <div id="manual-action-result" class="alert d-none mt-3" role="alert">
+            <span id="manual-action-result-text"></span>
+        </div>
+    </div>
+</div>

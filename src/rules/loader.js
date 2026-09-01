@@ -14,6 +14,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const clock = require('../core/clock');
 
 const REQUIRED_FIELDS = ['id', 'version', 'evaluate'];
 const OPTIONAL_FIELDS = ['description', 'parameters', 'applies_to', 'enabled', 'timeout'];
@@ -136,7 +137,7 @@ function loadRule(modulePath) {
       ...rule,
       _contentHash: result.contentHash,
       _loadedFrom: modulePath,
-      _loadedAt: Date.now()
+      _loadedAt: clock.now()
     };
 
   } catch (err) {
@@ -241,7 +242,7 @@ function isEvaluateSynchronous(evaluateFn) {
   try {
     const result = evaluateFn(
       { targetPosition: 0 },
-      { timestamp: Date.now(), position: { quantity: 0 } },
+      { timestamp: clock.now(), position: { quantity: 0 } },
       {}
     );
     return !(result && typeof result.then === 'function');

@@ -21,6 +21,9 @@
    */
   function init() {
     initChart();
+    // Fetch immediately to populate dashboard
+    fetchHealth();
+    // Then try SSE for live updates
     connectSSE();
     fetchLatencyHistory();
   }
@@ -109,6 +112,8 @@
           const data = JSON.parse(event.data);
           updateDashboard(data);
           setConnectionStatus('sse');
+          // Stop polling if SSE is working
+          stopPolling();
         } catch (err) {
           console.error('SSE parse error:', err);
         }
@@ -132,9 +137,16 @@
 
       eventSource.onopen = function() {
         isSSE = true;
-        stopPolling();
         setConnectionStatus('sse');
       };
+
+      // Start polling as a fallback - SSE will stop it when first message arrives
+      setTimeout(function() {
+        if (!isSSE) {
+          console.warn('SSE not responding, starting polling fallback');
+          startPolling();
+        }
+      }, 3000);
     } catch (err) {
       console.warn('SSE not supported, using polling');
       startPolling();

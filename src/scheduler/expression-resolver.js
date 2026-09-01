@@ -206,7 +206,7 @@ function getNextCronTime(expr, afterTimestamp, maxIterations = 525600) {
   }
 
   // Start from the next minute
-  let candidate = new Date(after);
+  let candidate = clock.toDate(after);
   candidate.setUTCSeconds(0);
   candidate.setUTCMilliseconds(0);
   candidate.setUTCMinutes(candidate.getUTCMinutes() + 1);
@@ -300,7 +300,7 @@ function isCron(expr) {
  * @returns {string}
  */
 function formatTime(timestamp) {
-  return new Date(timestamp).toISOString();
+  return clock.toDate(timestamp).toISOString();
 }
 
 module.exports = {

@@ -20,6 +20,7 @@ const clock = require('../core/clock');
 const db = require('../core/db');
 const fs = require('fs');
 const path = require('path');
+const resourceRegistry = require('../core/resource-registry');
 
 let collectionInterval = null;
 let startTime = null;
@@ -60,7 +61,7 @@ function start(intervalMs = 1000) {
   collect();
 
   // Then collect periodically
-  collectionInterval = setInterval(collect, intervalMs);
+  collectionInterval = resourceRegistry.registerInterval('health-collector', collect, intervalMs);
 }
 
 /**
@@ -68,7 +69,7 @@ function start(intervalMs = 1000) {
  */
 function stop() {
   if (collectionInterval) {
-    clearInterval(collectionInterval);
+    resourceRegistry.clearInterval(collectionInterval);
     collectionInterval = null;
   }
 }

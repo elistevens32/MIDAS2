@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Trading Modes - Phase 8.1
+ * Trading Modes - Phase 8.1 / Phase 4 Multi-Account
  *
  * Four modes ordered by restrictiveness: normal < reduce_only < wind_down < flatten
  *
@@ -9,17 +9,28 @@
  * mode among all active causes. Clearing one cause with another still active
  * leaves the system restricted.
  *
+ * Phase 4 Four-Scope System:
+ * - global: Affects every account (clock drift, disk pressure, database failure)
+ * - account: Affects one account (connection loss, reconciliation break)
+ * - symbol: Affects one symbol across all accounts (bar correction, adjustment)
+ * - instance: Affects one strategy instance (circuit breaker trip)
+ *
+ * Effective mode calculation:
+ * effectiveMode(instance) = MAX(globalMode, accountMode, symbolMode, instanceMode)
+ *
  * Key invariants:
  * - No condition ever blocks an exit (Standing Constraint 18)
  * - Automated triggers can only increase restriction
  * - Decreasing restriction requires a recorded reason
  * - Mode persists across restart (Standing Constraint 14)
+ * - The numeric ordering is defined in ONE constant, imported everywhere
  */
 
 const db = require('../core/db');
 const clock = require('../core/clock');
 
 // Mode ordering - higher index = more restrictive
+// THE SINGLE SOURCE OF TRUTH for mode ordering (Phase 4 requirement)
 const MODE_ORDER = Object.freeze({
   normal: 0,
   reduce_only: 1,
@@ -32,15 +43,31 @@ const MODES = Object.freeze(Object.keys(MODE_ORDER));
 // Valid modes that can be set as causes (flatten is action, not a cause-driven mode)
 const CAUSE_MODES = Object.freeze(['reduce_only', 'wind_down']);
 
+// Phase 4: Valid scope values
+const SCOPES = Object.freeze({
+  GLOBAL: 'global',
+  ACCOUNT: 'account',
+  SYMBOL: 'symbol',
+  INSTANCE: 'instance'
+});
+
+const VALID_SCOPES = Object.freeze(Object.values(SCOPES));
+
 /**
- * Get the current effective trading mode.
- * Returns the most restrictive mode among all active causes,
- * or 'normal' if no causes are active.
+ * Get the current effective trading mode for a context.
  *
+ * Phase 4: Mode is calculated across all applicable scopes.
+ * For global-only queries, returns the most restrictive global cause.
+ * For instance queries, returns MAX(global, account, symbol, instance).
+ *
+ * @param {Object} [context] - Optional scope context
+ * @param {string} [context.accountId] - Account ID for account-scoped causes
+ * @param {string} [context.symbol] - Symbol for symbol-scoped causes
+ * @param {string} [context.instanceId] - Instance ID for instance-scoped causes
  * @returns {string} Current effective mode
  */
-function getCurrentMode() {
-  const activeCauses = getActiveCauses();
+function getCurrentMode(context = {}) {
+  const activeCauses = getActiveCauses(context);
 
   if (activeCauses.length === 0) {
     return 'normal';
@@ -59,24 +86,147 @@ function getCurrentMode() {
 }
 
 /**
- * Get all active (uncleared) causes.
+ * Get effective mode for a specific strategy instance.
  *
+ * Phase 4: Calculates MAX(globalMode, accountMode, symbolMode, instanceMode)
+ * This is THE function to use when deciding if an instance can trade.
+ *
+ * @param {Object} instance - Strategy instance
+ * @param {string} instance.id - Instance ID
+ * @param {string} instance.accountId - Account ID
+ * @param {Array<string>} instance.symbols - Symbols the instance trades
+ * @returns {Object} Effective mode with breakdown by scope
+ */
+function getEffectiveModeForInstance(instance) {
+  if (!instance || !instance.id || !instance.accountId) {
+    throw new Error('Instance must have id and accountId');
+  }
+
+  // Get causes for each scope
+  const globalCauses = getActiveCauses({ scope: SCOPES.GLOBAL });
+  const accountCauses = getActiveCauses({ scope: SCOPES.ACCOUNT, accountId: instance.accountId });
+  const instanceCauses = getActiveCauses({ scope: SCOPES.INSTANCE, instanceId: instance.id });
+
+  // Get symbol causes for all symbols the instance trades
+  const symbolCauses = [];
+  for (const symbol of (instance.symbols || [])) {
+    const causes = getActiveCauses({ scope: SCOPES.SYMBOL, symbol });
+    symbolCauses.push(...causes);
+  }
+
+  // Calculate mode for each scope
+  const globalMode = getMaxMode(globalCauses);
+  const accountMode = getMaxMode(accountCauses);
+  const symbolMode = getMaxMode(symbolCauses);
+  const instanceMode = getMaxMode(instanceCauses);
+
+  // Effective is the maximum across all scopes
+  const effectiveOrder = Math.max(
+    MODE_ORDER[globalMode],
+    MODE_ORDER[accountMode],
+    MODE_ORDER[symbolMode],
+    MODE_ORDER[instanceMode]
+  );
+
+  const effectiveMode = MODES[effectiveOrder];
+
+  return {
+    effective: effectiveMode,
+    byScope: {
+      global: globalMode,
+      account: accountMode,
+      symbol: symbolMode,
+      instance: instanceMode
+    },
+    causes: {
+      global: globalCauses,
+      account: accountCauses,
+      symbol: symbolCauses,
+      instance: instanceCauses
+    }
+  };
+}
+
+/**
+ * Get the maximum mode from a list of causes.
+ *
+ * @param {Array<Object>} causes - List of causes
+ * @returns {string} Maximum mode or 'normal' if no causes
+ */
+function getMaxMode(causes) {
+  if (!causes || causes.length === 0) {
+    return 'normal';
+  }
+
+  let maxOrder = 0;
+  for (const cause of causes) {
+    const order = MODE_ORDER[cause.mode];
+    if (order > maxOrder) {
+      maxOrder = order;
+    }
+  }
+
+  return MODES[maxOrder];
+}
+
+/**
+ * Get all active (uncleared) causes, optionally filtered by scope.
+ *
+ * Phase 4: Supports filtering by scope and scope_id (account/symbol/instance).
+ *
+ * @param {Object} [filter] - Optional filter
+ * @param {string} [filter.scope] - Scope type (global/account/symbol/instance)
+ * @param {string} [filter.accountId] - Account ID for account-scoped causes
+ * @param {string} [filter.symbol] - Symbol for symbol-scoped causes
+ * @param {string} [filter.instanceId] - Instance ID for instance-scoped causes
  * @returns {Array<Object>} Active causes with their details
  */
-function getActiveCauses() {
-  return db.query(`
+function getActiveCauses(filter = {}) {
+  let sql = `
     SELECT
       id,
       cause_key,
       mode,
+      scope,
+      account_id,
       source_module,
       detail,
       clear_condition,
       raised_at
     FROM mode_causes
     WHERE cleared_at IS NULL
-    ORDER BY raised_at ASC
-  `);
+  `;
+  const params = [];
+
+  // Filter by scope type
+  if (filter.scope) {
+    sql += ` AND scope = ?`;
+    params.push(filter.scope);
+  }
+
+  // Filter by account (for account-scoped or as context)
+  if (filter.accountId) {
+    sql += ` AND (scope = 'global' OR (scope = 'account' AND account_id = ?))`;
+    params.push(filter.accountId);
+  }
+
+  // Filter by symbol (Phase 4 extension - needs scope_id field)
+  // For now, symbol scope uses cause_key pattern
+  if (filter.symbol && filter.scope === SCOPES.SYMBOL) {
+    sql += ` AND cause_key LIKE ?`;
+    params.push(`%:${filter.symbol}:%`);
+  }
+
+  // Filter by instance (Phase 4 extension - needs scope_id field)
+  // For now, instance scope uses cause_key pattern
+  if (filter.instanceId && filter.scope === SCOPES.INSTANCE) {
+    sql += ` AND cause_key LIKE ?`;
+    params.push(`%:${filter.instanceId}:%`);
+  }
+
+  sql += ` ORDER BY raised_at ASC`;
+
+  return db.query(sql, params);
 }
 
 /**
@@ -108,15 +258,23 @@ function getCauses({ limit = 100, activeOnly = false } = {}) {
  * Idempotent: raising the same cause twice does not create a duplicate.
  * Automated triggers can only increase restriction.
  *
+ * Phase 4: Supports scope parameter to specify what the cause affects.
+ * - global: Affects all accounts (default for backwards compatibility)
+ * - account: Requires accountId - affects only that account
+ * - symbol: Affects trading of a specific symbol across all accounts
+ * - instance: Affects only a specific strategy instance
+ *
  * @param {Object} params - Cause parameters
  * @param {string} params.causeKey - Unique identifier for idempotency
  * @param {string} params.mode - Target mode: 'reduce_only' or 'wind_down'
  * @param {string} params.sourceModule - Module that raised the cause
  * @param {string} params.detail - Human-readable description
  * @param {string} params.clearCondition - What must be true to clear this cause
+ * @param {string} [params.scope='global'] - Scope: global/account/symbol/instance
+ * @param {string} [params.accountId] - Required for account scope
  * @returns {Object} Result with wasRaised and cause details
  */
-function raiseCause({ causeKey, mode, sourceModule, detail, clearCondition }) {
+function raiseCause({ causeKey, mode, sourceModule, detail, clearCondition, scope = 'global', accountId = null }) {
   if (!causeKey || typeof causeKey !== 'string') {
     throw new Error('causeKey is required and must be a string');
   }
@@ -131,6 +289,16 @@ function raiseCause({ causeKey, mode, sourceModule, detail, clearCondition }) {
 
   if (!clearCondition || typeof clearCondition !== 'string') {
     throw new Error('clearCondition is required and must be a string');
+  }
+
+  // Phase 4: Validate scope
+  if (!VALID_SCOPES.includes(scope)) {
+    throw new Error(`Invalid scope: ${scope}. Must be one of: ${VALID_SCOPES.join(', ')}`);
+  }
+
+  // Phase 4: Account scope requires accountId
+  if (scope === SCOPES.ACCOUNT && !accountId) {
+    throw new Error('accountId is required for account-scoped causes');
   }
 
   const now = clock.now();
@@ -150,7 +318,8 @@ function raiseCause({ causeKey, mode, sourceModule, detail, clearCondition }) {
       cause: {
         id: existing.id,
         causeKey,
-        mode: existing.mode
+        mode: existing.mode,
+        scope
       }
     };
   }
@@ -164,12 +333,14 @@ function raiseCause({ causeKey, mode, sourceModule, detail, clearCondition }) {
           source_module = ?,
           detail = ?,
           clear_condition = ?,
+          scope = ?,
+          account_id = ?,
           raised_at = ?,
           cleared_at = NULL,
           cleared_by = NULL,
           clear_reason = NULL
       WHERE cause_key = ?
-    `, [mode, sourceModule, detail || null, clearCondition, now, causeKey]);
+    `, [mode, sourceModule, detail || null, clearCondition, scope, accountId, now, causeKey]);
 
     return {
       wasRaised: true,
@@ -177,23 +348,27 @@ function raiseCause({ causeKey, mode, sourceModule, detail, clearCondition }) {
       cause: {
         id: existing.id,
         causeKey,
-        mode
+        mode,
+        scope,
+        accountId
       }
     };
   }
 
   // New cause
   const result = db.run(`
-    INSERT INTO mode_causes (cause_key, mode, source_module, detail, clear_condition, raised_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `, [causeKey, mode, sourceModule, detail || null, clearCondition, now]);
+    INSERT INTO mode_causes (cause_key, mode, source_module, detail, clear_condition, scope, account_id, raised_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `, [causeKey, mode, sourceModule, detail || null, clearCondition, scope, accountId, now]);
 
   return {
     wasRaised: true,
     cause: {
       id: result.lastInsertRowid,
       causeKey,
-      mode
+      mode,
+      scope,
+      accountId
     }
   };
 }
@@ -342,11 +517,23 @@ function clearAllCauses({ clearedBy, reason }) {
  *
  * Key rule: No condition ever blocks an exit (Standing Constraint 18).
  *
+ * Phase 4: When instance context is provided, uses effective mode across all scopes.
+ *
  * @param {string} action - 'open' or 'close'
+ * @param {Object} [instance] - Optional instance context for scoped check
  * @returns {Object} Result with allowed flag and current mode
  */
-function isActionAllowed(action) {
-  const mode = getCurrentMode();
+function isActionAllowed(action, instance = null) {
+  let mode;
+
+  if (instance) {
+    // Phase 4: Use effective mode for the instance
+    const effectiveResult = getEffectiveModeForInstance(instance);
+    mode = effectiveResult.effective;
+  } else {
+    // Global mode only
+    mode = getCurrentMode();
+  }
 
   if (action === 'close' || action === 'exit') {
     // Exits are NEVER blocked - Standing Constraint 18
@@ -507,6 +694,10 @@ module.exports = {
   getModeStatus,
   getModeHistory,
 
+  // Phase 4: Effective mode calculation
+  getEffectiveModeForInstance,
+  getMaxMode,
+
   // Mode mutations
   raiseCause,
   clearCause,
@@ -523,5 +714,9 @@ module.exports = {
   // Constants
   MODES,
   MODE_ORDER,
-  CAUSE_MODES
+  CAUSE_MODES,
+
+  // Phase 4: Scope constants
+  SCOPES,
+  VALID_SCOPES
 };

@@ -14,6 +14,7 @@
  */
 
 const clock = require('../core/clock');
+const resourceRegistry = require('../core/resource-registry');
 
 let running = false;
 let tickTimer = null;
@@ -70,7 +71,7 @@ function start(options) {
 function stop() {
   running = false;
   if (tickTimer !== null) {
-    clearTimeout(tickTimer);
+    resourceRegistry.clearTimeout(tickTimer);
     tickTimer = null;
   }
   onTick = null;
@@ -99,7 +100,7 @@ function scheduleTick() {
     delay = 0;
   }
 
-  tickTimer = setTimeout(executeTick, delay);
+  tickTimer = resourceRegistry.registerTimeout('scheduler-tick', executeTick, delay);
 }
 
 async function executeTick() {
@@ -215,7 +216,7 @@ async function runSimulated(options) {
 
   while (clock.now() < endTime && results.ticks.length < expectedTicks) {
     if (tickTimer) {
-      clearTimeout(tickTimer);
+      resourceRegistry.clearTimeout(tickTimer);
       tickTimer = null;
     }
     await executeTick();

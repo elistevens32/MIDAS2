@@ -228,4 +228,87 @@ router.post('/ibkr/test', (req, res) => {
   }
 });
 
+/**
+ * GET /health/readiness - System readiness status (public)
+ *
+ * Returns Paper/Live readiness status without authentication.
+ * Used for debugging and monitoring.
+ */
+router.get('/readiness', (req, res) => {
+  try {
+    const db = require('../src/core/db');
+    const { stateStore } = require('../src/core/state-store');
+
+    const database = db.getDb();
+
+    // Environment
+    const noTradeActive = process.env.MIDAS_NO_TRADE === 'true';
+    const liveEnabled = process.env.IBKR_LIVE_ENABLED === 'true';
+
+    // Mode causes
+    let activeCauses = 0;
+    try {
+      const result = database.prepare('SELECT COUNT(*) as count FROM mode_causes WHERE cleared_at IS NULL').get();
+      activeCauses = result.count;
+    } catch (e) { /* table may not exist */ }
+
+    // Instances
+    let enabledInstances = 0;
+    let promotedInstances = 0;
+    try {
+      const result = database.prepare(`
+        SELECT
+          SUM(CASE WHEN enabled = 1 THEN 1 ELSE 0 END) as enabled,
+          SUM(CASE WHEN promoted_at IS NOT NULL THEN 1 ELSE 0 END) as promoted
+        FROM strategy_instances
+      `).get();
+      enabledInstances = result.enabled || 0;
+      promotedInstances = result.promoted || 0;
+    } catch (e) { /* table may not exist */ }
+
+    // Isolation tests
+    let isolationPassed = false;
+    try {
+      const isolationState = database.prepare("SELECT value FROM system_state WHERE key = 'isolation_tests_passed'").get();
+      if (isolationState) {
+        const parsed = JSON.parse(isolationState.value);
+        isolationPassed = parsed.passed === true;
+      }
+    } catch (e) { /* state may not exist */ }
+
+    // IBKR connection from state store
+    const ibkrState = stateStore.getAll('ibkr') || {};
+    const ibkrConnected = ibkrState.connected || false;
+    const ibkrPort = parseInt(process.env.IBKR_PORT, 10) || 4002;
+    const paperConnected = ibkrConnected && ibkrPort === 4002;
+    const liveConnected = ibkrConnected && ibkrPort === 4001;
+
+    // Calculate readiness
+    const paperReady = !noTradeActive && paperConnected && isolationPassed && activeCauses === 0 && enabledInstances > 0;
+    const liveReady = !noTradeActive && liveEnabled && liveConnected && isolationPassed && activeCauses === 0 && promotedInstances > 0;
+
+    res.json({
+      paperReady,
+      liveReady,
+      checks: {
+        noTradeDisabled: !noTradeActive,
+        paperConnected,
+        liveEnabled,
+        liveConnected,
+        isolationPassed,
+        zeroCauses: activeCauses === 0,
+        enabledInstances,
+        promotedInstances
+      },
+      ibkrState: {
+        connected: ibkrConnected,
+        account: ibkrState.account,
+        port: ibkrPort
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 module.exports = router;

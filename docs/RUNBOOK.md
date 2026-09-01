@@ -15,6 +15,10 @@ Operational procedures for MIDAS alerts and incidents.
 | Disk space low | Warning | Monitoring | [Disk Space](#disk-space-low) |
 | Database integrity error | Critical | MIDAS | [Database Error](#database-integrity-error) |
 | Gateway not connected | Warning | MIDAS | [Gateway Down](#gateway-not-connected) |
+| Clock drift detected | Warning/Critical | MIDAS | [Clock Drift](#clock-drift-detected) |
+| Market data not live | Critical | MIDAS | [Market Data Delayed](#market-data-not-live) |
+| Account data stale | Critical | MIDAS | [Account Data Stale](#account-data-stale) |
+| Contract resolution failed | Error | MIDAS | [Contract Error](#contract-resolution-failed) |
 
 ---
 
@@ -318,6 +322,189 @@ sudo journalctl -u midas | grep -i "connected" | tail -5
 
 ---
 
+## Clock Drift Detected
+
+### What triggered it
+The system clock on the MIDAS server differs from the IBKR Gateway clock by more than the configured threshold.
+
+**Warning threshold:** 500ms drift
+**Alert threshold:** 2000ms drift (triggers `reduce_only` mode)
+
+### How to confirm
+```bash
+# Check MIDAS health endpoint
+curl -s http://localhost:3000/health | jq '.clockDrift'
+
+# Check system time vs NTP
+timedatectl status
+ntpq -p
+```
+
+### What to do
+1. Check if drift is transient or persistent:
+   ```bash
+   # Watch drift over time in MIDAS logs
+   sudo journalctl -u midas | grep -i "clock drift" | tail -20
+   ```
+
+2. If persistent, sync system clock:
+   ```bash
+   sudo systemctl restart systemd-timesyncd
+   # or if using ntpd:
+   sudo ntpdate -b pool.ntp.org
+   ```
+
+3. If IBKR Gateway clock is wrong, restart Gateway:
+   ```bash
+   sudo systemctl restart ibc-gateway
+   ```
+
+4. MIDAS will automatically exit `reduce_only` when drift returns to normal.
+
+### How to verify recovery
+```bash
+curl -s http://localhost:3000/health | jq '.clockDrift'
+# Should show drift below thresholds
+# Check trading mode returned to normal
+curl -s http://localhost:3000/api/controls/status | jq '.tradingMode'
+```
+
+---
+
+## Market Data Not Live
+
+### What triggered it
+IBKR is providing delayed or frozen market data instead of live data. This triggers immediate `reduce_only` mode.
+
+### How to confirm
+```bash
+# Check market data type in health
+curl -s http://localhost:3000/health | jq '.marketData'
+
+# Check MIDAS logs
+sudo journalctl -u midas | grep -i "market data type" | tail -10
+```
+
+### What to do
+1. Check IBKR market data subscription:
+   - Log into IBKR Account Management
+   - Verify market data subscriptions are active
+   - Check for any subscription expiration notices
+
+2. Check Gateway authentication:
+   ```bash
+   sudo journalctl -u ibc-gateway | grep -i "auth\|login" | tail -10
+   ```
+
+3. Restart Gateway to refresh data subscriptions:
+   ```bash
+   sudo systemctl restart ibc-gateway
+   # Wait for re-authentication
+   sleep 60
+   sudo systemctl restart midas
+   ```
+
+4. If problem persists, contact IBKR support about market data subscriptions.
+
+### How to verify recovery
+```bash
+curl -s http://localhost:3000/health | jq '.marketData.type'
+# Should show "LIVE"
+# Trading mode should return to normal
+```
+
+---
+
+## Account Data Stale
+
+### What triggered it
+Account equity and position data has not been updated within the staleness threshold (configured in `config/instruments.yaml`). This blocks position sizing and triggers `reduce_only` mode.
+
+### How to confirm
+```bash
+# Check account data age in health
+curl -s http://localhost:3000/health | jq '.account'
+
+# Check last update time
+sqlite3 /opt/midas/data/midas.db "SELECT * FROM account_snapshots ORDER BY taken_at DESC LIMIT 1;"
+```
+
+### What to do
+1. Check IBKR Gateway connection:
+   ```bash
+   sudo journalctl -u midas | grep -i "account" | tail -20
+   ```
+
+2. Check if account requests are being made:
+   ```bash
+   sudo journalctl -u midas | grep -i "reqAccountSummary\|reqPositions" | tail -10
+   ```
+
+3. Restart MIDAS to force account refresh:
+   ```bash
+   sudo systemctl restart midas
+   ```
+
+4. If account data still not updating, check Gateway connection (see [Gateway Down](#gateway-not-connected)).
+
+### How to verify recovery
+```bash
+curl -s http://localhost:3000/health | jq '.account.ageMs'
+# Should be less than staleness threshold
+# Trading mode should return to normal
+```
+
+---
+
+## Contract Resolution Failed
+
+### What triggered it
+MIDAS could not resolve a symbol from `config/instruments.yaml` to a valid IBKR contract. The symbol is refused for trading.
+
+**Causes:**
+- Symbol returns ambiguous results (multiple contracts)
+- Symbol not found in IBKR
+- Network/connection error during resolution
+
+### How to confirm
+```bash
+# Check contract resolution log
+curl -s http://localhost:3000/health | jq '.instruments'
+
+# Check database for resolution errors
+sqlite3 /opt/midas/data/midas.db "SELECT * FROM instruments WHERE con_id IS NULL;"
+```
+
+### What to do
+1. Check the specific error in logs:
+   ```bash
+   sudo journalctl -u midas | grep -i "contract\|ambiguous\|resolution" | tail -20
+   ```
+
+2. For ambiguous symbols, update `config/instruments.yaml` with more specific parameters:
+   ```yaml
+   SPY:
+     exchange: ARCA    # Be specific about exchange
+     currency: USD
+     secType: STK
+   ```
+
+3. Trigger contract re-resolution:
+   ```bash
+   sudo systemctl restart midas
+   ```
+
+4. If symbol is valid but not resolving, check IBKR Gateway connection.
+
+### How to verify recovery
+```bash
+# Check all instruments resolved
+sqlite3 /opt/midas/data/midas.db "SELECT symbol, con_id FROM instruments;"
+# All should have valid con_id values
+```
+
+---
+
 ## General Procedures
 
 ### Emergency Stop
@@ -352,4 +539,4 @@ If unable to resolve:
 
 ---
 
-*Last updated: Phase 3B*
+*Last updated: Phase 5*

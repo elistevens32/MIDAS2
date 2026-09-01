@@ -1,0 +1,63 @@
+<!-- Global Safety Switches (View-Only) -->
+<div class="card shadow mb-4">
+    <div class="card-header py-3 d-flex justify-content-between align-items-center">
+        <h6 class="m-0 font-weight-bold text-primary">
+            <i class="fas fa-lock mr-2"></i>Global Safety Switches
+        </h6>
+        <span class="badge badge-secondary view-only-badge">
+            <i class="fas fa-eye mr-1"></i>VIEW ONLY
+        </span>
+    </div>
+    <div class="card-body">
+        <p class="small text-muted mb-3">
+            These switches are <strong>not UI-toggleable</strong> by design.
+            They are the last line of defence and must be changed via environment variables.
+        </p>
+        <table class="table table-sm mb-0">
+            <tbody>
+                <tr>
+                    <td>
+                        <strong>MIDAS_NO_TRADE</strong>
+                        <br><small class="text-muted">Blocks all order submission</small>
+                    </td>
+                    <td class="text-right align-middle" id="switch-no-trade">
+                        <span class="badge badge-danger">true</span>
+                    </td>
+                </tr>
+                <tr>
+                    <td>
+                        <strong>IBKR_LIVE_ENABLED</strong>
+                        <br><small class="text-muted">Allows live IBKR connections</small>
+                    </td>
+                    <td class="text-right align-middle" id="switch-live-enabled">
+                        <span class="badge badge-secondary">false</span>
+                    </td>
+                </tr>
+                <tr>
+                    <td>
+                        <strong>MIDAS_FORCE_ALL_PAPER</strong>
+                        <br><small class="text-muted">Routes all orders to paper</small>
+                    </td>
+                    <td class="text-right align-middle" id="switch-force-paper">
+                        <span class="badge badge-secondary">false</span>
+                    </td>
+                </tr>
+                <tr>
+                    <td>
+                        <strong>Read-Only API Mode</strong>
+                        <br><small class="text-muted">IBKR Gateway setting</small>
+                    </td>
+                    <td class="text-right align-middle" id="switch-read-only">
+                        <span class="badge badge-secondary">unknown</span>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+        <hr>
+        <p class="small text-muted mb-0">
+            <i class="fas fa-info-circle mr-1"></i>
+            To change these values, edit <code>.env</code> and restart the application,
+            or use the IBKR Gateway settings for Read-Only mode.
+        </p>
+    </div>
+</div>

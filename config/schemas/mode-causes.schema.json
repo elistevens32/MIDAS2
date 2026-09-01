@@ -1,0 +1,38 @@
+{
+  "$id": "mode-causes.schema.json",
+  "title": "MIDAS Mode Cause Scope Registry",
+  "description": "Defines scope (global vs account) for each mode cause type",
+  "type": "object",
+  "required": ["mode_causes"],
+  "properties": {
+    "mode_causes": {
+      "type": "object",
+      "description": "Map of mode cause type to scope configuration",
+      "additionalProperties": {
+        "$ref": "#/$defs/modeCause"
+      }
+    }
+  },
+  "$defs": {
+    "modeCause": {
+      "type": "object",
+      "required": ["scope", "description", "default_mode"],
+      "properties": {
+        "scope": {
+          "type": "string",
+          "description": "Whether this cause affects all accounts or just one",
+          "enum": ["global", "account"]
+        },
+        "description": {
+          "type": "string",
+          "description": "Human-readable description of the cause"
+        },
+        "default_mode": {
+          "type": "string",
+          "description": "Default trading mode when this cause is active",
+          "enum": ["alert", "reduce_only", "wind_down", "halt"]
+        }
+      }
+    }
+  }
+}

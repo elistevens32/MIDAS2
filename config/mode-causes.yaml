@@ -1,0 +1,244 @@
+# yaml-language-server: $schema=schemas/mode-causes.schema.json
+#
+# Mode Cause Scope Registry - Phase 4 Multi-Account
+#
+# Defines the scope for each mode cause type:
+# - global: Affects every account
+# - account: Affects only the specific account
+# - symbol: Affects one symbol across all accounts
+# - instance: Affects only a specific strategy instance
+#
+# CRITICAL: Global causes can only be set by global-level code (system startup,
+# market data feeds). Account-scoped causes are set by account-specific code
+# (broker connections, order handling, reconciliation).
+#
+# Phase 4 effective mode calculation:
+# effectiveMode(instance) = MAX(globalMode, accountMode, symbolMode, instanceMode)
+#
+# A cause with no registry entry fails at raise time (Phase 4 requirement).
+#
+# Mode cause escalation:
+# - reduce_only: No new positions, can close existing
+# - wind_down: Close all positions, then halt
+# - halt: Stop all trading immediately
+
+mode_causes:
+  # ============================================================================
+  # GLOBAL CAUSES
+  # ============================================================================
+  # These affect ALL accounts when raised. Typically infrastructure-level issues
+  # that compromise the integrity of the entire system.
+
+  # Market data issues - affects pricing for all accounts
+  stale_market_data:
+    scope: global
+    description: "Market data feed is stale or unavailable"
+    default_mode: reduce_only
+
+  market_data_gap:
+    scope: global
+    description: "Gap detected in market data sequence"
+    default_mode: alert
+
+  # System-level issues
+  event_loop_blocked:
+    scope: global
+    description: "Node.js event loop is blocked beyond threshold"
+    default_mode: alert
+
+  database_error:
+    scope: global
+    description: "Critical database operation failed"
+    default_mode: halt
+
+  # Routing issues - Phase 5
+  routing_mismatch:
+    scope: global
+    description: "Order routing mismatch detected - MIDAS defect"
+    default_mode: reduce_only
+
+  routing_violation:
+    scope: global
+    description: "Critical routing violation at adapter boundary"
+    default_mode: reduce_only
+
+  system_clock_drift:
+    scope: global
+    description: "System clock has drifted beyond acceptable threshold"
+    default_mode: reduce_only
+
+  # Scheduled system events
+  maintenance_window:
+    scope: global
+    description: "Scheduled maintenance period"
+    default_mode: wind_down
+
+  market_close_pending:
+    scope: global
+    description: "Market close approaching, wind down all positions"
+    default_mode: wind_down
+
+  # ============================================================================
+  # ACCOUNT-SCOPED CAUSES
+  # ============================================================================
+  # These only affect the specific account that raised them. Issues with one
+  # account should not impact trading on other accounts.
+
+  # Broker connection issues - per account
+  connection_lost:
+    scope: account
+    description: "IBKR connection lost for this account"
+    default_mode: reduce_only
+
+  reconnect_failed:
+    scope: account
+    description: "Failed to reconnect after connection loss"
+    default_mode: halt
+
+  gateway_restart:
+    scope: account
+    description: "TWS/Gateway restarted for this account"
+    default_mode: alert
+
+  # Order handling issues - per account
+  order_rejected:
+    scope: account
+    description: "Order was rejected by IBKR"
+    default_mode: alert
+
+  fill_mismatch:
+    scope: account
+    description: "Fill data does not match expected order"
+    default_mode: alert
+
+  consecutive_errors:
+    scope: account
+    description: "Multiple consecutive errors in order handling"
+    default_mode: reduce_only
+
+  # Position and reconciliation - per account
+  genuine_reconciliation_break:
+    scope: account
+    description: "Position mismatch that cannot be explained"
+    default_mode: reduce_only
+
+  position_mismatch_timing:
+    scope: account
+    description: "Position mismatch likely due to timing (expected to resolve)"
+    default_mode: alert
+
+  cash_mismatch:
+    scope: account
+    description: "Cash balance mismatch detected"
+    default_mode: alert
+
+  naked_position:
+    scope: account
+    description: "Position exists without corresponding strategy instance"
+    default_mode: reduce_only
+
+  # Order management - per account
+  protective_order_stuck:
+    scope: account
+    description: "Stop-loss or protective order cannot be placed/updated"
+    default_mode: reduce_only
+
+  kill_switch_failed:
+    scope: account
+    description: "Emergency kill switch failed to execute"
+    default_mode: halt
+
+  pacer_backlog:
+    scope: account
+    description: "Order pacer has excessive backlog"
+    default_mode: alert
+
+  queue_depth_exceeded:
+    scope: account
+    description: "Order queue depth exceeded threshold"
+    default_mode: alert
+
+  journal_ambiguity:
+    scope: account
+    description: "Order journal has ambiguous state"
+    default_mode: alert
+
+  # Account-specific limits
+  buying_power_low:
+    scope: account
+    description: "Account buying power below threshold"
+    default_mode: reduce_only
+
+  margin_call:
+    scope: account
+    description: "Margin call received for this account"
+    default_mode: halt
+
+  daily_loss_limit:
+    scope: account
+    description: "Daily loss limit reached for this account"
+    default_mode: wind_down
+
+  # Strategy-level issues (account-scoped because strategies are per-account)
+  strategy_error:
+    scope: account
+    description: "Strategy threw an unhandled error"
+    default_mode: alert
+
+  # ============================================================================
+  # SYMBOL-SCOPED CAUSES (Phase 4)
+  # ============================================================================
+  # These affect trading of a specific symbol across all accounts.
+  # Typically used for instrument-level issues.
+
+  bar_correction:
+    scope: symbol
+    description: "Bar data correction detected for symbol"
+    default_mode: reduce_only
+
+  adjustment_divergence:
+    scope: symbol
+    description: "Split/dividend adjustment divergence detected"
+    default_mode: reduce_only
+
+  symbol_halted:
+    scope: symbol
+    description: "Symbol trading halted by exchange"
+    default_mode: reduce_only
+
+  stale_quote:
+    scope: symbol
+    description: "Quote data is stale for symbol"
+    default_mode: alert
+
+  # ============================================================================
+  # INSTANCE-SCOPED CAUSES (Phase 4)
+  # ============================================================================
+  # These affect only a specific strategy instance.
+  # The finest granularity of mode control.
+
+  circuit_breaker_trip:
+    scope: instance
+    description: "Strategy instance circuit breaker tripped"
+    default_mode: reduce_only
+
+  instance_error:
+    scope: instance
+    description: "Strategy instance threw an error"
+    default_mode: alert
+
+  warmup_incomplete:
+    scope: instance
+    description: "Strategy instance warmup not complete"
+    default_mode: reduce_only
+
+  max_positions_reached:
+    scope: instance
+    description: "Strategy instance at max concurrent positions"
+    default_mode: reduce_only
+
+  # Legacy account-scoped cause (keeping for backwards compatibility)
+  circuit_breaker_open:
+    scope: account
+    description: "Account-level circuit breaker has opened (legacy)"
+    default_mode: reduce_only

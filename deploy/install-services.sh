@@ -150,6 +150,25 @@ systemctl enable midas.service
 success "Enabled midas.service"
 
 # -----------------------------------------------------------------------------
+# Install cron jobs
+# -----------------------------------------------------------------------------
+echo ""
+info "Installing cron jobs..."
+
+if [ -d "$SCRIPT_DIR/cron.d" ] && [ -f "$SCRIPT_DIR/cron.d/midas-monitoring" ]; then
+    cp "$SCRIPT_DIR/cron.d/midas-monitoring" /etc/cron.d/
+    chmod 644 /etc/cron.d/midas-monitoring
+    success "Installed midas-monitoring cron jobs"
+
+    echo "  - Replica freshness check: every 5 minutes"
+    echo "  - Database snapshot: daily at 03:00 UTC"
+    echo "  - Backup cleanup: weekly on Sundays at 04:00 UTC"
+    echo "  - Disk space check: every 15 minutes"
+else
+    warn "Cron configuration not found at $SCRIPT_DIR/cron.d/midas-monitoring"
+fi
+
+# -----------------------------------------------------------------------------
 # Verify
 # -----------------------------------------------------------------------------
 echo ""
