@@ -1,0 +1,191 @@
+<!-- 5.5 Order Lifecycle Timeline - Slippage Intervals -->
+<!-- Shows where latency lives: decision→submit (MIDAS), submit→ack (network), ack→fill (market) -->
+<div class="card shadow mb-4">
+    <div class="card-header py-3 d-flex justify-content-between align-items-center">
+        <h6 class="m-0 font-weight-bold text-primary">
+            <i class="fas fa-stopwatch mr-2"></i>Order Lifecycle Intervals
+        </h6>
+        <span class="badge badge-info" id="lifecycle-sample-count">0 samples</span>
+    </div>
+    <div class="card-body">
+        <p class="small text-muted mb-3">
+            Timestamps decomposed into three intervals. Rising decision→submit p99 signals MIDAS degradation.
+        </p>
+
+        <!-- Current Cycle Timeline (if in progress) -->
+        <div id="current-lifecycle" class="mb-4 d-none">
+            <h6 class="small font-weight-bold text-uppercase text-muted mb-2">Current Cycle</h6>
+            <div class="lifecycle-timeline">
+                <div class="d-flex justify-content-between align-items-center">
+                    <div class="lifecycle-point">
+                        <div class="lifecycle-label">Decision</div>
+                        <div class="lifecycle-price" id="current-decision-price">--</div>
+                        <div class="lifecycle-time" id="current-decision-time">--</div>
+                    </div>
+                    <div class="lifecycle-interval">
+                        <div class="interval-line"></div>
+                        <div class="interval-label" id="current-decision-submit">-- ms</div>
+                        <div class="interval-desc text-muted">MIDAS</div>
+                    </div>
+                    <div class="lifecycle-point">
+                        <div class="lifecycle-label">Submit</div>
+                        <div class="lifecycle-price" id="current-submit-price">--</div>
+                        <div class="lifecycle-time" id="current-submit-time">--</div>
+                    </div>
+                    <div class="lifecycle-interval">
+                        <div class="interval-line"></div>
+                        <div class="interval-label" id="current-submit-ack">-- ms</div>
+                        <div class="interval-desc text-muted">Network</div>
+                    </div>
+                    <div class="lifecycle-point">
+                        <div class="lifecycle-label">Ack</div>
+                        <div class="lifecycle-price" id="current-ack-price">--</div>
+                        <div class="lifecycle-time" id="current-ack-time">--</div>
+                    </div>
+                    <div class="lifecycle-interval">
+                        <div class="interval-line"></div>
+                        <div class="interval-label" id="current-ack-fill">-- ms</div>
+                        <div class="interval-desc text-muted">Market</div>
+                    </div>
+                    <div class="lifecycle-point">
+                        <div class="lifecycle-label">Fill</div>
+                        <div class="lifecycle-price" id="current-fill-price">--</div>
+                        <div class="lifecycle-time" id="current-fill-time">--</div>
+                    </div>
+                </div>
+                <div class="mt-2 text-center">
+                    <span class="badge badge-secondary" id="current-total-slippage">Total slippage: --</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Aggregate Statistics -->
+        <h6 class="small font-weight-bold text-uppercase text-muted mb-2">Aggregate Statistics</h6>
+        <div class="table-responsive">
+            <table class="table table-sm table-bordered mb-0">
+                <thead class="thead-light">
+                    <tr>
+                        <th>Interval</th>
+                        <th class="text-center">p50</th>
+                        <th class="text-center">p99</th>
+                        <th class="text-center">Slow Means</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>
+                            <span class="text-primary font-weight-bold">Decision → Submit</span>
+                            <br><small class="text-muted">MIDAS overhead</small>
+                        </td>
+                        <td class="text-center" id="decision-submit-p50">-- ms</td>
+                        <td class="text-center" id="decision-submit-p99">-- ms</td>
+                        <td class="small">Pacer queue, journal write, or order construction</td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <span class="text-warning font-weight-bold">Submit → Ack</span>
+                            <br><small class="text-muted">Network + Gateway</small>
+                        </td>
+                        <td class="text-center" id="submit-ack-p50">-- ms</td>
+                        <td class="text-center" id="submit-ack-p99">-- ms</td>
+                        <td class="small">Network latency or Gateway processing</td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <span class="text-success font-weight-bold">Ack → Fill</span>
+                            <br><small class="text-muted">Market execution</small>
+                        </td>
+                        <td class="text-center" id="ack-fill-p50">-- ms</td>
+                        <td class="text-center" id="ack-fill-p99">-- ms</td>
+                        <td class="small">Market conditions or limit price too far</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Slippage Summary -->
+        <div class="row mt-3">
+            <div class="col-md-4">
+                <div class="card bg-light">
+                    <div class="card-body py-2 text-center">
+                        <div class="small text-muted">Avg Slippage (cents)</div>
+                        <div class="h5 mb-0" id="avg-slippage-cents">--</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card bg-light">
+                    <div class="card-body py-2 text-center">
+                        <div class="small text-muted">Avg Slippage (bps)</div>
+                        <div class="h5 mb-0" id="avg-slippage-bps">--</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card bg-light">
+                    <div class="card-body py-2 text-center">
+                        <div class="small text-muted">Total Latency p50</div>
+                        <div class="h5 mb-0" id="total-latency-p50">-- ms</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Trend Indicator -->
+        <div id="latency-trend" class="alert alert-secondary mt-3 mb-0 d-none">
+            <i class="fas fa-chart-line mr-2"></i>
+            <span id="latency-trend-text">No trend data yet</span>
+        </div>
+    </div>
+</div>
+
+<style>
+.lifecycle-timeline {
+    background: #f8f9fc;
+    border-radius: 0.35rem;
+    padding: 1rem;
+}
+.lifecycle-point {
+    text-align: center;
+    min-width: 80px;
+}
+.lifecycle-label {
+    font-weight: bold;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    color: #5a5c69;
+}
+.lifecycle-price {
+    font-family: monospace;
+    font-size: 0.9rem;
+}
+.lifecycle-time {
+    font-size: 0.7rem;
+    color: #858796;
+}
+.lifecycle-interval {
+    flex: 1;
+    text-align: center;
+    position: relative;
+    min-width: 60px;
+}
+.interval-line {
+    height: 2px;
+    background: linear-gradient(to right, #4e73df, #1cc88a);
+    margin: 0 10px;
+    position: relative;
+    top: 12px;
+}
+.interval-label {
+    font-weight: bold;
+    font-size: 0.85rem;
+    background: white;
+    padding: 0 4px;
+    display: inline-block;
+    position: relative;
+    z-index: 1;
+}
+.interval-desc {
+    font-size: 0.65rem;
+}
+</style>
