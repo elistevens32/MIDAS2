@@ -934,6 +934,219 @@ router.post('/test-notification', async (req, res) => {
   }
 });
 
+// ═══════════════════════════════════════════════════════════════════════════
+// HARNESS ENDPOINTS - Phase 2.3
+// ═══════════════════════════════════════════════════════════════════════════
+
+// Load harness module for initial state creation
+let testHarness;
+try {
+  testHarness = require('../src/strategies/test-harness');
+} catch (err) {
+  testHarness = null;
+}
+
+/**
+ * Start the test harness.
+ *
+ * CRITICAL: This endpoint writes to strategy_state ONLY.
+ * It NEVER invokes the strategy. The strategy is a pure function.
+ *
+ * POST /controls/harness/start
+ * Body: { seed?: string, cooldownMs?: number, flipEveryN?: number, ... }
+ */
+router.post('/harness/start', (req, res) => {
+  try {
+    const user = getUserInfo(req);
+    const database = db.getDb();
+    const { seed, cooldownMs, flipEveryN, stateTimeoutMs, noNewCyclesBeforeCloseMin, forceCloseBeforeCloseMin } = req.body;
+
+    if (!testHarness) {
+      return res.status(500).json({ error: 'Test harness module not available' });
+    }
+
+    // Check if harness is already running
+    const existing = database.prepare(`
+      SELECT * FROM strategy_state WHERE strategy_name = 'test-harness'
+    `).get();
+
+    if (existing) {
+      const state = JSON.parse(existing.state_json);
+      if (state.phase !== 'IDLE' && state.phase !== 'STUCK' && state.phase !== 'SESSION_END') {
+        return res.status(409).json({
+          error: 'Harness already running',
+          phase: state.phase,
+          cycleNumber: state.cycleNumber
+        });
+      }
+    }
+
+    // Create initial state
+    const initialState = testHarness.createInitialState({
+      seed: seed || `harness-${Date.now()}`,
+      timestamp: Date.now(),
+      cooldownMs,
+      flipEveryN,
+      stateTimeoutMs,
+      noNewCyclesBeforeCloseMin,
+      forceCloseBeforeCloseMin
+    });
+
+    // Write to strategy_state
+    database.prepare(`
+      INSERT OR REPLACE INTO strategy_state (strategy_name, state_json, updated_at)
+      VALUES ('test-harness', ?, ?)
+    `).run(JSON.stringify(initialState), Date.now());
+
+    // Log the action
+    logControlAction(database, {
+      actor: user,
+      action: 'harness-start',
+      target: 'test-harness',
+      previousState: existing ? 'stopped' : 'none',
+      newState: 'IDLE',
+      reason: `Started with seed: ${initialState.seed}`,
+      result: 'success'
+    });
+
+    console.log(`[Harness] Started by ${user} with seed: ${initialState.seed}`);
+
+    res.json({
+      success: true,
+      message: 'Harness started',
+      state: initialState
+    });
+  } catch (err) {
+    console.error('Harness start error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * Stop the test harness.
+ *
+ * CRITICAL: This endpoint writes to strategy_state ONLY.
+ * Setting phase to STUCK will halt the harness.
+ *
+ * POST /controls/harness/stop
+ * Body: { reason?: string }
+ */
+router.post('/harness/stop', (req, res) => {
+  try {
+    const user = getUserInfo(req);
+    const database = db.getDb();
+    const { reason } = req.body;
+
+    // Get current state
+    const existing = database.prepare(`
+      SELECT * FROM strategy_state WHERE strategy_name = 'test-harness'
+    `).get();
+
+    if (!existing) {
+      return res.status(404).json({ error: 'Harness not found' });
+    }
+
+    const state = JSON.parse(existing.state_json);
+    const previousPhase = state.phase;
+
+    // Mark as stopped (set to STUCK with manual stop reason)
+    const stoppedState = {
+      ...state,
+      phase: 'STUCK',
+      phaseEnteredAt: Date.now(),
+      lastOutcome: 'manual_stop',
+      stuckInPhase: previousPhase
+    };
+
+    database.prepare(`
+      UPDATE strategy_state SET state_json = ?, updated_at = ?
+      WHERE strategy_name = 'test-harness'
+    `).run(JSON.stringify(stoppedState), Date.now());
+
+    // Log the action
+    logControlAction(database, {
+      actor: user,
+      action: 'harness-stop',
+      target: 'test-harness',
+      previousState: previousPhase,
+      newState: 'STUCK',
+      reason: reason || 'Manual stop',
+      result: 'success'
+    });
+
+    console.log(`[Harness] Stopped by ${user}, was in phase: ${previousPhase}`);
+
+    res.json({
+      success: true,
+      message: 'Harness stopped',
+      previousPhase,
+      cycleNumber: state.cycleNumber
+    });
+  } catch (err) {
+    console.error('Harness stop error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * Get test harness status.
+ *
+ * GET /controls/harness/status
+ */
+router.get('/harness/status', (req, res) => {
+  try {
+    const database = db.getDb();
+
+    const existing = database.prepare(`
+      SELECT * FROM strategy_state WHERE strategy_name = 'test-harness'
+    `).get();
+
+    if (!existing) {
+      return res.json({
+        running: false,
+        message: 'Harness not initialized'
+      });
+    }
+
+    const state = JSON.parse(existing.state_json);
+    const isRunning = state.phase !== 'STUCK' && state.phase !== 'SESSION_END';
+
+    // Get cycle history if available
+    let recentCycles = [];
+    try {
+      recentCycles = database.prepare(`
+        SELECT * FROM control_cycles
+        WHERE strategy_name = 'test-harness'
+        ORDER BY cycle_number DESC
+        LIMIT 10
+      `).all();
+    } catch (e) { /* table may not exist */ }
+
+    res.json({
+      running: isRunning,
+      phase: state.phase,
+      cycleNumber: state.cycleNumber,
+      seed: state.seed,
+      direction: state.direction,
+      isFlip: state.isFlip,
+      lastOutcome: state.lastOutcome,
+      phaseEnteredAt: state.phaseEnteredAt,
+      updatedAt: existing.updated_at,
+      config: {
+        cooldownMs: state.cooldownMs,
+        flipEveryN: state.flipEveryN,
+        stateTimeoutMs: state.stateTimeoutMs,
+        noNewCyclesBeforeCloseMin: state.noNewCyclesBeforeCloseMin,
+        forceCloseBeforeCloseMin: state.forceCloseBeforeCloseMin
+      },
+      recentCycles
+    });
+  } catch (err) {
+    console.error('Harness status error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 /**
  * Log a control action to the audit trail.
  */
