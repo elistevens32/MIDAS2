@@ -2,19 +2,24 @@
 'use strict';
 
 /**
- * Harness Integration Test Runner - Phase 3
+ * Harness Integration Test Runner - Phase 2.5
  *
- * Runs the control strategy harness integration tests:
- * - 3.1: Record MIDAS_NO_TRADE disable
- * - 3.2a: Smoke test (one cycle)
- * - 3.2b: Tight-stop scenario (10 cycles at 0.05%)
- * - 3.3: Stage 1 (continuous run)
- * - 3.5: Re-enable MIDAS_NO_TRADE
+ * REWRIT for Phase 2.5: This script DOES NOT DRIVE EXECUTION.
+ *
+ * The Control Strategy is a normal instance evaluated by session-runner.js.
+ * This script only:
+ * 1. Configures the instance (smoke, tight-stop, stage1 are CONFIG, not modes)
+ * 2. Enables the instance
+ * 3. Observes results by polling control_cycles
+ *
+ * REQUIRES: MIDAS server running with session-runner active.
  *
  * Usage:
  *   node scripts/run-harness-integration.js smoke
  *   node scripts/run-harness-integration.js tight-stop
- *   node scripts/run-harness-integration.js stage1
+ *   node scripts/run-harness-integration.js stage1 [minutes]
+ *   node scripts/run-harness-integration.js status
+ *   node scripts/run-harness-integration.js stop
  */
 
 const path = require('path');
@@ -29,10 +34,11 @@ const db = require('../src/core/db');
 const dbPath = process.env.MIDAS_DB_PATH || path.join(__dirname, '..', 'data', 'midas.db');
 db.initDb({ path: dbPath });
 
-const { getRunner, resetRunner } = require('../src/control/harness-runner');
+const harnessCli = require('../src/control/harness-cli');
 const clock = require('../src/core/clock');
 
 const ACTOR = 'integration-test';
+const POLL_INTERVAL_MS = 5000;
 
 /**
  * Record control action in database.
@@ -53,293 +59,313 @@ function recordControlAction(action, target, previousState, newState, reason) {
 }
 
 /**
- * 3.1: Record MIDAS_NO_TRADE disable.
+ * Wait for cycles to complete by polling control_cycles.
+ *
+ * @param {number} targetCycles - Number of cycles to wait for
+ * @param {number} startCycleNumber - Starting cycle number
+ * @param {number} timeoutMs - Maximum wait time
+ * @returns {Object} Result
  */
-function recordNoTradeDisable() {
-  console.log('\n=== 3.1: Recording MIDAS_NO_TRADE Disable ===\n');
+async function waitForCycles(targetCycles, startCycleNumber, timeoutMs) {
+  const startTime = Date.now();
+  let lastReported = startCycleNumber;
 
-  const currentValue = process.env.MIDAS_NO_TRADE;
+  while (Date.now() - startTime < timeoutMs) {
+    const cycles = harnessCli.getCycles({ limit: targetCycles + 5 });
+    const newCycles = cycles.filter(c => c.cycle_number > startCycleNumber);
 
-  recordControlAction(
-    'disable-no-trade',
-    'MIDAS_NO_TRADE',
-    currentValue || 'true',
-    'false',
-    'Phase 3 integration testing - allowing paper trading for harness validation'
-  );
+    if (newCycles.length > lastReported - startCycleNumber) {
+      const latest = newCycles[0];
+      console.log(`  Cycle ${latest.cycle_number}: ${latest.outcome}`);
+      lastReported = latest.cycle_number;
+    }
 
-  // Set for this session
-  process.env.MIDAS_NO_TRADE = 'false';
+    if (newCycles.length >= targetCycles) {
+      return {
+        success: true,
+        cycles: newCycles,
+        elapsed: Date.now() - startTime
+      };
+    }
 
-  console.log('MIDAS_NO_TRADE disabled for this session');
-  console.log('Note: .env file not modified - change is session-scoped\n');
+    await new Promise(resolve => setTimeout(resolve, POLL_INTERVAL_MS));
+  }
 
-  return true;
+  return {
+    success: false,
+    error: 'Timeout waiting for cycles',
+    cyclesCompleted: harnessCli.getCycles({ limit: 1 })[0]?.cycle_number - startCycleNumber || 0
+  };
 }
 
 /**
- * 3.2a: Run smoke test (one cycle).
+ * Smoke test configuration.
+ *
+ * Enables the instance with fast settings, waits for ONE cycle.
  */
 async function runSmokeTest() {
-  console.log('\n=== 3.2a: Smoke Test (One Cycle) ===\n');
+  console.log('\n=== Smoke Test (One Cycle) ===\n');
+  console.log('NOTE: Requires MIDAS server running with session-runner active.\n');
 
-  resetRunner();
-  const runner = getRunner({
-    instanceId: 'harness-SPY',
-    accountId: process.env.IBKR_PAPER_ACCOUNT_ID || 'DUT059793',
-    symbol: 'SPY',
-    quantity: 1
-  });
+  const status = harnessCli.getStatus();
+  const startCycleNumber = status.harnessState?.cycleNumber || 0;
 
-  // Start harness
-  const startResult = runner.start({
+  // Initialize with smoke test config
+  harnessCli.initializeState({
     seed: `smoke-${Date.now()}`,
-    cooldownMs: 1000, // Fast cooldown for testing
-    flipEveryN: 5,
-    stateTimeoutMs: 60000
+    runId: `smoke-${Date.now()}`,
+    cooldownMs: 1000  // Fast cooldown for smoke test
   });
 
-  console.log('Harness started:', startResult.seed);
+  // Enable the instance
+  harnessCli.enable();
 
-  try {
-    // Run one cycle
-    const result = await runner.runOneCycle();
+  recordControlAction('smoke-test-start', 'harness', 'disabled', 'enabled',
+    'Smoke test - waiting for 1 cycle');
 
+  console.log('Instance enabled. Waiting for session-runner to evaluate...');
+  console.log('(Cycles should appear as bars close)\n');
+
+  // Wait for 1 cycle (timeout after 5 minutes)
+  const result = await waitForCycles(1, startCycleNumber, 5 * 60 * 1000);
+
+  // Disable after test
+  harnessCli.disable('smoke-test-complete');
+
+  if (result.success) {
+    const cycle = result.cycles[0];
     console.log('\n--- Smoke Test Result ---');
-    console.log('Success:', result.success);
-    console.log('Outcome:', result.outcome);
-    console.log('Evaluations:', result.evaluations);
+    console.log('Success:', true);
+    console.log('Outcome:', cycle.outcome);
+    console.log('Direction:', cycle.direction);
+    console.log('Checks passed:', cycle.checksPassed?.length || 0);
+    console.log('Checks failed:', cycle.checksFailed?.length || 0);
 
-    if (result.success) {
-      console.log('\n✓ SMOKE TEST PASSED');
-
-      // Get cycle record for check verification
-      const database = db.getDb();
-      const cycle = database.prepare(`
-        SELECT * FROM control_cycles WHERE instance_id = ?
-        ORDER BY id DESC LIMIT 1
-      `).get('harness-SPY');
-
-      if (cycle) {
-        console.log('\nCycle record:');
-        console.log('  Direction:', cycle.direction);
-        console.log('  Outcome:', cycle.outcome);
-        console.log('  Checks passed:', cycle.checks_passed);
-        console.log('  Checks failed:', cycle.checks_failed);
-      }
-
-      recordControlAction(
-        'smoke-test',
-        'harness',
-        null,
-        'passed',
-        `One cycle completed: ${result.outcome}`
-      );
-
-      return true;
-    } else {
-      console.log('\n✗ SMOKE TEST FAILED');
-      console.log('Error:', result.error);
-
-      recordControlAction(
-        'smoke-test',
-        'harness',
-        null,
-        'failed',
-        result.error
-      );
-
-      return false;
+    if (cycle.checksFailed?.length > 0) {
+      console.log('Failed checks:', cycle.checksFailed);
     }
-  } finally {
-    runner.stop('smoke-test-complete');
+
+    recordControlAction('smoke-test', 'harness', null, 'passed',
+      `One cycle completed: ${cycle.outcome}`);
+
+    console.log('\n✓ SMOKE TEST PASSED\n');
+    return true;
+  } else {
+    console.log('\n✗ SMOKE TEST FAILED');
+    console.log('Error:', result.error);
+
+    recordControlAction('smoke-test', 'harness', null, 'failed', result.error);
+    return false;
   }
 }
 
 /**
- * 3.2b: Run tight-stop scenario.
+ * Tight-stop scenario configuration.
+ *
+ * Configures 0.05% stop offset and waits for 10 cycles.
+ * Verifies no entry_failed outcomes (proves entryFilled persists).
  */
 async function runTightStopScenario() {
-  console.log('\n=== 3.2b: Tight-Stop Scenario (0.05% stop) ===\n');
+  console.log('\n=== Tight-Stop Scenario (0.05% stop, 10 cycles) ===\n');
+  console.log('NOTE: Requires MIDAS server running with session-runner active.\n');
 
-  resetRunner();
-  const runner = getRunner({
-    instanceId: 'harness-SPY',
-    accountId: process.env.IBKR_PAPER_ACCOUNT_ID || 'DUT059793',
-    symbol: 'SPY',
-    quantity: 1
-  });
+  const status = harnessCli.getStatus();
+  const startCycleNumber = status.harnessState?.cycleNumber || 0;
 
-  // Start harness with tight stops
-  const startResult = runner.start({
+  // Initialize with tight-stop config
+  harnessCli.initializeState({
     seed: `tight-stop-${Date.now()}`,
-    cooldownMs: 1000, // Fast cooldown
-    flipEveryN: 5,
-    stateTimeoutMs: 60000,
-    stopOffsetPercent: 0.0005 // 0.05% - very tight
+    runId: `tight-stop-${Date.now()}`,
+    cooldownMs: 1000
   });
 
-  console.log('Harness started with 0.05% stop offset');
-  console.log('Seed:', startResult.seed);
+  // Enable with tight stop offset
+  harnessCli.enable({
+    stopOffsetPercent: 0.0005  // 0.05% - very tight
+  });
 
-  try {
-    // Run 10 cycles
-    const result = await runner.runCycles(10);
+  recordControlAction('tight-stop-start', 'harness', 'disabled', 'enabled',
+    'Tight-stop scenario - 0.05% stop offset');
 
-    console.log('\n--- Tight-Stop Results ---');
-    console.log('Total cycles:', result.totalCycles);
-    console.log('Successful:', result.successful);
-    console.log('Outcomes:', result.outcomes);
+  console.log('Instance enabled with 0.05% stop offset.');
+  console.log('Waiting for 10 cycles...\n');
 
-    // Verify all outcomes are stopped_out (not entry_failed)
-    const hasEntryFailed = result.outcomes['entry_failed'] > 0;
-    const hasStoppedOut = result.outcomes['stopped_out'] > 0 || result.outcomes['completed'] > 0;
+  // Wait for 10 cycles (timeout after 30 minutes)
+  const result = await waitForCycles(10, startCycleNumber, 30 * 60 * 1000);
 
-    if (!hasEntryFailed && result.successful > 0) {
+  // Disable and restore normal config
+  harnessCli.disable('tight-stop-complete');
+  harnessCli.enable({ stopOffsetPercent: 0.02 });
+  harnessCli.disable('config-restored');
+
+  console.log('\n--- Tight-Stop Results ---');
+
+  if (result.success) {
+    const outcomes = {};
+    for (const c of result.cycles) {
+      outcomes[c.outcome] = (outcomes[c.outcome] || 0) + 1;
+    }
+
+    console.log('Cycles completed:', result.cycles.length);
+    console.log('Outcomes:', outcomes);
+
+    // Check for entry_failed - this should NOT happen if entryFilled persists
+    const hasEntryFailed = outcomes['entry_failed'] > 0;
+
+    if (!hasEntryFailed) {
       console.log('\n✓ TIGHT-STOP SCENARIO PASSED');
       console.log('  No entry_failed outcomes - entryFilled persists correctly');
 
-      recordControlAction(
-        'tight-stop-test',
-        'harness',
-        null,
-        'passed',
-        `${result.totalCycles} cycles, outcomes: ${JSON.stringify(result.outcomes)}`
-      );
-
+      recordControlAction('tight-stop-test', 'harness', null, 'passed',
+        `10 cycles, outcomes: ${JSON.stringify(outcomes)}`);
       return true;
     } else {
       console.log('\n✗ TIGHT-STOP SCENARIO FAILED');
-      if (hasEntryFailed) {
-        console.log('  entry_failed detected - entryFilled NOT persisting!');
-      }
+      console.log('  entry_failed detected - entryFilled NOT persisting!');
 
-      recordControlAction(
-        'tight-stop-test',
-        'harness',
-        null,
-        'failed',
-        `entry_failed detected: ${result.outcomes['entry_failed']}`
-      );
-
+      recordControlAction('tight-stop-test', 'harness', null, 'failed',
+        `entry_failed detected: ${outcomes['entry_failed']}`);
       return false;
     }
-  } finally {
-    // Reset stop offset back to 2%
-    runner.stopOffsetPercent = 0.02;
-    runner.stop('tight-stop-complete');
-    console.log('\nStop offset reset to 2%');
+  } else {
+    console.log('Error:', result.error);
+    console.log('Cycles before timeout:', result.cyclesCompleted);
+
+    recordControlAction('tight-stop-test', 'harness', null, 'failed', result.error);
+    return false;
   }
 }
 
 /**
- * 3.3: Run Stage 1 (continuous).
+ * Stage 1 configuration.
+ *
+ * Enables with production settings and monitors for specified duration.
  */
 async function runStage1(durationMinutes = 60) {
-  console.log(`\n=== 3.3: Stage 1 (${durationMinutes} minutes) ===\n`);
+  console.log(`\n=== Stage 1 (${durationMinutes} minutes) ===\n`);
+  console.log('NOTE: Requires MIDAS server running with session-runner active.\n');
 
-  resetRunner();
-  const runner = getRunner({
-    instanceId: 'harness-SPY',
-    accountId: process.env.IBKR_PAPER_ACCOUNT_ID || 'DUT059793',
-    symbol: 'SPY',
-    quantity: 1
-  });
+  const status = harnessCli.getStatus();
+  const startCycleNumber = status.harnessState?.cycleNumber || 0;
 
-  // Start harness with production settings
-  const startResult = runner.start({
+  // Initialize with production settings
+  harnessCli.initializeState({
     seed: `stage1-${Date.now()}`,
-    cooldownMs: 15000, // 15 second cooldown
-    flipEveryN: 5,
-    stateTimeoutMs: 300000, // 5 minute timeout
-    stopOffsetPercent: 0.02, // 2%
-    targetOffsetPercent: 0.04 // 4%
+    runId: `stage1-${Date.now()}`,
+    cooldownMs: 15000,          // 15 second cooldown
+    stateTimeoutMs: 300000      // 5 minute timeout
   });
 
-  console.log('Harness started for Stage 1');
-  console.log('Seed:', startResult.seed);
-  console.log('Expected cycles/hour: ~45');
-  console.log(`Running for ${durationMinutes} minutes...\n`);
+  // Enable with production config
+  harnessCli.enable({
+    stopOffsetPercent: 0.02,    // 2%
+    targetOffsetPercent: 0.04   // 4%
+  });
+
+  recordControlAction('stage1-start', 'harness', 'disabled', 'enabled',
+    `Stage 1 - ${durationMinutes} minute run`);
+
+  console.log('Instance enabled with production settings.');
+  console.log(`Monitoring for ${durationMinutes} minutes...`);
+  console.log('Expected cycles/hour: ~45\n');
 
   const startTime = Date.now();
   const endTime = startTime + (durationMinutes * 60 * 1000);
-  const barInterval = 5000; // 5 seconds
+  let lastCycleNumber = startCycleNumber;
 
-  let totalEvaluations = 0;
-  let cyclesCompleted = 0;
+  // Monitor loop - just observing, not driving
+  while (Date.now() < endTime) {
+    const cycles = harnessCli.getCycles({ limit: 5 });
+    const currentCycleNumber = cycles[0]?.cycle_number || startCycleNumber;
 
-  const outcomes = {};
-
-  try {
-    while (Date.now() < endTime) {
-      // Evaluate on bar
-      const result = runner.evaluate({ barTimestamp: clock.now() });
-      totalEvaluations++;
-
-      // Track cycle completion
-      if (result.phase === 'IDLE' && runner._state.lastOutcome) {
-        const outcome = runner._state.lastOutcome;
-        outcomes[outcome] = (outcomes[outcome] || 0) + 1;
-        cyclesCompleted = runner._state.cycleNumber;
+    if (currentCycleNumber > lastCycleNumber) {
+      const newCycles = cycles.filter(c => c.cycle_number > lastCycleNumber);
+      for (const c of newCycles.reverse()) {
+        console.log(`  Cycle ${c.cycle_number}: ${c.outcome}`);
       }
-
-      // Progress update every 60 seconds
-      if (totalEvaluations % 12 === 0) {
-        const elapsed = Math.floor((Date.now() - startTime) / 60000);
-        console.log(`[${elapsed}min] Cycles: ${cyclesCompleted}, Phase: ${result.phase}, Outcomes: ${JSON.stringify(outcomes)}`);
-      }
-
-      // Wait for next bar
-      await new Promise(resolve => setTimeout(resolve, barInterval));
+      lastCycleNumber = currentCycleNumber;
     }
 
-    console.log('\n--- Stage 1 Complete ---');
-    console.log('Duration:', Math.floor((Date.now() - startTime) / 60000), 'minutes');
-    console.log('Total evaluations:', totalEvaluations);
-    console.log('Cycles completed:', cyclesCompleted);
-    console.log('Outcomes:', outcomes);
+    // Progress update every 5 minutes
+    const elapsed = Math.floor((Date.now() - startTime) / 60000);
+    if (elapsed > 0 && elapsed % 5 === 0) {
+      const summary = harnessCli.getSummary();
+      console.log(`[${elapsed}min] Total cycles: ${summary.totalCycles}, Outcomes: ${JSON.stringify(summary.byOutcome)}`);
+    }
 
-    recordControlAction(
-      'stage1',
-      'harness',
-      null,
-      'completed',
-      `${cyclesCompleted} cycles in ${durationMinutes} minutes`
-    );
-
-    return {
-      success: true,
-      cyclesCompleted,
-      outcomes,
-      totalEvaluations
-    };
-
-  } finally {
-    runner.stop('stage1-complete');
+    await new Promise(resolve => setTimeout(resolve, POLL_INTERVAL_MS));
   }
+
+  // Disable after run
+  harnessCli.disable('stage1-complete');
+
+  const summary = harnessCli.getSummary();
+  const cyclesCompleted = (summary.totalCycles || 0) - startCycleNumber;
+
+  console.log('\n--- Stage 1 Complete ---');
+  console.log('Duration:', durationMinutes, 'minutes');
+  console.log('Cycles completed:', cyclesCompleted);
+  console.log('Outcomes:', summary.byOutcome);
+
+  recordControlAction('stage1', 'harness', null, 'completed',
+    `${cyclesCompleted} cycles in ${durationMinutes} minutes`);
+
+  return {
+    success: true,
+    cyclesCompleted,
+    outcomes: summary.byOutcome
+  };
 }
 
 /**
- * 3.5: Record MIDAS_NO_TRADE re-enable.
+ * Show current status.
  */
-function recordNoTradeEnable() {
-  console.log('\n=== 3.5: Recording MIDAS_NO_TRADE Re-enable ===\n');
+function showStatus() {
+  console.log('\n=== Harness Status ===\n');
 
-  recordControlAction(
-    'enable-no-trade',
-    'MIDAS_NO_TRADE',
-    'false',
-    'true',
-    'Phase 3 integration testing complete - re-enabling trade block'
-  );
+  const status = harnessCli.getStatus();
 
-  // Set for this session
-  process.env.MIDAS_NO_TRADE = 'true';
+  if (!status.found) {
+    console.log('Instance not found. Run migrations to create it.');
+    return;
+  }
 
-  console.log('MIDAS_NO_TRADE re-enabled');
-  console.log('Note: Update .env file manually if permanent change needed\n');
+  console.log('Instance ID:', status.instanceId);
+  console.log('Enabled:', status.enabled);
+  console.log('Circuit State:', status.circuitState);
+  console.log('Params:', JSON.stringify(status.params, null, 2));
 
-  return true;
+  if (status.harnessState) {
+    console.log('\nHarness State:');
+    console.log('  Phase:', status.harnessState.phase);
+    console.log('  Cycle Number:', status.harnessState.cycleNumber);
+    console.log('  Last Outcome:', status.harnessState.lastOutcome);
+  }
+
+  const summary = harnessCli.getSummary();
+  console.log('\nSummary:');
+  console.log('  Total Cycles:', summary.totalCycles);
+  console.log('  By Outcome:', summary.byOutcome);
+
+  console.log('\nRecent Cycles:');
+  const cycles = harnessCli.getCycles({ limit: 5 });
+  for (const c of cycles) {
+    console.log(`  #${c.cycle_number}: ${c.direction} → ${c.outcome}`);
+  }
+  console.log('');
+}
+
+/**
+ * Stop the harness.
+ */
+function stopHarness() {
+  console.log('\n=== Stopping Harness ===\n');
+
+  harnessCli.disable('manual-stop');
+
+  recordControlAction('stop', 'harness', 'enabled', 'disabled', 'Manual stop');
+
+  console.log('Harness disabled.\n');
 }
 
 /**
@@ -349,15 +375,20 @@ function printUsage() {
   console.log(`
 Usage: node scripts/run-harness-integration.js <command>
 
-Commands:
-  smoke       Run 3.2a smoke test (one cycle)
-  tight-stop  Run 3.2b tight-stop scenario (10 cycles at 0.05%)
-  stage1      Run 3.3 Stage 1 (1 hour continuous)
-  all         Run all tests in sequence
-  status      Show current harness status
+IMPORTANT: This script configures and observes. It does NOT drive execution.
+           The MIDAS server with session-runner must be running.
 
-Environment:
-  MIDAS_NO_TRADE is currently: ${process.env.MIDAS_NO_TRADE || 'not set'}
+Commands:
+  smoke       Configure for smoke test, enable, wait for 1 cycle
+  tight-stop  Configure 0.05% stop, enable, wait for 10 cycles
+  stage1      Configure production settings, enable, monitor (default 60 min)
+  status      Show current harness status
+  stop        Disable the harness instance
+
+Examples:
+  node scripts/run-harness-integration.js smoke
+  node scripts/run-harness-integration.js tight-stop
+  node scripts/run-harness-integration.js stage1 30    # 30 minutes
 `);
 }
 
@@ -373,64 +404,36 @@ async function main() {
   }
 
   console.log('='.repeat(60));
-  console.log(' Phase 3: Integration Testing');
+  console.log(' Phase 2.5: Integration Testing (Observation Mode)');
   console.log('='.repeat(60));
   console.log(`Started: ${new Date().toISOString()}`);
-  console.log(`MIDAS_NO_TRADE: ${process.env.MIDAS_NO_TRADE || 'not set'}`);
 
   let success = true;
 
   try {
     switch (command) {
       case 'smoke':
-        recordNoTradeDisable();
         success = await runSmokeTest();
         break;
 
       case 'tight-stop':
-        recordNoTradeDisable();
         success = await runTightStopScenario();
         break;
 
       case 'stage1': {
-        recordNoTradeDisable();
         const minutes = parseInt(process.argv[3]) || 60;
         const result = await runStage1(minutes);
         success = result.success;
         break;
       }
 
-      case 'all':
-        recordNoTradeDisable();
-
-        // Smoke test
-        success = await runSmokeTest();
-        if (!success) {
-          console.log('\n*** Smoke test failed - stopping ***');
-          break;
-        }
-
-        // Tight-stop
-        success = await runTightStopScenario();
-        if (!success) {
-          console.log('\n*** Tight-stop failed - stopping ***');
-          break;
-        }
-
-        // Stage 1 (shorter for 'all')
-        const result = await runStage1(10); // 10 minutes for 'all'
-        success = result.success;
-
-        recordNoTradeEnable();
+      case 'status':
+        showStatus();
         break;
 
-      case 'status': {
-        const runner = getRunner();
-        runner.loadState();
-        console.log('\nHarness Status:');
-        console.log(JSON.stringify(runner.getStatus(), null, 2));
+      case 'stop':
+        stopHarness();
         break;
-      }
 
       default:
         console.error(`Unknown command: ${command}`);
