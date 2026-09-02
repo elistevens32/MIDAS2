@@ -251,6 +251,9 @@ function getPipelineHealth() {
     [durationStatus, errorStatus].includes(STATUS.AMBER) ? STATUS.AMBER :
     STATUS.GREEN;
 
+  // Control Strategy metrics (3.2 - compact row in Pipeline panel)
+  const controlStrategy = getControlStrategyMetrics();
+
   return {
     organ: 'pipeline',
     status: overallStatus,
@@ -261,8 +264,79 @@ function getPipelineHealth() {
     evaluationsLast5Min: state.evaluationsLast5Min || 0,
     signalsLast5Min: state.signalsLast5Min || 0,
     circuitBreakers: state.circuitBreakers || {},
+    controlStrategy,
     updatedAt: state.updatedAt || null
   };
+}
+
+/**
+ * Get Control Strategy metrics for Health Dashboard.
+ * Phase 3.2 - Compact row in Pipeline panel.
+ *
+ * @returns {Object|null} Control Strategy metrics or null if not available
+ */
+function getControlStrategyMetrics() {
+  // Try to get metrics from control_cycles table
+  let db;
+  try {
+    db = require('../core/db');
+  } catch (e) {
+    return null;
+  }
+
+  try {
+    const database = db.getDb();
+    if (!database) return null;
+
+    // Get session metrics (last 8 hours)
+    const sessionStart = clock.now() - (8 * 60 * 60 * 1000);
+
+    const stats = database.prepare(`
+      SELECT
+        COUNT(*) as completed,
+        SUM(CASE WHEN outcome = 'completed' AND checks_failed = '[]' THEN 1 ELSE 0 END) as passed,
+        SUM(CASE WHEN outcome IN ('failed', 'entry_failed', 'timeout', 'interrupted') THEN 1 ELSE 0 END) as failed
+      FROM control_cycles
+      WHERE created_at > ?
+    `).get(sessionStart);
+
+    // Get last cycle
+    const lastCycle = database.prepare(`
+      SELECT cycle_number, outcome, direction
+      FROM control_cycles
+      ORDER BY cycle_number DESC
+      LIMIT 1
+    `).get();
+
+    // Get current phase from strategy state
+    let currentPhase = 'IDLE';
+    try {
+      const stateRow = database.prepare(`
+        SELECT state FROM strategy_state
+        WHERE instance_id LIKE '%control%' OR instance_id LIKE '%harness%'
+        ORDER BY updated_at DESC
+        LIMIT 1
+      `).get();
+      if (stateRow && stateRow.state) {
+        const parsed = JSON.parse(stateRow.state);
+        currentPhase = parsed.phase || 'IDLE';
+      }
+    } catch (e) {
+      // strategy_state table may not exist or have different schema
+    }
+
+    return {
+      cyclesCompleted: stats?.completed || 0,
+      cyclesPassed: stats?.passed || 0,
+      cyclesFailed: stats?.failed || 0,
+      lastOutcome: lastCycle?.outcome || null,
+      lastCycleNumber: lastCycle?.cycle_number || null,
+      currentPhase
+    };
+  } catch (e) {
+    // control_cycles table may not exist
+    return null;
+  }
 }
 
 /**

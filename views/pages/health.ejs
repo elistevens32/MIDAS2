@@ -205,6 +205,33 @@
                                             <div id="pipeline-signals" class="font-weight-bold">--</div>
                                         </div>
                                     </div>
+                                    <!-- Control Strategy compact row (Phase 3.2) -->
+                                    <div id="control-strategy-row" class="mt-3 pt-2 border-top d-none">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <small class="text-muted font-weight-bold">Control Strategy</small>
+                                            <span id="control-phase" class="badge badge-secondary">IDLE</span>
+                                        </div>
+                                        <div class="row mt-1">
+                                            <div class="col-4">
+                                                <small class="text-muted">Cycles</small>
+                                                <div class="small">
+                                                    <span id="control-completed" class="font-weight-bold">0</span>
+                                                    <span class="text-muted">/</span>
+                                                    <span id="control-passed" class="text-success">0</span>
+                                                    <span class="text-muted">/</span>
+                                                    <span id="control-failed" class="text-danger">0</span>
+                                                </div>
+                                            </div>
+                                            <div class="col-4">
+                                                <small class="text-muted">Last</small>
+                                                <div id="control-last-outcome" class="small font-weight-bold">--</div>
+                                            </div>
+                                            <div class="col-4 text-right">
+                                                <small class="text-muted">Cycle #</small>
+                                                <div id="control-last-cycle" class="small font-weight-bold">--</div>
+                                            </div>
+                                        </div>
+                                    </div>
                                     <hr>
                                     <small id="pipeline-updated" class="text-muted"></small>
                                 </div>

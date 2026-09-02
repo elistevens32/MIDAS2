@@ -336,6 +336,66 @@
     setText('pipeline-evaluations', data.evaluationsLast5Min);
     setText('pipeline-signals', data.signalsLast5Min);
     setUpdated('pipeline-updated', data.updatedAt);
+
+    // Control Strategy compact row (Phase 3.2)
+    updateControlStrategy(data.controlStrategy);
+  }
+
+  /**
+   * Update Control Strategy compact row in Pipeline panel.
+   * Phase 3.2 - Shows cycles completed/passed/failed, last outcome, current phase.
+   */
+  function updateControlStrategy(data) {
+    var row = document.getElementById('control-strategy-row');
+    if (!row) return;
+
+    if (!data) {
+      row.classList.add('d-none');
+      return;
+    }
+
+    row.classList.remove('d-none');
+
+    setText('control-completed', data.cyclesCompleted);
+    setText('control-passed', data.cyclesPassed);
+    setText('control-failed', data.cyclesFailed);
+    setText('control-last-cycle', data.lastCycleNumber ? '#' + data.lastCycleNumber : '--');
+
+    // Last outcome with color coding
+    var outcomeEl = document.getElementById('control-last-outcome');
+    if (outcomeEl && data.lastOutcome) {
+      outcomeEl.textContent = data.lastOutcome;
+      outcomeEl.className = 'small font-weight-bold';
+      if (data.lastOutcome === 'completed') {
+        outcomeEl.classList.add('text-success');
+      } else if (data.lastOutcome === 'stopped_out' || data.lastOutcome === 'session_end') {
+        outcomeEl.classList.add('text-warning');
+      } else if (['failed', 'entry_failed', 'timeout', 'interrupted'].indexOf(data.lastOutcome) >= 0) {
+        outcomeEl.classList.add('text-danger');
+      }
+    } else if (outcomeEl) {
+      outcomeEl.textContent = '--';
+      outcomeEl.className = 'small font-weight-bold';
+    }
+
+    // Current phase badge
+    var phaseEl = document.getElementById('control-phase');
+    if (phaseEl) {
+      phaseEl.textContent = data.currentPhase || 'IDLE';
+      phaseEl.className = 'badge';
+      var phase = (data.currentPhase || 'IDLE').toUpperCase();
+      if (phase === 'IDLE') {
+        phaseEl.classList.add('badge-secondary');
+      } else if (phase === 'HOLDING') {
+        phaseEl.classList.add('badge-primary');
+      } else if (phase === 'CLOSING') {
+        phaseEl.classList.add('badge-warning');
+      } else if (phase === 'STUCK') {
+        phaseEl.classList.add('badge-danger');
+      } else {
+        phaseEl.classList.add('badge-info');
+      }
+    }
   }
 
   /**
