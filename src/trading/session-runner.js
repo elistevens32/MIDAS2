@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Trading Session Runner - Phase 1.1
+ * Trading Session Runner - Phase 1.1 + 0.5.4
  *
  * Orchestrates the trading session:
  * - Subscribes to 5-second real-time bars
@@ -12,6 +12,13 @@
  * - Evaluates on BAR CLOSE, not scheduler ticks (per V2Plan2.0)
  * - MIDAS_NO_TRADE must be checked before any order submission
  * - All handlers wired through event dispatcher
+ *
+ * Phase 0.5.4 FIXES:
+ * - Subscription REQUESTED is not subscription STREAMING
+ * - A subscription that never streams is a SILENT FAILURE
+ * - Now tracks FIRST BAR per symbol as confirmation
+ * - ALL symbols must confirm before state = RUNNING
+ * - Timeout NAMES outstanding symbols (not just "timeout")
  *
  * Real-time bar format from IBKR:
  * - time: Unix timestamp (seconds)
@@ -31,6 +38,7 @@ const { MARKET_DATA_TYPES } = require('../broker/market-data-type');
 const SessionState = {
   CREATED: 'created',
   STARTING: 'starting',
+  AWAITING_BARS: 'awaiting_bars', // Phase 0.5.4: Subscribed but waiting for first bars
   RUNNING: 'running',
   STOPPING: 'stopping',
   STOPPED: 'stopped',
@@ -62,6 +70,14 @@ class SessionRunner {
     this.symbolSubscriptions = new Map(); // symbol -> { conId, reqId }
     this._nextReqId = 2000; // Separate from snapshot quote reqIds
 
+    // Phase 0.5.4: Bar confirmation tracking
+    // Subscription REQUESTED is not subscription STREAMING.
+    // A subscription whose request succeeds but never streams is a silent failure.
+    this._pendingBarConfirmations = new Set(); // symbols awaiting first bar
+    this._confirmedSymbols = new Set(); // symbols that have received at least one bar
+    this._barConfirmationTimeoutId = null;
+    this._onBarConfirmationTimeout = null; // callback for timeout (mode cause)
+
     // Metrics
     this.metrics = {
       barsReceived: 0,
@@ -82,6 +98,10 @@ class SessionRunner {
       barSizeSeconds: options.barSizeSeconds || 5,
       symbols: options.symbols || [],
       evaluateOnBarClose: true,
+      // Phase 0.5.4: Bar confirmation timeout = bar period + 50% margin
+      // If no first bar within this time, raise mode cause
+      barConfirmationTimeoutMs: options.barConfirmationTimeoutMs ||
+        ((options.barSizeSeconds || 5) * 1000 * 1.5),
       ...options
     };
 
@@ -199,6 +219,14 @@ class SessionRunner {
         console.log(`[SessionRunner:${this.accountId}] Market data gate PASSED`);
       }
 
+      // Phase 0.5.4: Clear any previous confirmation state
+      this._pendingBarConfirmations.clear();
+      this._confirmedSymbols.clear();
+      if (this._barConfirmationTimeoutId) {
+        clearTimeout(this._barConfirmationTimeoutId);
+        this._barConfirmationTimeoutId = null;
+      }
+
       // Subscribe to real-time bars for each symbol
       for (const symbolConfig of this.config.symbols) {
         const { symbol, conId } = symbolConfig;
@@ -217,6 +245,9 @@ class SessionRunner {
           const reqId = this._nextReqId++;
           this.symbolSubscriptions.set(symbol, { conId, reqId });
 
+          // Phase 0.5.4: Track this symbol as awaiting first bar
+          this._pendingBarConfirmations.add(symbol);
+
           requestRealTimeBars(reqId, {
             conId,
             symbol,
@@ -225,14 +256,27 @@ class SessionRunner {
             currency: 'USD'
           }, '', this.config.barSizeSeconds, 'TRADES', false);
 
-          console.log(`[SessionRunner:${this.accountId}] Subscribed to ${this.config.barSizeSeconds}s bars for ${symbol} (reqId: ${reqId})`);
+          console.log(`[SessionRunner:${this.accountId}] Subscribed to ${this.config.barSizeSeconds}s bars for ${symbol} (reqId: ${reqId}) - awaiting first bar`);
         }
       }
 
-      this.state = SessionState.RUNNING;
-      console.log(`[SessionRunner:${this.accountId}] Session started`);
+      // Phase 0.5.4: Set state to AWAITING_BARS, not RUNNING
+      // Subscription REQUESTED is not subscription STREAMING!
+      if (this._pendingBarConfirmations.size > 0) {
+        this.state = SessionState.AWAITING_BARS;
+        console.log(`[SessionRunner:${this.accountId}] Awaiting first bars from: ${Array.from(this._pendingBarConfirmations).join(', ')}`);
 
-      return { started: true };
+        // Set up timeout to detect stuck subscriptions
+        this._barConfirmationTimeoutId = setTimeout(() => {
+          this._handleBarConfirmationTimeout();
+        }, this.config.barConfirmationTimeoutMs);
+      } else {
+        // No symbols to wait for (edge case: empty symbols array)
+        this.state = SessionState.RUNNING;
+        console.log(`[SessionRunner:${this.accountId}] Session started (no bar subscriptions)`);
+      }
+
+      return { started: true, awaitingBars: this._pendingBarConfirmations.size };
 
     } catch (err) {
       this.state = SessionState.ERROR;
@@ -250,11 +294,18 @@ class SessionRunner {
    * @returns {Object} Stop result
    */
   stop({ cancelRealTimeBars, cancelMktData } = {}) {
-    if (this.state !== SessionState.RUNNING) {
+    // Phase 0.5.4: Allow stop from AWAITING_BARS state too
+    if (this.state !== SessionState.RUNNING && this.state !== SessionState.AWAITING_BARS) {
       return { stopped: false, reason: `Not running: ${this.state}` };
     }
 
     this.state = SessionState.STOPPING;
+
+    // Phase 0.5.4: Clear bar confirmation timeout
+    if (this._barConfirmationTimeoutId) {
+      clearTimeout(this._barConfirmationTimeoutId);
+      this._barConfirmationTimeoutId = null;
+    }
 
     // Cancel real-time bar subscriptions
     for (const [symbol, sub] of this.symbolSubscriptions) {
@@ -293,10 +344,12 @@ class SessionRunner {
   /**
    * Handle real-time bar event.
    *
+   * Phase 0.5.4: First bar confirms subscription is STREAMING.
    * This is where bar-close evaluation happens.
    */
   _onRealtimeBar(event) {
-    if (this.state !== SessionState.RUNNING) return;
+    // Phase 0.5.4: Accept bars in AWAITING_BARS state (for confirmation)
+    if (this.state !== SessionState.RUNNING && this.state !== SessionState.AWAITING_BARS) return;
 
     const { reqId, time, open, high, low, close, volume, wap, count } = event;
 
@@ -314,6 +367,25 @@ class SessionRunner {
     if (!symbol) {
       console.warn(`[SessionRunner:${this.accountId}] Unknown bar reqId: ${reqId}`);
       return;
+    }
+
+    // Phase 0.5.4: Track first bar confirmation per symbol
+    if (this._pendingBarConfirmations.has(symbol)) {
+      this._pendingBarConfirmations.delete(symbol);
+      this._confirmedSymbols.add(symbol);
+      console.log(`[SessionRunner:${this.accountId}] FIRST BAR received for ${symbol} - subscription confirmed (${this._pendingBarConfirmations.size} remaining)`);
+
+      // Check if ALL symbols are now confirmed
+      if (this._pendingBarConfirmations.size === 0 && this.state === SessionState.AWAITING_BARS) {
+        // Clear timeout
+        if (this._barConfirmationTimeoutId) {
+          clearTimeout(this._barConfirmationTimeoutId);
+          this._barConfirmationTimeoutId = null;
+        }
+
+        this.state = SessionState.RUNNING;
+        console.log(`[SessionRunner:${this.accountId}] ALL bar subscriptions confirmed - session now RUNNING`);
+      }
     }
 
     this.metrics.barsReceived++;
@@ -338,6 +410,52 @@ class SessionRunner {
         console.error(`[SessionRunner:${this.accountId}] Evaluation error for ${symbol}:`, err.message);
       }
     }
+  }
+
+  /**
+   * Phase 0.5.4: Handle bar confirmation timeout.
+   *
+   * If we don't receive first bars within the timeout period,
+   * this is a SILENT FAILURE - no error, no data, no evaluations.
+   * We must name the outstanding symbols and raise a mode cause.
+   */
+  _handleBarConfirmationTimeout() {
+    if (this._pendingBarConfirmations.size === 0) return;
+
+    const outstanding = Array.from(this._pendingBarConfirmations);
+    const confirmed = Array.from(this._confirmedSymbols);
+
+    const reason = `Bar confirmation timeout: No first bar received within ${this.config.barConfirmationTimeoutMs}ms. ` +
+      `Outstanding: [${outstanding.join(', ')}]. Confirmed: [${confirmed.join(', ') || 'none'}]`;
+
+    console.error(`[SessionRunner:${this.accountId}] *** BAR CONFIRMATION TIMEOUT ***`);
+    console.error(`[SessionRunner:${this.accountId}] ${reason}`);
+    console.error(`[SessionRunner:${this.accountId}] This is a SILENT FAILURE - subscriptions requested but not streaming!`);
+
+    this.state = SessionState.ERROR;
+    this._barConfirmationTimeoutId = null;
+
+    // Call timeout callback if provided (for mode cause)
+    if (this._onBarConfirmationTimeout) {
+      this._onBarConfirmationTimeout({
+        accountId: this.accountId,
+        outstanding,
+        confirmed,
+        reason,
+        timeoutMs: this.config.barConfirmationTimeoutMs
+      });
+    }
+  }
+
+  /**
+   * Set callback for bar confirmation timeout.
+   *
+   * Phase 0.5.4: Called when bar subscriptions time out without receiving first bar.
+   *
+   * @param {Function} callback - Function to call on timeout
+   */
+  setOnBarConfirmationTimeout(callback) {
+    this._onBarConfirmationTimeout = callback;
   }
 
   /**
@@ -438,12 +556,19 @@ class SessionRunner {
       instanceId: this.instanceId,
       state: this.state,
       isRunning: this.state === SessionState.RUNNING,
+      isAwaitingBars: this.state === SessionState.AWAITING_BARS,
       startedAt: this.startedAt,
       stoppedAt: this.stoppedAt,
       uptime: this.startedAt && this.state === SessionState.RUNNING
         ? clock.now() - this.startedAt
         : null,
       subscriptions: Array.from(this.symbolSubscriptions.keys()),
+      // Phase 0.5.4: Bar confirmation status
+      barConfirmation: {
+        pending: Array.from(this._pendingBarConfirmations),
+        confirmed: Array.from(this._confirmedSymbols),
+        allConfirmed: this._pendingBarConfirmations.size === 0 && this._confirmedSymbols.size > 0
+      },
       metrics: this.metrics,
       marketDataGate: this.marketDataGate ? this.marketDataGate.getStatus() : null,
       snapshotManager: this.snapshotManager ? this.snapshotManager.getStatus() : null
@@ -463,6 +588,7 @@ class SessionRunner {
       hasOpenOrderHandler: true,
       hasRealtimeBarHandler: true,
       hasMarketDataTypeHandler: true,
+      hasBarConfirmationTimeoutHandler: this._onBarConfirmationTimeout !== null,
       orderManagerConnected: this.orderManager !== null,
       pipelineConnected: this.pipeline !== null
     };
@@ -483,6 +609,15 @@ class SessionRunner {
       errors: 0
     };
     this._handlersRegistered = false;
+
+    // Phase 0.5.4: Clear bar confirmation state
+    this._pendingBarConfirmations.clear();
+    this._confirmedSymbols.clear();
+    if (this._barConfirmationTimeoutId) {
+      clearTimeout(this._barConfirmationTimeoutId);
+      this._barConfirmationTimeoutId = null;
+    }
+    this._onBarConfirmationTimeout = null;
 
     if (this.marketDataGate) {
       this.marketDataGate.reset();

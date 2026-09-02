@@ -178,4 +178,103 @@ describe('MarketDataGate', () => {
       assert.ok(result.reason);
     });
   });
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // Phase 0.5.3: Continuous Monitoring and Mid-Session Degradation
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  describe('Continuous Monitoring (Phase 0.5.3)', () => {
+    it('starts continuous monitoring with requestFn', () => {
+      let requestCount = 0;
+      const mockRequestFn = () => { requestCount++; };
+
+      gate.startContinuousMonitoring(mockRequestFn);
+
+      assert.strictEqual(gate.isContinuouslyMonitoring(), true);
+
+      gate.stopContinuousMonitoring();
+      assert.strictEqual(gate.isContinuouslyMonitoring(), false);
+    });
+
+    it('does not start without requestFn', () => {
+      gate.startContinuousMonitoring(null);
+      assert.strictEqual(gate.isContinuouslyMonitoring(), false);
+    });
+
+    it('stops monitoring on reset', () => {
+      const mockRequestFn = () => {};
+      gate.startContinuousMonitoring(mockRequestFn);
+      assert.strictEqual(gate.isContinuouslyMonitoring(), true);
+
+      gate.reset();
+      assert.strictEqual(gate.isContinuouslyMonitoring(), false);
+    });
+  });
+
+  describe('Mid-Session Degradation Detection (Phase 0.5.3)', () => {
+    it('detects degradation from LIVE to DELAYED', () => {
+      let degradationEvent = null;
+      gate.setOnDegradation((event) => { degradationEvent = event; });
+
+      // First, establish LIVE state
+      dispatcher.dispatch('test-account', EventType.MARKET_DATA_TYPE, {
+        reqId: 1,
+        marketDataType: MARKET_DATA_TYPES.LIVE
+      });
+      assert.strictEqual(gate.hasPassed(), true);
+      assert.strictEqual(degradationEvent, null);
+
+      // Now degrade to DELAYED
+      dispatcher.dispatch('test-account', EventType.MARKET_DATA_TYPE, {
+        reqId: 1,
+        marketDataType: MARKET_DATA_TYPES.DELAYED
+      });
+
+      assert.strictEqual(gate.hasPassed(), false);
+      assert.strictEqual(gate.hasFailed(), true);
+      assert.notStrictEqual(degradationEvent, null);
+      assert.strictEqual(degradationEvent.accountId, 'test-account');
+      assert.strictEqual(degradationEvent.previousType, MARKET_DATA_TYPES.LIVE);
+      assert.strictEqual(degradationEvent.currentType, MARKET_DATA_TYPES.DELAYED);
+    });
+
+    it('does NOT trigger degradation if never was LIVE', () => {
+      let degradationEvent = null;
+      gate.setOnDegradation((event) => { degradationEvent = event; });
+
+      // Start with DELAYED (not a degradation, just initial failure)
+      dispatcher.dispatch('test-account', EventType.MARKET_DATA_TYPE, {
+        reqId: 1,
+        marketDataType: MARKET_DATA_TYPES.DELAYED
+      });
+
+      assert.strictEqual(gate.hasFailed(), true);
+      assert.strictEqual(degradationEvent, null); // Not a degradation
+    });
+
+    it('does NOT trigger degradation if state was already failed', () => {
+      let degradationCount = 0;
+      gate.setOnDegradation(() => { degradationCount++; });
+
+      // Establish LIVE
+      dispatcher.dispatch('test-account', EventType.MARKET_DATA_TYPE, {
+        reqId: 1,
+        marketDataType: MARKET_DATA_TYPES.LIVE
+      });
+
+      // Degrade to DELAYED (this triggers degradation)
+      dispatcher.dispatch('test-account', EventType.MARKET_DATA_TYPE, {
+        reqId: 1,
+        marketDataType: MARKET_DATA_TYPES.DELAYED
+      });
+      assert.strictEqual(degradationCount, 1);
+
+      // Another DELAYED event should NOT trigger again
+      dispatcher.dispatch('test-account', EventType.MARKET_DATA_TYPE, {
+        reqId: 1,
+        marketDataType: MARKET_DATA_TYPES.FROZEN
+      });
+      assert.strictEqual(degradationCount, 1); // Still 1
+    });
+  });
 });

@@ -81,6 +81,20 @@ These are baked in. Do not revisit.
 
 ---
 
+## INHERITS
+
+- `docs/ASYNC_READINESS_REFERENCE.md` — BINDING
+
+---
+
+## STANDING CONSTRAINTS
+
+> Readiness that depends on multiple events is signalled only when ALL have been received, in any order. Resolving on the first is a defect. IBKR provides no ordering guarantee, and observed behaviour contradicts the documented examples.
+
+This constraint is enforced by `test/constraints/multi-event-readiness.test.js`.
+
+---
+
 ## CURRENT STATUS
 
 ### Phase Status
@@ -123,12 +137,12 @@ No bracket can be built without a price reference.
 
 ### 0.1 Snapshot Quote
 **Already exists:** `src/trading/snapshot-quote.js`
-- [x] `reqMktData` for SPY returns bid, ask, last
+- [ ] `reqMktData` for SPY returns bid, ask, last — **REMEDIATED:** Multi-event readiness not verified; see MODULE_HOOKUP Phase 0.5.2
 - [x] Quote data flows through event dispatcher
 
 ### 0.2 Market Data Type Verification
 **Already exists:** `src/trading/market-data-gate.js`
-- [x] `reqMarketDataType` confirms type 1 (LIVE)
+- [x] `reqMarketDataType` confirms type 1 (LIVE) — **FIXED (Phase 0.5.3):** Event is AWAITED (not assumed), check is CONTINUOUS (not startup-only), mid-session degradation raises mode cause. See `docs/ASYNC_READINESS_REFERENCE.md` entry #2.
 - [x] If delayed, STOP — stops computed from 15-minute-old prices are meaningless
 
 ### 0.3 Stop/Target Computation
@@ -151,7 +165,7 @@ The pipeline exists. Nothing runs it.
 ### 1.1 Session Runner
 **Already exists:** `src/trading/session-runner.js`
 - [x] Initializes assay engine, pipeline, and order manager
-- [x] Subscribes to 5-second real-time bars
+- [x] Subscribes to 5-second real-time bars — **FIXED (Phase 0.5.4):** State is now AWAITING_BARS until first bar per symbol confirms streaming. Timeout NAMES outstanding symbols. See `docs/ASYNC_READINESS_REFERENCE.md` entry #3.
 - [x] Evaluates on BAR CLOSE, not scheduler ticks
 
 ### 1.2 Pipeline Stages

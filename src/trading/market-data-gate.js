@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Market Data Gate - Phase 0.5.2
+ * Market Data Gate - Phase 0.5.2 + 0.5.3
  *
  * HARD GATE: reqMarketDataType must return type 1 (LIVE).
  * If it returns delayed, STOP AND REPORT.
@@ -10,6 +10,15 @@
  * and the whole harness would be measuring nothing.
  *
  * This gate MUST pass before the control strategy harness can run.
+ *
+ * Phase 0.5.3 FIXES:
+ * - The `marketDataType` event is AWAITED, never assumed
+ * - The check is CONTINUOUS, not startup-only
+ * - Mid-session degradation is detected and raises a mode cause
+ *
+ * IBKR degrades to delayed data SILENTLY. A startup-only check would
+ * not detect a mid-session degradation, and every stop and target
+ * computed after that point would come from a 15-minute-old price.
  */
 
 const clock = require('../core/clock');
@@ -41,6 +50,14 @@ class MarketDataGate {
 
     // Check timeout (wait this long for market data type callback)
     this.checkTimeoutMs = options.checkTimeoutMs || 10000;
+
+    // Phase 0.5.3: Continuous monitoring interval (default 60 seconds)
+    this.continuousCheckIntervalMs = options.continuousCheckIntervalMs || 60000;
+    this._continuousCheckTimer = null;
+    this._requestFn = null;
+
+    // Phase 0.5.3: Callback for mid-session degradation detection
+    this._onDegradation = options.onDegradation || null;
 
     // Pending check state
     this._pendingCheck = null;
@@ -78,10 +95,15 @@ class MarketDataGate {
 
   /**
    * Handle market data type event.
+   *
+   * Phase 0.5.3: Detects mid-session degradation and calls onDegradation callback.
    */
   _onMarketDataType(event) {
     const { reqId, marketDataType } = event;
     const now = clock.now();
+
+    const previousStatus = this.status;
+    const previousDataType = this.lastDataType;
 
     this.lastDataType = marketDataType;
     this.lastCheckedAt = now;
@@ -97,6 +119,24 @@ class MarketDataGate {
       this.failureReason = `Market data type is ${typeName} (type ${marketDataType}), NOT LIVE`;
       console.error(`[MarketDataGate:${this.accountId}] FAILED - ${this.failureReason}`);
       console.error(`[MarketDataGate:${this.accountId}] STOP: Stops computed from 15-minute-old prices are meaningless!`);
+
+      // Phase 0.5.3: Detect MID-SESSION degradation
+      // If we were PASSED (LIVE) and now we're FAILED (not LIVE), this is a degradation
+      if (previousStatus === GateStatus.PASSED && previousDataType === MARKET_DATA_TYPES.LIVE) {
+        console.error(`[MarketDataGate:${this.accountId}] *** MID-SESSION DEGRADATION DETECTED ***`);
+        console.error(`[MarketDataGate:${this.accountId}] Was LIVE, now ${typeName}. All subsequent quotes are stale!`);
+
+        // Call degradation callback if provided
+        if (this._onDegradation) {
+          this._onDegradation({
+            accountId: this.accountId,
+            previousType: previousDataType,
+            currentType: marketDataType,
+            reason: this.failureReason,
+            detectedAt: now
+          });
+        }
+      }
     }
 
     // Resolve pending check if any
@@ -243,14 +283,79 @@ class MarketDataGate {
   }
 
   /**
+   * Start continuous monitoring.
+   *
+   * Phase 0.5.3: Periodically checks market data type to detect mid-session degradation.
+   * IBKR can silently degrade to delayed data mid-session.
+   *
+   * @param {Function} requestFn - Function to request market data type
+   */
+  startContinuousMonitoring(requestFn) {
+    if (this._continuousCheckTimer) {
+      console.log(`[MarketDataGate:${this.accountId}] Continuous monitoring already running`);
+      return;
+    }
+
+    if (!requestFn) {
+      console.error(`[MarketDataGate:${this.accountId}] Cannot start continuous monitoring without requestFn`);
+      return;
+    }
+
+    this._requestFn = requestFn;
+
+    this._continuousCheckTimer = setInterval(() => {
+      if (this._requestFn) {
+        console.log(`[MarketDataGate:${this.accountId}] Continuous check - requesting market data type...`);
+        this._requestFn();
+      }
+    }, this.continuousCheckIntervalMs);
+
+    console.log(`[MarketDataGate:${this.accountId}] Continuous monitoring started (every ${this.continuousCheckIntervalMs / 1000}s)`);
+  }
+
+  /**
+   * Stop continuous monitoring.
+   */
+  stopContinuousMonitoring() {
+    if (this._continuousCheckTimer) {
+      clearInterval(this._continuousCheckTimer);
+      this._continuousCheckTimer = null;
+      this._requestFn = null;
+      console.log(`[MarketDataGate:${this.accountId}] Continuous monitoring stopped`);
+    }
+  }
+
+  /**
+   * Check if continuous monitoring is active.
+   *
+   * @returns {boolean} True if monitoring
+   */
+  isContinuouslyMonitoring() {
+    return this._continuousCheckTimer !== null;
+  }
+
+  /**
+   * Set degradation callback.
+   *
+   * Phase 0.5.3: Called when mid-session degradation is detected.
+   *
+   * @param {Function} callback - Function to call on degradation
+   */
+  setOnDegradation(callback) {
+    this._onDegradation = callback;
+  }
+
+  /**
    * Reset state (for testing).
    */
   reset() {
+    this.stopContinuousMonitoring();
     this.status = GateStatus.UNKNOWN;
     this.lastCheckedAt = null;
     this.lastDataType = null;
     this.failureReason = null;
     this._pendingCheck = null;
+    this._onDegradation = null;
   }
 }
 

@@ -40,7 +40,7 @@ describe('SessionRunner', () => {
       assert.strictEqual(runner.state, SessionState.CREATED);
     });
 
-    it('transitions to RUNNING on successful start', async () => {
+    it('transitions to AWAITING_BARS on start, RUNNING on first bar', async () => {
       // Mock IBKR functions
       let realTimeBarsRequested = false;
 
@@ -59,8 +59,19 @@ describe('SessionRunner', () => {
       });
 
       assert.strictEqual(result.started, true);
-      assert.strictEqual(runner.state, SessionState.RUNNING);
+      // Phase 0.5.4: Now starts in AWAITING_BARS, not RUNNING
+      assert.strictEqual(runner.state, SessionState.AWAITING_BARS);
       assert.strictEqual(realTimeBarsRequested, true);
+
+      // Simulate first bar - should transition to RUNNING
+      dispatcher.dispatch('test-account', EventType.REALTIME_BAR, {
+        reqId: 2000,
+        time: Math.floor(Date.now() / 1000),
+        open: 450.00, high: 450.50, low: 449.80, close: 450.25,
+        volume: 1000, wap: 450.15, count: 50
+      });
+
+      assert.strictEqual(runner.state, SessionState.RUNNING);
     });
 
     it('fails to start with delayed market data (HARD GATE)', async () => {
@@ -82,8 +93,8 @@ describe('SessionRunner', () => {
       assert.strictEqual(runner.state, SessionState.ERROR);
     });
 
-    it('stops cleanly', async () => {
-      // Start first
+    it('stops cleanly from AWAITING_BARS', async () => {
+      // Start (will be in AWAITING_BARS state)
       await runner.start({
         requestRealTimeBars: () => {},
         requestMktData: () => {},
@@ -107,10 +118,45 @@ describe('SessionRunner', () => {
       assert.strictEqual(runner.state, SessionState.STOPPED);
       assert.strictEqual(barsCancelled, true);
     });
+
+    it('stops cleanly from RUNNING', async () => {
+      await runner.start({
+        requestRealTimeBars: () => {},
+        requestMktData: () => {},
+        requestMarketDataType: () => {
+          setImmediate(() => {
+            dispatcher.dispatch('test-account', EventType.MARKET_DATA_TYPE, {
+              reqId: 1,
+              marketDataType: MARKET_DATA_TYPES.LIVE
+            });
+          });
+        }
+      });
+
+      // Simulate first bar to get to RUNNING state
+      dispatcher.dispatch('test-account', EventType.REALTIME_BAR, {
+        reqId: 2000,
+        time: Math.floor(Date.now() / 1000),
+        open: 450.00, high: 450.50, low: 449.80, close: 450.25,
+        volume: 1000, wap: 450.15, count: 50
+      });
+
+      assert.strictEqual(runner.state, SessionState.RUNNING);
+
+      let barsCancelled = false;
+      const result = runner.stop({
+        cancelRealTimeBars: () => { barsCancelled = true; },
+        cancelMktData: () => {}
+      });
+
+      assert.strictEqual(result.stopped, true);
+      assert.strictEqual(runner.state, SessionState.STOPPED);
+      assert.strictEqual(barsCancelled, true);
+    });
   });
 
   describe('Bar-Close Evaluation', () => {
-    it('receives real-time bars', async () => {
+    it('receives real-time bars (first bar confirms subscription)', async () => {
       // Start session
       await runner.start({
         requestRealTimeBars: () => {},
@@ -125,7 +171,7 @@ describe('SessionRunner', () => {
         }
       });
 
-      // Simulate real-time bar
+      // Simulate real-time bar (first bar confirms subscription)
       dispatcher.dispatch('test-account', EventType.REALTIME_BAR, {
         reqId: 2000, // First reqId for real-time bars
         time: Math.floor(Date.now() / 1000),
@@ -139,6 +185,8 @@ describe('SessionRunner', () => {
       });
 
       assert.strictEqual(runner.metrics.barsReceived, 1);
+      // Phase 0.5.4: First bar should transition to RUNNING
+      assert.strictEqual(runner.state, SessionState.RUNNING);
     });
 
     it('evaluates pipeline on bar close', async () => {
@@ -168,7 +216,7 @@ describe('SessionRunner', () => {
         }
       });
 
-      // Simulate bar close
+      // Phase 0.5.4: First bar confirms subscription and evaluates pipeline
       dispatcher.dispatch('test-account', EventType.REALTIME_BAR, {
         reqId: 2000,
         time: Math.floor(Date.now() / 1000),
@@ -288,7 +336,37 @@ describe('SessionRunner', () => {
   });
 
   describe('Status', () => {
-    it('reports correct status', async () => {
+    it('reports correct status after first bar', async () => {
+      await runner.start({
+        requestRealTimeBars: () => {},
+        requestMktData: () => {},
+        requestMarketDataType: () => {
+          setImmediate(() => {
+            dispatcher.dispatch('test-account', EventType.MARKET_DATA_TYPE, {
+              reqId: 1,
+              marketDataType: MARKET_DATA_TYPES.LIVE
+            });
+          });
+        }
+      });
+
+      // Phase 0.5.4: Need first bar to transition to RUNNING
+      dispatcher.dispatch('test-account', EventType.REALTIME_BAR, {
+        reqId: 2000,
+        time: Math.floor(Date.now() / 1000),
+        open: 450.00, high: 450.50, low: 449.80, close: 450.25,
+        volume: 1000, wap: 450.15, count: 50
+      });
+
+      const status = runner.getStatus();
+      assert.strictEqual(status.isRunning, true);
+      assert.strictEqual(status.accountId, 'test-account');
+      assert.ok(status.subscriptions.includes('SPY'));
+      // Phase 0.5.4: Bar confirmation status included
+      assert.strictEqual(status.barConfirmation.allConfirmed, true);
+    });
+
+    it('reports AWAITING_BARS status before first bar', async () => {
       await runner.start({
         requestRealTimeBars: () => {},
         requestMktData: () => {},
@@ -303,9 +381,10 @@ describe('SessionRunner', () => {
       });
 
       const status = runner.getStatus();
-      assert.strictEqual(status.isRunning, true);
-      assert.strictEqual(status.accountId, 'test-account');
-      assert.ok(status.subscriptions.includes('SPY'));
+      assert.strictEqual(status.isRunning, false);
+      assert.strictEqual(status.isAwaitingBars, true);
+      assert.strictEqual(status.barConfirmation.allConfirmed, false);
+      assert.ok(status.barConfirmation.pending.includes('SPY'));
     });
   });
 });
