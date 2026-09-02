@@ -278,6 +278,16 @@ class SnapshotQuoteManager {
     // The snapshot age is the time since the most recent update
     const snapshotAgeMs = anyAgeMs;
 
+    // hasPricingData: bid AND ask are MANDATORY for bracket pricing
+    // last is OPTIONAL — thin markets and after-hours often quote without recent trades
+    // Decision recorded in MODULE_HOOKUP.md Phase 0.5.2
+    const hasPricingData = quote.bid !== null && quote.ask !== null;
+
+    // Compute which mandatory fields are missing (for error messages)
+    const missingFields = [];
+    if (quote.bid === null) missingFields.push('bid');
+    if (quote.ask === null) missingFields.push('ask');
+
     return {
       symbol: quote.symbol,
       conId: quote.conId,
@@ -298,7 +308,13 @@ class SnapshotQuoteManager {
       askAgeMs,
       lastAgeMs,
       isStale: snapshotAgeMs !== null && snapshotAgeMs > this.stalenessThresholdMs,
-      hasAllPrices: quote.bid !== null && quote.ask !== null && quote.last !== null,
+      // DEPRECATED: hasAllPrices - use hasPricingData instead
+      // Kept for backwards compatibility but will be removed
+      hasAllPrices: hasPricingData,
+      // NEW: hasPricingData - bid AND ask required, last optional
+      hasPricingData,
+      // NEW: missingFields - which mandatory fields are missing
+      missingFields,
       capturedAt: now
     };
   }
@@ -318,6 +334,9 @@ class SnapshotQuoteManager {
   /**
    * Check if we have valid data for order construction.
    *
+   * Uses hasPricingData (bid AND ask required, last optional).
+   * Decision: Thin markets and after-hours quote without recent trades.
+   *
    * @param {string} symbol - Symbol
    * @returns {Object} Validation result
    */
@@ -331,10 +350,10 @@ class SnapshotQuoteManager {
       };
     }
 
-    if (!snapshot.hasAllPrices) {
+    if (!snapshot.hasPricingData) {
       return {
         valid: false,
-        reason: `Missing price data for ${symbol}: bid=${snapshot.bid}, ask=${snapshot.ask}, last=${snapshot.last}`
+        reason: `Incomplete snapshot for ${symbol}: missing ${snapshot.missingFields.join(', ')}`
       };
     }
 
@@ -362,10 +381,12 @@ class SnapshotQuoteManager {
       const snapshot = this.getSnapshot(symbol);
       symbols[symbol] = {
         subscribed: true,
-        hasData: snapshot?.hasAllPrices || false,
+        hasPricingData: snapshot?.hasPricingData || false,
+        hasLast: snapshot?.last !== null,
         isStale: snapshot?.isStale || false,
         marketDataType: quote.marketDataType,
-        snapshotAgeMs: snapshot?.snapshotAgeMs
+        snapshotAgeMs: snapshot?.snapshotAgeMs,
+        missingFields: snapshot?.missingFields || []
       };
     }
 

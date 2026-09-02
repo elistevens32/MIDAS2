@@ -20,12 +20,15 @@ const {
 describe('BracketPricer', () => {
 
   describe('computeBracketPrices', () => {
+    // Phase 0.5.2: hasPricingData required (bid + ask mandatory, last optional)
     const mockSnapshot = {
       bid: 450.50,
       ask: 450.55,
       last: 450.52,
       snapshotAgeMs: 150,
-      capturedAt: Date.now()
+      capturedAt: Date.now(),
+      hasPricingData: true,
+      missingFields: []
     };
 
     it('computes stop/target for LONG position', () => {
@@ -134,7 +137,8 @@ describe('BracketPricer', () => {
 
   describe('computeEntryPrice', () => {
     it('uses ask for long entry', () => {
-      const snapshot = { bid: 450.50, ask: 450.55, last: 450.52 };
+      // Phase 0.5.2: hasPricingData required
+      const snapshot = { bid: 450.50, ask: 450.55, last: 450.52, hasPricingData: true, missingFields: [] };
       const result = computeEntryPrice(snapshot, 'long');
 
       assert.strictEqual(result.valid, true);
@@ -143,7 +147,8 @@ describe('BracketPricer', () => {
     });
 
     it('uses bid for short entry', () => {
-      const snapshot = { bid: 450.50, ask: 450.55, last: 450.52 };
+      // Phase 0.5.2: hasPricingData required
+      const snapshot = { bid: 450.50, ask: 450.55, last: 450.52, hasPricingData: true, missingFields: [] };
       const result = computeEntryPrice(snapshot, 'short');
 
       assert.strictEqual(result.valid, true);
@@ -151,29 +156,39 @@ describe('BracketPricer', () => {
       assert.strictEqual(result.source, 'bid');
     });
 
-    it('falls back to last for long if ask missing', () => {
-      const snapshot = { bid: 450.50, ask: null, last: 450.52 };
-      const result = computeEntryPrice(snapshot, 'long');
+    // Phase 0.5.2: Fallback paths REMOVED — bid and ask are MANDATORY
+    // The previous tests "falls back to last for long if ask missing" and
+    // "falls back to last for short if bid missing" are no longer valid.
+    // computeEntryPrice now THROWS if hasPricingData is false.
 
-      assert.strictEqual(result.valid, true);
-      assert.strictEqual(result.price, 450.52); // last
-      assert.strictEqual(result.source, 'last_fallback');
+    it('THROWS if ask missing (no fallback to last)', () => {
+      // Phase 0.5.2: bid AND ask mandatory, last optional
+      const snapshot = { bid: 450.50, ask: null, last: 450.52, hasPricingData: false, missingFields: ['ask'] };
+
+      assert.throws(
+        () => computeEntryPrice(snapshot, 'long'),
+        /Invariant violated/
+      );
     });
 
-    it('falls back to last for short if bid missing', () => {
-      const snapshot = { bid: null, ask: 450.55, last: 450.52 };
-      const result = computeEntryPrice(snapshot, 'short');
+    it('THROWS if bid missing (no fallback to last)', () => {
+      // Phase 0.5.2: bid AND ask mandatory, last optional
+      const snapshot = { bid: null, ask: 450.55, last: 450.52, hasPricingData: false, missingFields: ['bid'] };
 
-      assert.strictEqual(result.valid, true);
-      assert.strictEqual(result.price, 450.52); // last
-      assert.strictEqual(result.source, 'last_fallback');
+      assert.throws(
+        () => computeEntryPrice(snapshot, 'short'),
+        /Invariant violated/
+      );
     });
 
-    it('fails if no valid price available', () => {
-      const snapshot = { bid: null, ask: null, last: null };
-      const result = computeEntryPrice(snapshot, 'long');
+    it('THROWS if no valid prices (invariant violation)', () => {
+      // Phase 0.5.2: Caller must verify hasPricingData; if they don't, we throw
+      const snapshot = { bid: null, ask: null, last: null, hasPricingData: false, missingFields: ['bid', 'ask'] };
 
-      assert.strictEqual(result.valid, false);
+      assert.throws(
+        () => computeEntryPrice(snapshot, 'long'),
+        /Invariant violated/
+      );
     });
   });
 
@@ -216,7 +231,8 @@ describe('BracketPricer', () => {
     });
 
     it('tracks computation history', () => {
-      const snapshot = { bid: 100, ask: 100.05, last: 100.02, snapshotAgeMs: 100 };
+      // Phase 0.5.2: hasPricingData required
+      const snapshot = { bid: 100, ask: 100.05, last: 100.02, snapshotAgeMs: 100, hasPricingData: true, missingFields: [] };
 
       pricer.compute({
         entryPrice: 100,
@@ -239,9 +255,10 @@ describe('BracketPricer', () => {
     });
 
     it('computes snapshot age statistics', () => {
-      const snapshot1 = { bid: 100, ask: 100.05, last: 100.02, snapshotAgeMs: 100 };
-      const snapshot2 = { bid: 100, ask: 100.05, last: 100.02, snapshotAgeMs: 200 };
-      const snapshot3 = { bid: 100, ask: 100.05, last: 100.02, snapshotAgeMs: 150 };
+      // Phase 0.5.2: hasPricingData required
+      const snapshot1 = { bid: 100, ask: 100.05, last: 100.02, snapshotAgeMs: 100, hasPricingData: true, missingFields: [] };
+      const snapshot2 = { bid: 100, ask: 100.05, last: 100.02, snapshotAgeMs: 200, hasPricingData: true, missingFields: [] };
+      const snapshot3 = { bid: 100, ask: 100.05, last: 100.02, snapshotAgeMs: 150, hasPricingData: true, missingFields: [] };
 
       pricer.compute({ entryPrice: 100, direction: 'long', snapshot: snapshot1 });
       pricer.compute({ entryPrice: 100, direction: 'long', snapshot: snapshot2 });

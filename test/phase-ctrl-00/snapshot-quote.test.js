@@ -160,7 +160,8 @@ describe('SnapshotQuoteManager', () => {
 
       const validation = manager.isValidForOrders('SPY');
       assert.strictEqual(validation.valid, false);
-      assert.ok(validation.reason.includes('Missing price data'));
+      // Phase 0.5.2: Error message changed to "Incomplete snapshot: missing ..."
+      assert.ok(validation.reason.includes('Incomplete snapshot'));
     });
 
     it('fails validation when data is stale', () => {

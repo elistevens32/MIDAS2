@@ -66,6 +66,20 @@ function computeBracketPrices({
     };
   }
 
+  // INDEPENDENT CHECK: Refuse incomplete snapshots
+  // This is a second layer — do not rely on the caller checking.
+  // bid AND ask are MANDATORY for bracket pricing (last is optional).
+  // Decision recorded in MODULE_HOOKUP.md Phase 0.5.2
+  if (!snapshot.hasPricingData) {
+    const missing = snapshot.missingFields
+      ? snapshot.missingFields.join(', ')
+      : 'bid and/or ask';
+    return {
+      valid: false,
+      error: `Incomplete snapshot: missing ${missing}`
+    };
+  }
+
   // Compute the snapshot age at this moment
   // This is the age of the price data used to compute the bracket
   const snapshotAgeMs = snapshot.snapshotAgeMs;
@@ -125,9 +139,14 @@ function roundToTick(price, tickSize) {
  * - Long: Use ask (where we'd buy)
  * - Short: Use bid (where we'd sell)
  *
- * Falls back to last if bid/ask not available.
+ * INVARIANT: bid AND ask are MANDATORY (checked via hasPricingData).
+ * If this function is called with a missing bid/ask, the caller has bypassed
+ * validation and this is a bug. We throw rather than silently degrade.
  *
- * @param {Object} snapshot - Price snapshot
+ * last is OPTIONAL — thin markets and after-hours quote without recent trades.
+ * Decision recorded in MODULE_HOOKUP.md Phase 0.5.2
+ *
+ * @param {Object} snapshot - Price snapshot (must have hasPricingData === true)
  * @param {string} direction - 'long' or 'short'
  * @returns {Object} Entry price with source
  */
@@ -136,32 +155,37 @@ function computeEntryPrice(snapshot, direction) {
     return { valid: false, error: 'No snapshot provided' };
   }
 
+  // INVARIANT CHECK: hasPricingData should have been verified by caller
+  // If we reach here without bid/ask, someone bypassed validation
+  if (!snapshot.hasPricingData) {
+    const missing = snapshot.missingFields
+      ? snapshot.missingFields.join(', ')
+      : 'bid and/or ask';
+    throw new Error(
+      `Invariant violated in computeEntryPrice: snapshot missing ${missing}. ` +
+      'Caller must verify hasPricingData before calling.'
+    );
+  }
+
   let price, source;
 
   if (direction === 'long') {
-    // For long, we buy at the ask
-    if (snapshot.ask !== null && snapshot.ask > 0) {
-      price = snapshot.ask;
-      source = 'ask';
-    } else if (snapshot.last !== null && snapshot.last > 0) {
-      price = snapshot.last;
-      source = 'last_fallback';
-    } else {
-      return { valid: false, error: 'No valid price for long entry' };
-    }
+    // For long, we buy at the ask (MANDATORY)
+    price = snapshot.ask;
+    source = 'ask';
   } else if (direction === 'short') {
-    // For short, we sell at the bid
-    if (snapshot.bid !== null && snapshot.bid > 0) {
-      price = snapshot.bid;
-      source = 'bid';
-    } else if (snapshot.last !== null && snapshot.last > 0) {
-      price = snapshot.last;
-      source = 'last_fallback';
-    } else {
-      return { valid: false, error: 'No valid price for short entry' };
-    }
+    // For short, we sell at the bid (MANDATORY)
+    price = snapshot.bid;
+    source = 'bid';
   } else {
     return { valid: false, error: `Invalid direction: ${direction}` };
+  }
+
+  // Final sanity check — should never fail if hasPricingData was true
+  if (price === null || price <= 0) {
+    throw new Error(
+      `Invariant violated: hasPricingData was true but ${source} is ${price}`
+    );
   }
 
   return {
