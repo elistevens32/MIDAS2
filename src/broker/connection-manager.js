@@ -95,9 +95,11 @@ class ConnectionManager extends EventEmitter {
 
     // Handshake data
     this._nextValidId = null;
+    this._nextValidIdReceived = false;
     this._serverVersion = null;
     this._connectionTime = null;
     this._managedAccounts = [];
+    this._managedAccountsReceived = false;
 
     // Trading precondition status
     this._preconditions = new Map();
@@ -229,12 +231,19 @@ class ConnectionManager extends EventEmitter {
    */
   _clearHandshakeData() {
     this._nextValidId = null;
+    this._nextValidIdReceived = false;
     this._serverVersion = null;
     this._connectionTime = null;
     this._managedAccounts = [];
+    this._managedAccountsReceived = false;
 
     this._updatePrecondition(
       TradingPreconditions.NEXT_VALID_ID_RECEIVED,
+      false,
+      'Handshake data cleared'
+    );
+    this._updatePrecondition(
+      TradingPreconditions.ACCOUNT_VERIFIED,
       false,
       'Handshake data cleared'
     );
@@ -263,13 +272,14 @@ class ConnectionManager extends EventEmitter {
   }
 
   /**
-   * Handle nextValidId message (completes handshake).
-   * This is the CRITICAL message - no requests before this.
+   * Handle nextValidId message.
+   * Part of the handshake - BOTH nextValidId AND managedAccounts required for READY.
    *
    * @param {number} orderId - Next valid order ID
    */
   handleNextValidId(orderId) {
     this._nextValidId = orderId;
+    this._nextValidIdReceived = true;
 
     this._updatePrecondition(
       TradingPreconditions.NEXT_VALID_ID_RECEIVED,
@@ -279,21 +289,57 @@ class ConnectionManager extends EventEmitter {
 
     console.log(`[ConnectionManager:${this.accountId}] Next valid ID: ${orderId}`);
 
-    // Transition to ready if handshaking
-    if (this._state === ConnectionState.HANDSHAKING) {
-      this.transition(ConnectionState.READY, { nextValidId: orderId });
-    }
+    // Check if BOTH events received - only then transition to READY
+    this._checkReadiness();
   }
 
   /**
    * Handle managed accounts message.
+   * Part of the handshake - BOTH nextValidId AND managedAccounts required for READY.
    *
    * @param {string} accountsList - Comma-separated account list
    */
   handleManagedAccounts(accountsList) {
     this._managedAccounts = accountsList.split(',').map(a => a.trim()).filter(Boolean);
+    this._managedAccountsReceived = true;
+
+    this._updatePrecondition(
+      TradingPreconditions.ACCOUNT_VERIFIED,
+      true,
+      `Managed accounts: ${this._managedAccounts.join(', ')}`
+    );
 
     console.log(`[ConnectionManager:${this.accountId}] Managed accounts: ${this._managedAccounts.join(', ')}`);
+
+    // Check if BOTH events received - only then transition to READY
+    this._checkReadiness();
+  }
+
+  /**
+   * Check if BOTH handshake events have been received.
+   * Only transitions to READY when nextValidId AND managedAccounts are both received.
+   */
+  _checkReadiness() {
+    if (this._state !== ConnectionState.HANDSHAKING) {
+      return;
+    }
+
+    if (!this._nextValidIdReceived) {
+      console.log(`[ConnectionManager:${this.accountId}] Waiting for nextValidId...`);
+      return;
+    }
+
+    if (!this._managedAccountsReceived) {
+      console.log(`[ConnectionManager:${this.accountId}] Waiting for managedAccounts...`);
+      return;
+    }
+
+    // BOTH events received - transition to READY
+    console.log(`[ConnectionManager:${this.accountId}] Both handshake events received, transitioning to READY`);
+    this.transition(ConnectionState.READY, {
+      nextValidId: this._nextValidId,
+      managedAccounts: this._managedAccounts
+    });
   }
 
   /**

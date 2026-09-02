@@ -220,6 +220,16 @@ class ConnectionSupervisor extends EventEmitter {
     this.connectionManager.on('stateChange', (event) => {
       this.emit('stateChange', event);
       this._updateStateStore();
+
+      // Emit 'ready' only when ConnectionManager has received BOTH handshake events
+      // and transitioned to READY state
+      if (event.to === ConnectionState.READY) {
+        this.emit('ready', {
+          accountId: this.accountId,
+          nextOrderId: this.connectionManager.getNextValidId(),
+          managedAccounts: event.data?.managedAccounts || []
+        });
+      }
     });
 
     this.connectionManager.on('error', (event) => {
@@ -450,14 +460,14 @@ class ConnectionSupervisor extends EventEmitter {
 
   /**
    * Handle next valid ID event.
+   * NOTE: Does NOT emit 'ready' here - that happens when ConnectionManager
+   * transitions to READY state after BOTH nextValidId AND managedAccounts received.
    */
   _handleNextValidId(event) {
     this.connectionManager.handleNextValidId(event.orderId);
 
-    this.emit('ready', {
-      accountId: this.accountId,
-      nextOrderId: event.orderId
-    });
+    // 'ready' event is emitted by _wireConnectionManager() when ConnectionManager
+    // transitions to READY state (requires both nextValidId AND managedAccounts)
   }
 
   /**

@@ -104,18 +104,65 @@ async function verifyGateway(config) {
     clientId: config.clientId
   });
 
-  let nextValidIdReceived = false;
+  // Track BOTH required events with timestamps
+  let nextValidId = null;
+  let nextValidIdReceivedAt = null;
   let accountId = null;
+  let managedAccountsReceivedAt = null;
   let serverVersion = null;
+  let resolved = false;
 
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
-      console.log('\n✗ TIMEOUT: Did not receive handshake within timeout period');
-      ib.disconnect();
+      if (resolved) return;
+      resolved = true;
+
+      // Report WHICH event was missing
+      console.log('\n✗ TIMEOUT: Did not receive complete handshake within timeout period');
+      console.log('  Missing events:');
+      if (!nextValidIdReceivedAt) {
+        console.log('    - nextValidId (API handshake incomplete)');
+      }
+      if (!managedAccountsReceivedAt) {
+        console.log('    - managedAccounts (account access not confirmed)');
+      }
+      console.log('');
+
+      cleanup();
       reject(new Error('Timeout waiting for Gateway handshake'));
     }, TIMEOUT_MS);
 
+    // Check if BOTH events have been received
+    function checkComplete() {
+      if (resolved) return;
+      if (nextValidIdReceivedAt && managedAccountsReceivedAt) {
+        resolved = true;
+        clearTimeout(timeout);
+        cleanup();
+
+        console.log('\n═══════════════════════════════════════════════════════════════');
+        console.log('                     VERIFICATION PASSED                        ');
+        console.log('═══════════════════════════════════════════════════════════════\n');
+
+        console.log('Summary:');
+        console.log(`  Server version:     ${serverVersion}`);
+        console.log(`  Account ID:         ${accountId}`);
+        console.log(`  Account type:       ${accountId && accountId.startsWith('D') ? 'PAPER' : 'LIVE'}`);
+        console.log(`  Next valid ID:      ${nextValidId}`);
+        console.log('');
+        console.log('Event timing:');
+        console.log(`  managedAccounts:    ${managedAccountsReceivedAt}ms after connect`);
+        console.log(`  nextValidId:        ${nextValidIdReceivedAt}ms after connect`);
+        const first = managedAccountsReceivedAt < nextValidIdReceivedAt ? 'managedAccounts' : 'nextValidId';
+        console.log(`  First to arrive:    ${first}`);
+        console.log('');
+
+        resolve({ accountId, serverVersion, nextValidId });
+      }
+    }
+
     // Event: Connection established
+    const connectTime = Date.now();
     function handleConnected() {
       console.log('✓ Connected to Gateway');
     }
@@ -129,15 +176,18 @@ async function verifyGateway(config) {
 
     // Event: Next valid order ID (confirms API handshake complete)
     function handleNextValidId(orderId) {
-      nextValidIdReceived = true;
+      nextValidId = orderId;
+      nextValidIdReceivedAt = Date.now() - connectTime;
       console.log(`✓ Next valid order ID: ${orderId}`);
       console.log('  (API handshake complete)');
+      checkComplete();
     }
 
     // Event: Managed accounts (confirms account access)
     function handleManagedAccounts(accountsList) {
       const accounts = accountsList.split(',').map(a => a.trim()).filter(Boolean);
       accountId = accounts[0];
+      managedAccountsReceivedAt = Date.now() - connectTime;
 
       console.log(`✓ Managed accounts: ${accounts.join(', ')}`);
 
@@ -148,22 +198,7 @@ async function verifyGateway(config) {
         console.log(`  Account type: LIVE (does not start with D)`);
       }
 
-      // Success - we have everything we need
-      clearTimeout(timeout);
-      cleanup();
-
-      console.log('\n═══════════════════════════════════════════════════════════════');
-      console.log('                     VERIFICATION PASSED                        ');
-      console.log('═══════════════════════════════════════════════════════════════\n');
-
-      console.log('Summary:');
-      console.log(`  Server version:  ${serverVersion}`);
-      console.log(`  Account ID:      ${accountId}`);
-      console.log(`  Account type:    ${accountId && accountId.startsWith('D') ? 'PAPER' : 'LIVE'}`);
-      console.log(`  API ready:       ${nextValidIdReceived ? 'YES' : 'NO'}`);
-      console.log('');
-
-      resolve({ accountId, serverVersion, nextValidIdReceived });
+      checkComplete();
     }
 
     // Event: Error
@@ -236,6 +271,10 @@ verifyGateway(config)
     if (!result.accountId) {
       console.log('Warning: No account ID received');
       process.exit(3);
+    }
+    if (!result.nextValidId) {
+      console.log('Warning: No nextValidId received - API not ready');
+      process.exit(2);
     }
     process.exit(0);
   })

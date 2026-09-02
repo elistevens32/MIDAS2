@@ -89,15 +89,37 @@ describe('ConnectionManager', () => {
       assert.strictEqual(manager.getState(), ConnectionState.HANDSHAKING);
     });
 
-    it('handles nextValidId and transitions to ready', () => {
+    it('requires BOTH nextValidId AND managedAccounts for ready', () => {
       manager.transition(ConnectionState.CONNECTING);
       manager.transition(ConnectionState.CONNECTED);
       manager.transition(ConnectionState.HANDSHAKING);
 
+      // nextValidId alone does NOT transition to READY
       manager.handleNextValidId(1001);
+      assert.strictEqual(manager.getState(), ConnectionState.HANDSHAKING);
+      assert.strictEqual(manager.isReady(), false);
 
+      // managedAccounts completes the handshake
+      manager.handleManagedAccounts('DU12345');
       assert.strictEqual(manager.getState(), ConnectionState.READY);
+      assert.strictEqual(manager.isReady(), true);
       assert.strictEqual(manager.getNextValidId(), 1001);
+    });
+
+    it('transitions to ready when managedAccounts arrives first', () => {
+      manager.transition(ConnectionState.CONNECTING);
+      manager.transition(ConnectionState.CONNECTED);
+      manager.transition(ConnectionState.HANDSHAKING);
+
+      // managedAccounts first - still not ready
+      manager.handleManagedAccounts('DU12345');
+      assert.strictEqual(manager.getState(), ConnectionState.HANDSHAKING);
+      assert.strictEqual(manager.isReady(), false);
+
+      // nextValidId completes the handshake
+      manager.handleNextValidId(1001);
+      assert.strictEqual(manager.getState(), ConnectionState.READY);
+      assert.strictEqual(manager.isReady(), true);
     });
 
     it('consumes and increments nextValidId', () => {
@@ -105,6 +127,7 @@ describe('ConnectionManager', () => {
       manager.transition(ConnectionState.CONNECTED);
       manager.transition(ConnectionState.HANDSHAKING);
       manager.handleNextValidId(1001);
+      manager.handleManagedAccounts('DU12345');
 
       const id1 = manager.consumeNextValidId();
       const id2 = manager.consumeNextValidId();
@@ -118,6 +141,22 @@ describe('ConnectionManager', () => {
         manager.consumeNextValidId();
       }, /not ready/);
     });
+
+    it('sets ACCOUNT_VERIFIED precondition on managedAccounts', () => {
+      manager.transition(ConnectionState.CONNECTING);
+      manager.transition(ConnectionState.CONNECTED);
+      manager.transition(ConnectionState.HANDSHAKING);
+
+      // Before managedAccounts
+      let status = manager.getTradingGateStatus();
+      assert.strictEqual(status.preconditions[TradingPreconditions.ACCOUNT_VERIFIED].met, false);
+
+      manager.handleManagedAccounts('DU12345');
+
+      // After managedAccounts
+      status = manager.getTradingGateStatus();
+      assert.strictEqual(status.preconditions[TradingPreconditions.ACCOUNT_VERIFIED].met, true);
+    });
   });
 
   describe('Readiness Gate', () => {
@@ -127,11 +166,36 @@ describe('ConnectionManager', () => {
       }, /Connection not ready/);
     });
 
-    it('assertReady passes when ready', () => {
+    it('assertReady throws with only nextValidId', () => {
       manager.transition(ConnectionState.CONNECTING);
       manager.transition(ConnectionState.CONNECTED);
       manager.transition(ConnectionState.HANDSHAKING);
       manager.handleNextValidId(1001);
+
+      // Still not ready - need managedAccounts too
+      assert.throws(() => {
+        manager.assertReady();
+      }, /Connection not ready/);
+    });
+
+    it('assertReady throws with only managedAccounts', () => {
+      manager.transition(ConnectionState.CONNECTING);
+      manager.transition(ConnectionState.CONNECTED);
+      manager.transition(ConnectionState.HANDSHAKING);
+      manager.handleManagedAccounts('DU12345');
+
+      // Still not ready - need nextValidId too
+      assert.throws(() => {
+        manager.assertReady();
+      }, /Connection not ready/);
+    });
+
+    it('assertReady passes when BOTH events received', () => {
+      manager.transition(ConnectionState.CONNECTING);
+      manager.transition(ConnectionState.CONNECTED);
+      manager.transition(ConnectionState.HANDSHAKING);
+      manager.handleNextValidId(1001);
+      manager.handleManagedAccounts('DU12345');
 
       // Should not throw
       manager.assertReady();
@@ -146,6 +210,7 @@ describe('ConnectionManager', () => {
       manager.transition(ConnectionState.CONNECTED);
       manager.transition(ConnectionState.HANDSHAKING);
       manager.handleNextValidId(1001);
+      manager.handleManagedAccounts('DU12345');
 
       const result = manager.whenReady(() => 'success');
       assert.strictEqual(result, 'success');
@@ -226,14 +291,39 @@ describe('ConnectionManager', () => {
       manager.transition(ConnectionState.CONNECTED);
       assert.throws(makeRequest, /not ready/);
 
-      // Handshaking but no nextValidId - impossible
+      // Handshaking but no events - impossible
       manager.transition(ConnectionState.HANDSHAKING);
       assert.throws(makeRequest, /not ready/);
 
-      // Only after handshake complete - possible
+      // Only nextValidId received - STILL impossible
       manager.handleNextValidId(1001);
+      assert.throws(makeRequest, /not ready/);
+
+      // Only after BOTH handshake events - possible
+      manager.handleManagedAccounts('DU12345');
       const id = makeRequest();
       assert.strictEqual(id, 1001);
+    });
+
+    it('near-miss: managedAccounts only does not enable requests', () => {
+      // This tests that managedAccounts alone is not enough
+      manager.transition(ConnectionState.CONNECTING);
+      manager.transition(ConnectionState.CONNECTED);
+      manager.transition(ConnectionState.HANDSHAKING);
+
+      // managedAccounts first
+      manager.handleManagedAccounts('DU12345');
+
+      // Still impossible
+      assert.throws(() => {
+        manager.assertReady();
+      }, /not ready/);
+
+      // nextValidId completes handshake
+      manager.handleNextValidId(1001);
+
+      // Now possible
+      manager.assertReady();
     });
   });
 });
