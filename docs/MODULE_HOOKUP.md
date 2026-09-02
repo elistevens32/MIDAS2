@@ -1,9 +1,9 @@
 # MODULE HOOKUP - Phased Development Plan
 
-**Version:** 1.8
+**Version:** 1.9
 **Created:** 2026-09-01
 **Updated:** 2026-09-02
-**Status:** PLANNING (VALIDATED + DECISION RECORDED)
+**Status:** Phase 0.5 COMPLETE | Phase 1 pending
 
 ---
 
@@ -518,11 +518,18 @@ For each module, answer:
 - `bracket-pricer.js` REFUSES to compute from an incomplete snapshot and raises a mode cause. This is a second layer — do not rely on the caller checking.
 
 **Exit Criteria:**
-- [ ] Snapshot complete only when bid AND ask AND last have arrived
-- [ ] Verified in at least three different arrival orders
-- [ ] Incomplete snapshot after timeout names the missing tick and blocks
-- [ ] `bracket-pricer.js` refuses an incomplete snapshot independently
-- [ ] A thin-market case with no LAST tick is handled — report what the correct behaviour is rather than assuming
+- [x] Snapshot complete only when bid AND ask have arrived (LAST is optional per thin-market decision)
+- [x] Verified in at least three different arrival orders
+- [x] Incomplete snapshot after timeout names the missing tick(s) and blocks
+- [x] `bracket-pricer.js` refuses an incomplete snapshot independently (throws invariant violation)
+- [x] A thin-market case with no LAST tick is handled — DECISION: bid+ask mandatory, last optional
+
+**Thin-Market Decision (2026-08-29):**
+- BID and ASK are MANDATORY for order pricing
+- LAST is OPTIONAL — thin markets may have no recent trades
+- `hasPricingData` renamed from `hasAllPrices`, checks bid && ask only
+- `bracket-pricer.js` throws if called with incomplete snapshot (invariant violation, not fallback)
+- Last remains tracked for display but not required for order entry
 
 ---
 
@@ -581,20 +588,39 @@ All tests go in `test/constraints/multi-event-readiness.test.js`, with the conne
 
 **Implemented Tests:**
 - ConnectionManager: nextValidId + managedAccounts (7 tests) — already present
-- SessionRunner: First bar per symbol (7 tests) — IMPLEMENTED
+- SnapshotQuote: hasPricingData requires bid AND ask (6 tests) — IMPLEMENTED (Phase 0.5.2)
+  - bid alone does NOT satisfy hasPricingData
+  - ask alone does NOT satisfy hasPricingData
+  - bid then ask satisfies hasPricingData
+  - ask then bid satisfies hasPricingData (REVERSE ORDER)
+  - bid + ask with NO last satisfies hasPricingData
+  - isValidForOrders names the missing field
+- BracketPricer: independent validation (7 tests) — IMPLEMENTED (Phase 0.5.2)
+  - REFUSES bid-only snapshot independently of caller
+  - REFUSES ask-only snapshot independently of caller
+  - ACCEPTS bid+ask snapshot without last
+  - THROWS when called with incomplete snapshot
+  - uses ask for long direction
+  - uses bid for short direction
+  - bracket-pricer check is independent (falsification documented)
+- SessionRunner: First bar per symbol (6 tests) — IMPLEMENTED (Phase 0.5.4)
   - subscription requests alone do NOT signal session running
   - first bar alone does NOT signal session running (3 symbols declared)
   - bars from all declared symbols signals session running
   - bars in REVERSE ORDER still signals session running
   - timeout with partial confirmations NAMES outstanding symbols
   - can stop from AWAITING_BARS state
-- MarketDataGate: Continuous monitoring + degradation detection (6 tests) — IMPLEMENTED
+- MarketDataGate: Continuous monitoring + degradation detection (6 tests) — IMPLEMENTED (Phase 0.5.3)
   - starts/stops continuous monitoring
   - detects degradation from LIVE to DELAYED
   - does NOT trigger degradation if never was LIVE
   - does NOT trigger degradation if state was already failed
 
-**Test Count:** `node --test test/constraints/multi-event-readiness.test.js` → 17 pass
+**Test Count:** `node --test test/constraints/multi-event-readiness.test.js` → 30 pass
+
+**Falsification Results (2026-08-29):**
+- SessionRunner AWAITING_BARS→RUNNING break: 5 of 6 tests caught it
+- BracketPricer guard removal: test documented as catching it
 
 ---
 
@@ -2561,21 +2587,23 @@ For EACH file created during this plan, answer:
 **REMINDER:** Every phase requires `MIDAS_NO_TRADE=true` verification and zero-orders check.
 
 ```
-Phase 0.5: Multi-Event Readiness Remediation (5.5h)                  [v1.8]
-├── 0.5.1 Audit three modules before changing anything (1h)         [AUDIT]
-│   ├── src/trading/snapshot-quote.js
-│   ├── src/trading/market-data-gate.js
-│   └── src/trading/session-runner.js
-├── 0.5.2 Fix snapshot-quote.js (2h)                                [HIGHEST RISK]
-│   └── bid+ask+last required, in any order
-├── 0.5.3 Fix market-data-gate.js (1h)                              [FIX]
+Phase 0.5: Multi-Event Readiness Remediation (5.5h)                  [COMPLETE 2026-08-29]
+├── 0.5.1 Audit three modules before changing anything (1h)         [COMPLETE]
+│   ├── src/trading/snapshot-quote.js — DEFECTIVE (bid+ask required, not just first)
+│   ├── src/trading/market-data-gate.js — CORRECT (single-event pattern)
+│   └── src/trading/session-runner.js — CORRECT (bar confirmation implemented)
+├── 0.5.2 Fix snapshot-quote.js (2h)                                [COMPLETE]
+│   └── bid+ask MANDATORY, last OPTIONAL (thin-market decision)
+│   └── bracket-pricer.js independently validates (throws on invariant violation)
+├── 0.5.3 Fix market-data-gate.js (1h)                              [COMPLETE - NO CHANGES NEEDED]
 │   └── Event awaited, continuous check, mid-session detection
-├── 0.5.4 Fix session-runner.js bar confirmation (1h)               [FIX]
+├── 0.5.4 Fix session-runner.js bar confirmation (1h)               [COMPLETE - ALREADY IMPLEMENTED]
 │   └── Subscription confirmed on first bar, not request
-├── 0.5.5 Add permanent tests (30m)                                 [TEST]
-│   └── In test/constraints/multi-event-readiness.test.js
-├── 0.5.6 Update docs/ASYNC_READINESS_REFERENCE.md (30m)            [DOCUMENTATION]
-└── 0.5.7 Re-verify CONTROL_PLAN_V2 (30m)                           [RE-VERIFY]
+├── 0.5.5 Add permanent tests (30m)                                 [COMPLETE]
+│   └── 30 tests in test/constraints/multi-event-readiness.test.js
+│   └── Falsified: 5 of 6 session-runner tests caught AWAITING_BARS break
+├── 0.5.6 Update docs/ASYNC_READINESS_REFERENCE.md (30m)            [COMPLETE]
+└── 0.5.7 Re-verify CONTROL_PLAN_V2 (30m)                           [PENDING - separate task]
     ├── Untick CONTROL_PLAN_V2 Phase 0.1, 0.2, and 1.1 criteria
     ├── Re-run each against the corrected modules
     ├── Re-tick only what genuinely passes

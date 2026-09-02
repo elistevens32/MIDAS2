@@ -414,53 +414,219 @@ describe('Multi-Event Readiness: BracketPricer (independent validation)', () => 
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-// SESSION RUNNER: All declared symbols must confirm (Phase 0.5.4 PENDING)
+// SESSION RUNNER: All declared symbols must confirm (Phase 0.5.4 IMPLEMENTED)
 // ═══════════════════════════════════════════════════════════════════════════
-// NOTE: These tests document the EXPECTED behavior after Phase 0.5.4 is implemented.
-// Currently session-runner.js transitions to RUNNING immediately on request.
+// Phase 0.5.4: Bar confirmation implemented - session transitions to RUNNING
+// only after ALL declared symbols have delivered at least one bar.
+// RESTORED: These 6 tests were accidentally removed during Phase 0.5.2 edits.
 
 const { SessionRunner, SessionState } = require('../../src/trading/session-runner');
 const { dispatcher: sessionDispatcher, EventType: sessionEventType } = require('../../src/broker/event-dispatcher');
 
-describe('Multi-Event Readiness: SessionRunner (PENDING PHASE 0.5.4)', () => {
-  // TODO: Enable these tests after implementing bar confirmation in session-runner.js
-  // The implementation requires:
-  // - Add AWAITING_BARS state to SessionState
-  // - Add per-symbol barReceived flag in symbolSubscriptions
-  // - RUNNING only when ALL declared symbols have delivered a bar
-  // - Timeout of one bar period plus margin, NAMING the symbols still outstanding
-  // - A symbol that never streams raises a mode cause
+describe('Multi-Event Readiness: SessionRunner (IMPLEMENTED)', () => {
+  let runner;
 
-  // The test structure will be:
-  //
-  // it('subscription requests alone do NOT signal session running', async () => {
-  //   // result.started === true but result.awaitingBars === 3
-  //   // State should be AWAITING_BARS, NOT RUNNING
-  // });
-  //
-  // it('first bar alone does NOT signal session running (3 symbols declared)', () => {
-  //   // Should still be AWAITING_BARS with 2 remaining
-  //   // barConfirmation.pending === ['MSFT', 'GOOG']
-  // });
-  //
-  // it('bars from all declared symbols signals session running', () => {
-  //   // After all 3 bars received, state === RUNNING
-  // });
-  //
-  // it('bars in REVERSE ORDER still signals session running', () => {
-  //   // CRITICAL: Don't assume symbol order
-  // });
-  //
-  // it('timeout with partial confirmations NAMES outstanding symbols', () => {
-  //   // State === ERROR
-  //   // timeoutEvent.outstanding.includes('MSFT')
-  //   // timeoutEvent.reason.includes symbol names
-  // });
+  beforeEach(() => {
+    runner = new SessionRunner({
+      accountId: 'test-account',
+      symbols: [
+        { symbol: 'AAPL', conId: 265598 },
+        { symbol: 'MSFT', conId: 272093 },
+        { symbol: 'GOOG', conId: 208813720 }
+      ],
+      barSizeSeconds: 5,
+      barConfirmationTimeoutMs: 100 // Short timeout for testing
+    });
 
-  it('placeholder - session runner bar confirmation pending Phase 0.5.4', () => {
-    // This test exists to document the required behavior
-    // Remove this placeholder when implementing the fix
-    assert.ok(true, 'Session runner bar confirmation fix is pending Phase 0.5.4');
+    // Initialize with minimal mocks
+    runner.init({
+      marketDataGate: {
+        registerHandlers: () => {},
+        unregisterHandlers: () => {},
+        check: async () => ({ passed: true }),
+        reset: () => {},
+        getStatus: () => ({ passed: true })
+      },
+      snapshotManager: {
+        registerHandlers: () => {},
+        unregisterHandlers: () => {},
+        subscribe: () => {},
+        unsubscribe: () => {},
+        reset: () => {},
+        getStatus: () => ({})
+      }
+    });
+  });
+
+  afterEach(() => {
+    runner.reset();
+  });
+
+  it('subscription requests alone do NOT signal session running', async () => {
+    let requestedSymbols = [];
+    const mockRequestBars = (reqId, contract) => {
+      requestedSymbols.push(contract.symbol);
+    };
+
+    const result = await runner.start({
+      requestRealTimeBars: mockRequestBars,
+      requestMktData: () => {}
+    });
+
+    assert.strictEqual(result.started, true);
+    assert.strictEqual(result.awaitingBars, 3);
+    // State should be AWAITING_BARS, NOT RUNNING
+    assert.strictEqual(runner.state, SessionState.AWAITING_BARS);
+    assert.strictEqual(runner.getStatus().isRunning, false);
+    assert.strictEqual(runner.getStatus().isAwaitingBars, true);
+  });
+
+  it('first bar alone does NOT signal session running (3 symbols declared)', async () => {
+    await runner.start({
+      requestRealTimeBars: () => {},
+      requestMktData: () => {}
+    });
+
+    const aaplReqId = runner.symbolSubscriptions.get('AAPL').reqId;
+
+    // Receive bar for AAPL only
+    runner._onRealtimeBar({
+      reqId: aaplReqId,
+      time: Date.now() / 1000,
+      open: 150, high: 151, low: 149, close: 150.5,
+      volume: 1000, wap: 150.25, count: 10
+    });
+
+    // Should still be AWAITING_BARS with 2 remaining
+    assert.strictEqual(runner.state, SessionState.AWAITING_BARS);
+    assert.deepStrictEqual(runner.getStatus().barConfirmation.pending, ['MSFT', 'GOOG']);
+    assert.deepStrictEqual(runner.getStatus().barConfirmation.confirmed, ['AAPL']);
+  });
+
+  it('bars from all declared symbols signals session running', async () => {
+    await runner.start({
+      requestRealTimeBars: () => {},
+      requestMktData: () => {}
+    });
+
+    const aaplReqId = runner.symbolSubscriptions.get('AAPL').reqId;
+    const msftReqId = runner.symbolSubscriptions.get('MSFT').reqId;
+    const googReqId = runner.symbolSubscriptions.get('GOOG').reqId;
+
+    // Receive bars for all symbols
+    runner._onRealtimeBar({
+      reqId: aaplReqId,
+      time: Date.now() / 1000,
+      open: 150, high: 151, low: 149, close: 150.5,
+      volume: 1000, wap: 150.25, count: 10
+    });
+    assert.strictEqual(runner.state, SessionState.AWAITING_BARS);
+
+    runner._onRealtimeBar({
+      reqId: msftReqId,
+      time: Date.now() / 1000,
+      open: 300, high: 301, low: 299, close: 300.5,
+      volume: 500, wap: 300.25, count: 5
+    });
+    assert.strictEqual(runner.state, SessionState.AWAITING_BARS);
+
+    runner._onRealtimeBar({
+      reqId: googReqId,
+      time: Date.now() / 1000,
+      open: 140, high: 141, low: 139, close: 140.5,
+      volume: 200, wap: 140.25, count: 3
+    });
+
+    // NOW should be RUNNING
+    assert.strictEqual(runner.state, SessionState.RUNNING);
+    assert.strictEqual(runner.getStatus().isRunning, true);
+    assert.strictEqual(runner.getStatus().barConfirmation.allConfirmed, true);
+  });
+
+  it('bars in REVERSE ORDER still signals session running', async () => {
+    // CRITICAL: This test ensures we don't assume order
+    await runner.start({
+      requestRealTimeBars: () => {},
+      requestMktData: () => {}
+    });
+
+    const aaplReqId = runner.symbolSubscriptions.get('AAPL').reqId;
+    const msftReqId = runner.symbolSubscriptions.get('MSFT').reqId;
+    const googReqId = runner.symbolSubscriptions.get('GOOG').reqId;
+
+    // Receive bars in REVERSE order (GOOG, MSFT, AAPL)
+    runner._onRealtimeBar({
+      reqId: googReqId,
+      time: Date.now() / 1000,
+      open: 140, high: 141, low: 139, close: 140.5,
+      volume: 200, wap: 140.25, count: 3
+    });
+    assert.strictEqual(runner.state, SessionState.AWAITING_BARS);
+
+    runner._onRealtimeBar({
+      reqId: msftReqId,
+      time: Date.now() / 1000,
+      open: 300, high: 301, low: 299, close: 300.5,
+      volume: 500, wap: 300.25, count: 5
+    });
+    assert.strictEqual(runner.state, SessionState.AWAITING_BARS);
+
+    runner._onRealtimeBar({
+      reqId: aaplReqId,
+      time: Date.now() / 1000,
+      open: 150, high: 151, low: 149, close: 150.5,
+      volume: 1000, wap: 150.25, count: 10
+    });
+
+    assert.strictEqual(runner.state, SessionState.RUNNING);
+  });
+
+  it('timeout with partial confirmations NAMES outstanding symbols', async () => {
+    let timeoutEvent = null;
+    runner.setOnBarConfirmationTimeout((event) => {
+      timeoutEvent = event;
+    });
+
+    await runner.start({
+      requestRealTimeBars: () => {},
+      requestMktData: () => {}
+    });
+
+    const aaplReqId = runner.symbolSubscriptions.get('AAPL').reqId;
+
+    // Receive bar for AAPL only
+    runner._onRealtimeBar({
+      reqId: aaplReqId,
+      time: Date.now() / 1000,
+      open: 150, high: 151, low: 149, close: 150.5,
+      volume: 1000, wap: 150.25, count: 10
+    });
+
+    // Wait for timeout (100ms configured + margin)
+    await new Promise(resolve => setTimeout(resolve, 150));
+
+    // Should have timed out with MSFT and GOOG named
+    assert.strictEqual(runner.state, SessionState.ERROR);
+    assert.notStrictEqual(timeoutEvent, null);
+    assert.deepStrictEqual(timeoutEvent.confirmed, ['AAPL']);
+    assert.ok(timeoutEvent.outstanding.includes('MSFT'));
+    assert.ok(timeoutEvent.outstanding.includes('GOOG'));
+    assert.ok(timeoutEvent.reason.includes('MSFT'));
+    assert.ok(timeoutEvent.reason.includes('GOOG'));
+  });
+
+  it('can stop from AWAITING_BARS state', async () => {
+    await runner.start({
+      requestRealTimeBars: () => {},
+      requestMktData: () => {}
+    });
+
+    assert.strictEqual(runner.state, SessionState.AWAITING_BARS);
+
+    const result = runner.stop({});
+
+    assert.strictEqual(result.stopped, true);
+    assert.strictEqual(runner.state, SessionState.STOPPED);
   });
 });
 
