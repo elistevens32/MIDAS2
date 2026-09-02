@@ -1,0 +1,195 @@
+<!-- 5.8 P&L Delta Verification Panel -->
+<!-- Compute expected P&L independently: (exit - entry) x qty - commission -->
+<!-- Compare to recorded. NON-ZERO IS A CALCULATION BUG -->
+<div class="card shadow mb-4">
+    <div class="card-header py-3 d-flex justify-content-between align-items-center">
+        <h6 class="m-0 font-weight-bold text-primary">
+            <i class="fas fa-calculator mr-2"></i>P&L Calculation Verification
+        </h6>
+        <span class="badge badge-info" id="pnl-verified-count">0 cycles verified</span>
+    </div>
+    <div class="card-body">
+        <!-- Important Label -->
+        <div class="alert alert-info mb-3">
+            <i class="fas fa-info-circle mr-2"></i>
+            <strong>This panel verifies calculation correctness, not performance.</strong>
+            Profit is not a success criterion. A non-zero delta is a calculation bug that would silently corrupt every attribution figure.
+        </div>
+
+        <!-- Delta Summary -->
+        <div class="row mb-4">
+            <div class="col-md-4">
+                <div class="card border-left-success h-100" id="delta-card">
+                    <div class="card-body py-3">
+                        <div class="row no-gutters align-items-center">
+                            <div class="col mr-2">
+                                <div class="text-xs font-weight-bold text-success text-uppercase mb-1">
+                                    Total P&L Delta
+                                </div>
+                                <div class="h4 mb-0 font-weight-bold" id="total-pnl-delta">$0.00</div>
+                                <div class="small text-muted" id="delta-status-text">All calculations match</div>
+                            </div>
+                            <div class="col-auto">
+                                <i class="fas fa-check-circle fa-2x text-success" id="delta-icon"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card border-left-primary h-100">
+                    <div class="card-body py-3">
+                        <div class="row no-gutters align-items-center">
+                            <div class="col mr-2">
+                                <div class="text-xs font-weight-bold text-primary text-uppercase mb-1">
+                                    Expected P&L (from fills)
+                                </div>
+                                <div class="h4 mb-0 font-weight-bold" id="expected-pnl">$0.00</div>
+                                <div class="small text-muted">(exit - entry) x qty - commission</div>
+                            </div>
+                            <div class="col-auto">
+                                <i class="fas fa-dollar-sign fa-2x text-gray-300"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card border-left-warning h-100">
+                    <div class="card-body py-3">
+                        <div class="row no-gutters align-items-center">
+                            <div class="col mr-2">
+                                <div class="text-xs font-weight-bold text-warning text-uppercase mb-1">
+                                    Recorded P&L (system)
+                                </div>
+                                <div class="h4 mb-0 font-weight-bold" id="recorded-pnl">$0.00</div>
+                                <div class="small text-muted">What the system computed</div>
+                            </div>
+                            <div class="col-auto">
+                                <i class="fas fa-database fa-2x text-gray-300"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Commission Verification -->
+        <h6 class="small font-weight-bold text-uppercase text-muted mb-2">Commission Verification</h6>
+        <div class="table-responsive mb-4">
+            <table class="table table-sm table-bordered mb-0">
+                <thead class="thead-light">
+                    <tr>
+                        <th>Metric</th>
+                        <th class="text-center">Expected</th>
+                        <th class="text-center">Actual</th>
+                        <th class="text-center">Delta</th>
+                        <th class="text-center">Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Total Commission</td>
+                        <td class="text-center" id="commission-expected">$0.00</td>
+                        <td class="text-center" id="commission-actual">$0.00</td>
+                        <td class="text-center" id="commission-delta">$0.00</td>
+                        <td class="text-center">
+                            <span class="badge badge-success" id="commission-status">Match</span>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Provisional vs Final -->
+        <h6 class="small font-weight-bold text-uppercase text-muted mb-2">Commission Report Status</h6>
+        <div class="row mb-4">
+            <div class="col-md-6">
+                <div class="card bg-light">
+                    <div class="card-body py-2">
+                        <div class="small text-muted">Cycles with Final Commission</div>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <span class="h5 mb-0 text-success" id="cycles-final-commission">0</span>
+                            <span class="badge badge-success" id="cycles-final-pct">--%</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="card bg-light">
+                    <div class="card-body py-2">
+                        <div class="small text-muted">Cycles Awaiting commissionReport</div>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <span class="h5 mb-0 text-warning" id="cycles-provisional-commission">0</span>
+                            <span class="badge badge-warning" id="cycles-provisional-pct">--%</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Per-Cycle P&L Comparison (recent with deltas) -->
+        <h6 class="small font-weight-bold text-uppercase text-muted mb-2">Recent Cycle P&L Comparison</h6>
+        <div class="table-responsive">
+            <table class="table table-sm table-bordered mb-0">
+                <thead class="thead-light">
+                    <tr>
+                        <th>Cycle</th>
+                        <th class="text-right">Entry</th>
+                        <th class="text-right">Exit</th>
+                        <th class="text-right">Qty</th>
+                        <th class="text-right">Commission</th>
+                        <th class="text-right">Expected</th>
+                        <th class="text-right">Recorded</th>
+                        <th class="text-center">Delta</th>
+                    </tr>
+                </thead>
+                <tbody id="pnl-comparison-tbody">
+                    <tr id="pnl-empty-row">
+                        <td colspan="8" class="text-center text-muted py-3">
+                            <i class="fas fa-info-circle mr-2"></i>No completed cycles yet
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Delta Alert -->
+        <div id="pnl-delta-alert" class="alert alert-danger mt-3 mb-0 d-none">
+            <i class="fas fa-bug mr-2"></i>
+            <strong>CALCULATION BUG DETECTED!</strong>
+            P&L delta is non-zero. Expected and recorded P&L disagree by
+            <span id="delta-alert-amount">$0.00</span>.
+            This would silently corrupt every attribution figure.
+        </div>
+    </div>
+</div>
+
+<!-- P&L Row Template -->
+<template id="pnl-row-template">
+    <tr>
+        <td class="pnl-cycle">#--</td>
+        <td class="text-right font-monospace pnl-entry">--</td>
+        <td class="text-right font-monospace pnl-exit">--</td>
+        <td class="text-right pnl-qty">--</td>
+        <td class="text-right font-monospace pnl-commission">--</td>
+        <td class="text-right font-monospace pnl-expected">--</td>
+        <td class="text-right font-monospace pnl-recorded">--</td>
+        <td class="text-center pnl-delta">
+            <span class="badge badge-success">$0.00</span>
+        </td>
+    </tr>
+</template>
+
+<style>
+.font-monospace {
+    font-family: SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.85rem;
+}
+#delta-card.has-delta {
+    border-left-color: #e74a3b !important;
+}
+#delta-card.has-delta .text-success {
+    color: #e74a3b !important;
+}
+</style>
