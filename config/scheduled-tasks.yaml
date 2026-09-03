@@ -109,9 +109,9 @@ tasks:
   # SESSION LIFECYCLE (6 tasks)
   # ─────────────────────────────────────────────────────────────────────────────
 
-  - id: session_open_prep
-    name: session_open_prep
-    description: Prepare for market open - verify connections, warm caches
+  - id: preopen_check
+    name: preopen_check
+    description: Pre-open readiness check - verify connections, warm caches
     schedule: "open-15m"
     catch_up_policy: skip
     enabled: true
@@ -186,6 +186,13 @@ tasks:
   # ─────────────────────────────────────────────────────────────────────────────
   # HEALTH AND MONITORING (6 tasks)
   # ─────────────────────────────────────────────────────────────────────────────
+
+  - id: heartbeat
+    name: heartbeat
+    description: Scheduler heartbeat - proves tick loop is running
+    schedule: "*/1 * * * *"
+    catch_up_policy: skip
+    enabled: true
 
   - id: healthcheck_ping
     name: healthcheck_ping
@@ -316,6 +323,41 @@ tasks:
     description: Generate and send weekly trading report
     schedule: "0 18 * * 5"
     catch_up_policy: run_late
+    enabled: true
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # GATEWAY LIFECYCLE (3 tasks) - Phase 1, v1.6
+  # ─────────────────────────────────────────────────────────────────────────────
+
+  # IBKR Gateway performs daily restarts at 23:45 UTC (AutoRestartTime).
+  # These tasks provide advance warning and verify successful restart.
+
+  - id: gateway_restart_pending
+    name: gateway_restart_pending
+    description: |
+      Gateway daily restart in 5 minutes. Log warning; future: drain orders.
+      Fires at 23:40 UTC, 5 minutes before AutoRestartTime (23:45).
+    schedule: "40 23 * * *"
+    catch_up_policy: skip
+    enabled: true
+
+  - id: gateway_restart_verify
+    name: gateway_restart_verify
+    description: |
+      Verify Gateway returned from daily restart. Alert if not connected.
+      Fires at 23:55 UTC, 10 minutes after AutoRestartTime.
+    schedule: "55 23 * * *"
+    catch_up_policy: run_late
+    enabled: true
+
+  - id: cold_restart_pending
+    name: cold_restart_pending
+    description: |
+      Sunday cold restart in 30 minutes - 2FA REQUIRED on phone.
+      Sends Telegram alert. Fires at 06:35 UTC every Sunday.
+      ColdRestartTime is 07:00 UTC.
+    schedule: "35 6 * * 0"
+    catch_up_policy: skip
     enabled: true
 
   # ─────────────────────────────────────────────────────────────────────────────
