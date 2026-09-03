@@ -1,9 +1,9 @@
 'use strict';
 
 /**
- * Session Handlers - Phase 1 TIER 1
+ * Session Handlers - Phase 1 TIER 1 + TIER 2
  *
- * Handlers for session open, close, and pre-open checks.
+ * Handlers for session lifecycle: open, close, warnings, and pre-open checks.
  *
  * Standing Constraints:
  * - #7: All times UTC via clock.js
@@ -155,8 +155,39 @@ async function preopenCheck(context) {
   }
 }
 
+/**
+ * Session Close Warning - 30 minute warning before market close.
+ *
+ * Called at close-30m. Allows strategies to prepare for close.
+ * TIER 2 handler.
+ */
+async function sessionCloseWarning(context) {
+  const { timestamp } = context;
+
+  console.log('[SESSION] Market close in 30 minutes');
+
+  eventLog.logEvent('session_close_warning', 'scheduler', {
+    timestamp,
+    minutesToClose: 30
+  });
+
+  // Update system state
+  db.run(`
+    INSERT OR REPLACE INTO system_state (key, value, updated_at)
+    VALUES (?, ?, ?)
+  `, [
+    'session_close_warning',
+    JSON.stringify({ warned: true, warnedAt: timestamp }),
+    timestamp
+  ]);
+
+  // Future: notify session runners to begin wind-down
+  // Future: stop new entries, allow only exits
+}
+
 module.exports = {
   sessionOpen,
   sessionClose,
+  sessionCloseWarning,
   preopenCheck
 };

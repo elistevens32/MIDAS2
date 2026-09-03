@@ -7,18 +7,23 @@
  * Handlers are implemented in tiers for safe rollout.
  *
  * TIER 1: Prove the wiring works (9 handlers)
- * TIER 2: Remaining handlers (after TIER 1 verified)
+ * TIER 2: Remaining handlers (22 handlers)
  */
 
 const connection = require('./connection');
 const session = require('./session');
 const reconciliation = require('./reconciliation');
+const health = require('./health');
+const data = require('./data');
+const backup = require('./backup');
+const reporting = require('./reporting');
+const notifications = require('./notifications');
 
 /**
  * TIER 1 handlers - implement and test first.
  *
  * These prove the scheduler wiring is correct before
- * adding the remaining 24 handlers.
+ * adding the remaining handlers.
  */
 const tier1 = {
   // Connection handlers
@@ -40,20 +45,48 @@ const tier1 = {
 };
 
 /**
- * TIER 2 handlers - implement after TIER 1 verified.
+ * TIER 2 handlers - implemented after TIER 1 verified.
  *
- * Placeholder until Phase 1.7 (after TIER 1 gate passes).
+ * 22 additional handlers for complete scheduler functionality.
  */
 const tier2 = {
-  // Will include:
-  // - reconcile_orders
-  // - reconcile_cash
-  // - data_backfill
-  // - stale_data_check
-  // - calendar_refresh
-  // - database_vacuum
-  // - log_rotation
-  // - etc. (24 total)
+  // Connection handlers (additions)
+  'credential_window': connection.credentialWindow,
+  'credential_window_end': connection.credentialWindowEnd,
+
+  // Session handlers (additions)
+  'session_close_warning': session.sessionCloseWarning,
+
+  // Reconciliation handlers (additions)
+  'post_session_reconcile': reconciliation.postSessionReconcile,
+  'reconcile_orders': reconciliation.orders,
+
+  // Health handlers
+  'healthcheck_ping': health.healthcheckPing,
+  'system_metrics': health.systemMetrics,
+  'account_snapshot': health.accountSnapshot,
+  'memory_check': health.memoryCheck,
+  'stale_data_check': health.staleDataCheck,
+
+  // Data maintenance handlers
+  'calendar_fetch': data.calendarFetch,
+  'contract_refresh': data.contractRefresh,
+  'bar_retention_cleanup': data.barRetentionCleanup,
+  'journal_cleanup': data.journalCleanup,
+  'notification_log_cleanup': data.notificationLogCleanup,
+
+  // Backup handlers
+  'database_backup': backup.databaseBackup,
+  'backup_verify': backup.backupVerify,
+
+  // Reporting handlers
+  'daily_summary': reporting.dailySummary,
+  'weekly_report': reporting.weeklyReport,
+  'autonomy_metrics': reporting.autonomyMetrics,
+
+  // Notification handlers
+  'outbox_drain': notifications.outboxDrain,
+  'escalation_check': notifications.escalationCheck
 };
 
 /**

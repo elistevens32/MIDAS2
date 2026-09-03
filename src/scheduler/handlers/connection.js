@@ -1,9 +1,9 @@
 'use strict';
 
 /**
- * Connection Handlers - Phase 1 TIER 1
+ * Connection Handlers - Phase 1 TIER 1 + TIER 2
  *
- * Handlers for connection health, heartbeat, and Gateway lifecycle tasks.
+ * Handlers for connection health, heartbeat, Gateway lifecycle, and credentials.
  *
  * Standing Constraints:
  * - #7: All times UTC via clock.js
@@ -173,10 +173,111 @@ async function coldRestartPending(context) {
   ]);
 }
 
+/**
+ * Credential Window Start - weekly credential maintenance window begins.
+ *
+ * Called Sunday 6:00 AM UTC. IBKR requires weekly restart.
+ * TIER 2 handler.
+ */
+async function credentialWindow(context) {
+  const { timestamp } = context;
+
+  console.log('[CREDENTIAL] Weekly maintenance window started');
+
+  eventLog.logEvent('credential_window_start', 'scheduler', {
+    timestamp,
+    windowEnd: timestamp + (2 * 60 * 60 * 1000)  // 2 hour window
+  });
+
+  // Update system state
+  db.run(`
+    INSERT OR REPLACE INTO system_state (key, value, updated_at)
+    VALUES (?, ?, ?)
+  `, [
+    'credential_window',
+    JSON.stringify({
+      active: true,
+      startedAt: timestamp,
+      expectedEnd: timestamp + (2 * 60 * 60 * 1000)
+    }),
+    timestamp
+  ]);
+
+  // Future: raise informational mode cause
+  // tradingModes.raiseCause({
+  //   causeKey: 'credential:maintenance_window',
+  //   mode: 'halt',
+  //   sourceModule: 'scheduler',
+  //   detail: 'Weekly credential maintenance window'
+  // });
+}
+
+/**
+ * Credential Window End - verify connection restored after maintenance.
+ *
+ * Called Sunday 8:00 AM UTC. Verifies Gateway reconnected after restart.
+ * TIER 2 handler.
+ *
+ * catch_up_policy: reduce_only - missing this is a safety concern.
+ */
+async function credentialWindowEnd(context) {
+  const { timestamp } = context;
+
+  console.log('[CREDENTIAL] Maintenance window ending - verifying connection');
+
+  // Query connection status
+  const state = db.queryOne(
+    'SELECT value FROM system_state WHERE key = ?',
+    ['connection_status']
+  );
+
+  let connected = false;
+  if (state) {
+    try {
+      const parsed = JSON.parse(state.value);
+      connected = parsed.status === 'connected' || parsed.status === 'ready';
+    } catch (e) {
+      connected = false;
+    }
+  }
+
+  // Clear window state
+  db.run(`
+    INSERT OR REPLACE INTO system_state (key, value, updated_at)
+    VALUES (?, ?, ?)
+  `, [
+    'credential_window',
+    JSON.stringify({ active: false, endedAt: timestamp, connected }),
+    timestamp
+  ]);
+
+  if (!connected) {
+    console.error('[CREDENTIAL] Gateway NOT connected after maintenance window!');
+
+    eventLog.logEvent('credential_window_failed', 'scheduler', {
+      timestamp,
+      connected: false,
+      action: 'escalation_required'
+    });
+
+    // Future: raise halt mode cause
+    // Future: send urgent alert
+  } else {
+    console.log('[CREDENTIAL] Gateway connected - maintenance window successful');
+
+    eventLog.logEvent('credential_window_end', 'scheduler', {
+      timestamp,
+      connected: true
+    });
+  }
+}
+
 module.exports = {
   heartbeat,
   connectionHealth,
   gatewayRestartPending,
   gatewayRestartVerify,
-  coldRestartPending
+  coldRestartPending,
+  credentialWindow,
+  credentialWindowEnd
 };
