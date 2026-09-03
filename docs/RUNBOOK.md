@@ -19,6 +19,16 @@ Operational procedures for MIDAS alerts and incidents.
 | Market data not live | Critical | MIDAS | [Market Data Delayed](#market-data-not-live) |
 | Account data stale | Critical | MIDAS | [Account Data Stale](#account-data-stale) |
 | Contract resolution failed | Error | MIDAS | [Contract Error](#contract-resolution-failed) |
+| API refused while Gateway healthy | Critical | MIDAS | [Dialog Blocking API](#api-connections-refused-gateway-healthy) |
+| Gateway missed daily restart | Warning | MIDAS | [Daily Restart Missed](#gateway-did-not-return-after-daily-restart) |
+| Sunday 2FA not completed | Critical | IBC | [Sunday 2FA](#sunday-2fa-not-completed) |
+| Gateway crashed unexpectedly | Critical | systemd | [Gateway Crash](#gateway-crashed-outside-restart-window) |
+| IBC login failed | Critical | IBC | [IBC Login Failed](#ibc-failed-to-log-in) |
+| Snapshot quote incomplete | Warning | MIDAS | [Incomplete Snapshot](#incomplete-snapshot-quote-blocking-bracket-pricing) |
+| Bar subscription not streaming | Warning | MIDAS | [Bars Not Streaming](#bar-subscription-requested-but-never-streaming) |
+| Readiness gate timeout | Warning | MIDAS | [Readiness Timeout](#readiness-gate-timeout) |
+| Orchestrator startup failed | Critical | MIDAS | [Orchestrator Failed](#orchestrator-failed-at-startup) |
+| Session open deferred | Warning | MIDAS | [Session Deferred](#session-open-deferred) |
 
 ---
 
@@ -505,6 +515,619 @@ sqlite3 /opt/midas/data/midas.db "SELECT symbol, con_id FROM instruments;"
 
 ---
 
+## API Connections Refused Gateway Healthy
+
+**THIS IS THE MOST COMMON AND MOST FRUSTRATING GATEWAY PROBLEM.**
+
+### What it looks like
+
+Everything appears healthy:
+- IBC logs show successful login
+- Gateway window shows the account is connected
+- `netstat` shows port 4001/4002 is LISTENING
+- `systemctl status ibc-gateway` shows active (running)
+
+But every API connection attempt fails with "Connection refused" or times out.
+
+### What to check FIRST
+
+**Check `AcceptNonBrokerageAccountWarning` in your IBC config BEFORE anything else.**
+
+```bash
+grep -i "AcceptNonBrokerageAccountWarning" ~/ibc/config.ini
+```
+
+This setting MUST be `yes`. If it is `no` or missing, an invisible modal dialog is blocking all API access. The Gateway is waiting for a human to click a button, but there is no human, and the button is not visible via VNC because it's a tiny dialog that may be off-screen or behind other windows.
+
+### Why this happens
+
+IB Gateway displays a "Non-Brokerage Account Warning" dialog on login for certain account types. This dialog:
+- Blocks ALL API connections until dismissed
+- Is invisible to most diagnostic tools
+- Does not appear in logs as an error
+- Port still shows as LISTENING (the socket is open, but nothing is reading from it)
+
+### How to fix
+
+1. **Immediate fix**: Connect via VNC and look for any dialog boxes. Click OK/Accept on any you find.
+
+2. **Permanent fix**: Edit IBC config:
+   ```bash
+   nano ~/ibc/config.ini
+   # Find or add:
+   AcceptNonBrokerageAccountWarning=yes
+   ```
+
+3. Restart Gateway:
+   ```bash
+   sudo systemctl restart ibc-gateway
+   ```
+
+### What to do if it recurs
+
+If this happens again after setting `AcceptNonBrokerageAccountWarning=yes`:
+1. Check IBC is reading the correct config file:
+   ```bash
+   sudo journalctl -u ibc-gateway | grep "ini file is"
+   # This line proves which config file was actually loaded
+   ```
+
+2. There may be OTHER dialogs with similar settings. Check all Accept* settings in IBC config:
+   ```bash
+   grep -i "Accept" ~/ibc/config.ini
+   ```
+
+3. Common culprits: `AcceptIncomingConnectionAction`, `AcceptNonBrokerageAccountWarning`, various disclaimer dialogs.
+
+### How to verify recovery
+```bash
+# Test TCP connection
+nc -zv localhost 4002
+
+# Test API connection
+node scripts/verify-gateway.js --port 4002
+
+# Check MIDAS logs for successful connection
+sudo journalctl -u midas | grep -i "connected\|ready" | tail -5
+```
+
+---
+
+## Gateway Did Not Return After Daily Restart
+
+### What it means
+
+The Gateway performs a daily restart at approximately 23:45-23:50 ET (03:45-03:50 UTC, 04:45-04:50 UTC during DST). Normally it comes back within 2-5 minutes. If it hasn't returned after 15 minutes, something is wrong.
+
+### What to check FIRST
+
+```bash
+# Check Gateway service status
+sudo systemctl status ibc-gateway
+
+# Check last Gateway logs
+sudo journalctl -u ibc-gateway --since "30 minutes ago" | tail -50
+```
+
+### Common causes
+
+1. **IBC crashed during restart** - Check for Java exceptions in logs
+2. **Network issue during re-authentication** - IBKR servers may be slow
+3. **Credential problem** - Password changed, account locked
+4. **Dialog blocking** - See [Dialog Blocking API](#api-connections-refused-gateway-healthy)
+
+### How to fix
+
+1. If Gateway is stopped, restart it:
+   ```bash
+   sudo systemctl restart ibc-gateway
+   ```
+
+2. If Gateway starts but doesn't authenticate, check credentials:
+   ```bash
+   sudo journalctl -u ibc-gateway | grep -i "login\|auth\|error" | tail -20
+   ```
+
+3. If stuck in a loop, kill and restart:
+   ```bash
+   sudo systemctl stop ibc-gateway
+   pkill -f "java.*ibgateway"
+   sleep 5
+   sudo systemctl start ibc-gateway
+   ```
+
+### What to do if it recurs
+
+1. Check if IBKR had an outage: https://www.interactivebrokers.com/en/index.php?f=2225
+2. Review IBC logs for patterns:
+   ```bash
+   grep -i "error\|exception\|fail" ~/ibc/logs/*.txt | tail -50
+   ```
+
+### How to verify recovery
+```bash
+# Gateway should show authenticated
+sudo journalctl -u ibc-gateway | grep -i "authenticated\|logged in" | tail -3
+
+# MIDAS should reconnect automatically
+sudo journalctl -u midas | grep -i "connected\|ready" | tail -5
+```
+
+---
+
+## Sunday 2FA Not Completed
+
+### What it means
+
+IBKR requires a full 2FA re-authentication weekly, typically enforced during the Sunday maintenance window (approximately 12:00-17:00 ET). If this 2FA is not completed, the Gateway cannot authenticate for the new week.
+
+**This is TIME-CRITICAL: Must be resolved before Sunday 18:00 ET (futures open) or Monday 04:00 ET (pre-market).**
+
+### What to check FIRST
+
+```bash
+# Check Gateway logs for 2FA prompt
+sudo journalctl -u ibc-gateway | grep -i "second factor\|2fa\|challenge" | tail -10
+
+# Check if Gateway is waiting for 2FA
+sudo journalctl -u ibc-gateway | grep -i "waiting\|manual" | tail -5
+```
+
+### How to fix
+
+1. **You must manually complete 2FA.** IBC cannot automate this.
+
+2. Connect via VNC to the Gateway machine:
+   ```bash
+   # Your VNC connection method here
+   ```
+
+3. Open IB Gateway (if not already open) and complete the login with your 2FA device.
+
+4. Once authenticated, verify Gateway shows the account.
+
+5. Restart MIDAS to reconnect:
+   ```bash
+   sudo systemctl restart midas
+   ```
+
+### What to do if it recurs
+
+This will recur EVERY Sunday. Plan for it:
+1. Set a calendar reminder for Sunday afternoon
+2. Consider IBKR's "SLS" (Secure Login System) options for less frequent 2FA
+3. Document your VNC access procedure so it's quick
+
+### How to verify recovery
+```bash
+# Gateway should show authenticated
+sudo journalctl -u ibc-gateway | grep -i "authenticated" | tail -3
+
+# Check MIDAS connected
+curl -s http://localhost:3000/health | jq '.gateway'
+```
+
+---
+
+## Gateway Crashed Outside Restart Window
+
+### What it means
+
+The Gateway process died unexpectedly, not during a scheduled restart window. This is abnormal and requires investigation.
+
+**Important**: IBC's auto-restart does NOT recover from a crash. It only handles the daily scheduled restart. A crash requires manual intervention.
+
+### What to check FIRST
+
+```bash
+# Check if Gateway process exists
+pgrep -f "java.*ibgateway"
+
+# Check systemd status
+sudo systemctl status ibc-gateway
+
+# Find crash logs
+sudo journalctl -u ibc-gateway | grep -i "error\|exception\|killed\|crash" | tail -30
+```
+
+### Common causes
+
+1. **Out of memory** - Java heap exhausted
+2. **IBKR server disconnection** - Network issue
+3. **Java crash** - Bug in Gateway or IBC
+4. **System restart** - Server rebooted
+
+### How to fix
+
+1. Restart Gateway:
+   ```bash
+   sudo systemctl restart ibc-gateway
+   ```
+
+2. If it keeps crashing, check for Java heap issues:
+   ```bash
+   # Increase heap in IBC startup script if needed
+   grep -i "Xmx" ~/ibc/scripts/ibcstart.sh
+   ```
+
+3. Check system resources:
+   ```bash
+   free -h
+   df -h
+   ```
+
+### What to do if it recurs
+
+1. Set up crash monitoring:
+   ```bash
+   # Add to crontab - check every 5 minutes
+   */5 * * * * pgrep -f "java.*ibgateway" || sudo systemctl restart ibc-gateway
+   ```
+
+2. Review crash frequency:
+   ```bash
+   sudo journalctl -u ibc-gateway | grep -i "started\|stopped" | tail -20
+   ```
+
+3. If crashing frequently, contact IBKR support with Gateway logs.
+
+### How to verify recovery
+```bash
+sudo systemctl status ibc-gateway
+# Should be "active (running)"
+
+# Wait for authentication (1-2 minutes), then check MIDAS
+curl -s http://localhost:3000/health | jq '.gateway.status'
+```
+
+---
+
+## IBC Failed to Log In
+
+### What it means
+
+IBC (IB Controller) started the Gateway but could not authenticate with IBKR credentials.
+
+### What to check FIRST
+
+**Check which config file IBC actually loaded:**
+```bash
+sudo journalctl -u ibc-gateway | grep "ini file is"
+```
+
+This is the ONLY way to know which config was used. If this doesn't match what you expect, that's your problem.
+
+### Common causes
+
+1. **Wrong config file loaded** - IBC has a complex config file search path
+2. **Credentials incorrect** - Password changed, typo in config
+3. **Account locked** - Too many failed attempts
+4. **2FA required** - See [Sunday 2FA](#sunday-2fa-not-completed)
+
+### How to fix
+
+1. Verify credentials in the actual config file being loaded:
+   ```bash
+   # Get the path from the log line above, then:
+   cat /path/to/config.ini | grep -i "IbLoginId\|IbPassword"
+   # (Password is obscured, but check IbLoginId matches)
+   ```
+
+2. Check IBC logs for specific error:
+   ```bash
+   ls -la ~/ibc/logs/
+   cat ~/ibc/logs/ibc-*.txt | tail -100
+   ```
+
+3. Test credentials manually by logging into IBKR web portal.
+
+4. If account locked, wait 15 minutes or contact IBKR.
+
+### What to do if it recurs
+
+1. Ensure only ONE config file exists, or that the correct one is explicitly specified
+2. Set up credential change monitoring
+3. Document the exact config file path in your deployment docs
+
+### How to verify recovery
+```bash
+sudo journalctl -u ibc-gateway | grep -i "authenticated\|logged in" | tail -3
+```
+
+---
+
+## Incomplete Snapshot Quote Blocking Bracket Pricing
+
+### What it means
+
+MIDAS requested a market snapshot to price bracket orders (stop-loss, take-profit), but the snapshot is missing critical fields (bid, ask, or last price). Without complete pricing data, MIDAS cannot calculate safe order prices.
+
+### What to check FIRST
+
+```bash
+# Check which tick types are missing
+sudo journalctl -u midas | grep -i "snapshot\|tick\|missing" | tail -20
+
+# Check market data subscription status
+curl -s http://localhost:3000/health | jq '.marketData'
+```
+
+### Common causes
+
+1. **Thin market** - The instrument has no active quotes (after hours, illiquid)
+2. **Subscription issue** - Market data subscription not active for this instrument
+3. **Delayed data** - Receiving delayed instead of live quotes
+4. **Request timeout** - Snapshot request timed out before all ticks arrived
+
+### How to fix
+
+1. **If thin market (after hours)**: This is expected. MIDAS should defer orders until market opens.
+
+2. **If subscription issue**:
+   - Check IBKR Account Management for market data subscriptions
+   - Verify the instrument has live data subscription
+
+3. **If delayed data**: See [Market Data Not Live](#market-data-not-live)
+
+4. Force snapshot refresh:
+   ```bash
+   sudo systemctl restart midas
+   ```
+
+### What to do if it recurs
+
+1. Check if it's always the same instrument - may need specific subscription
+2. Check if it's always at the same time - thin market window
+3. Increase snapshot timeout in config if network is slow
+
+### How to verify recovery
+```bash
+# Check bracket pricing is working
+sudo journalctl -u midas | grep -i "bracket\|snapshot" | tail -10
+# Should show successful price calculations
+```
+
+---
+
+## Bar Subscription Requested But Never Streaming
+
+### What it means
+
+MIDAS requested 5-second bar data for an instrument, but no bars are arriving. The strategy cannot evaluate without bar data.
+
+### What to check FIRST
+
+```bash
+# Check subscription status
+sudo journalctl -u midas | grep -i "realTimeBars\|subscription" | tail -20
+
+# Check for errors
+sudo journalctl -u midas | grep -i "error.*bar\|bar.*error" | tail -10
+```
+
+### Common causes
+
+1. **Market closed** - Bars don't stream outside market hours
+2. **Subscription rejected** - IBKR rejected the bar subscription
+3. **Rate limit** - Too many simultaneous bar subscriptions
+4. **Connection issue** - Gateway connected but data feed broken
+
+### How to fix
+
+1. **If market closed**: Expected. Wait for market open.
+
+2. **If rejected**: Check the rejection reason in logs:
+   ```bash
+   sudo journalctl -u midas | grep -i "reject\|error" | tail -20
+   ```
+
+3. **If rate limited**: IBKR limits concurrent bar subscriptions. Reduce active instruments.
+
+4. Cancel and resubscribe:
+   ```bash
+   sudo systemctl restart midas
+   ```
+
+### What to do if it recurs
+
+1. Monitor number of concurrent subscriptions
+2. Check if IBKR has changed rate limits
+3. Test with single instrument:
+   ```bash
+   node scripts/test-market-data.js SPY
+   ```
+
+### How to verify recovery
+```bash
+# Check bars are flowing
+sudo journalctl -u midas | grep -i "bar received\|realtimebar" | tail -5
+# Should see bars arriving every 5 seconds during market hours
+```
+
+---
+
+## Readiness Gate Timeout
+
+### What it means
+
+MIDAS connected to the Gateway at the TCP level, but the "ready" event never arrived within the timeout period (30 seconds). The connection is in a half-ready state.
+
+### What to check FIRST
+
+```bash
+# Check which event is missing
+sudo journalctl -u midas | grep -i "readiness\|waiting\|timeout" | tail -20
+
+# Check connection state
+curl -s http://localhost:3000/health | jq '.gateway'
+```
+
+### Common causes
+
+1. **Dialog blocking** - See [Dialog Blocking API](#api-connections-refused-gateway-healthy) - **CHECK THIS FIRST**
+2. **Account data never arrived** - reqManagedAccts response missing
+3. **Network latency** - Connection slow, timeout too short
+4. **Gateway overloaded** - Too many simultaneous connections
+
+### How to fix
+
+1. **First, check for dialog blocking**:
+   ```bash
+   grep -i "AcceptNonBrokerageAccountWarning" ~/ibc/config.ini
+   ```
+
+2. If no dialog, restart MIDAS to retry:
+   ```bash
+   sudo systemctl restart midas
+   ```
+
+3. If persists, restart Gateway:
+   ```bash
+   sudo systemctl restart ibc-gateway
+   sleep 60
+   sudo systemctl restart midas
+   ```
+
+### What to do if it recurs
+
+1. Increase readiness timeout if network is slow
+2. Check Gateway isn't being hit by multiple MIDAS instances
+3. Review Gateway logs for slow responses:
+   ```bash
+   sudo journalctl -u ibc-gateway | grep -i "slow\|timeout" | tail -20
+   ```
+
+### How to verify recovery
+```bash
+# Check MIDAS shows ready
+curl -s http://localhost:3000/health | jq '.gateway.status'
+# Should show "connected" or "ready"
+```
+
+---
+
+## Orchestrator Failed at Startup
+
+### What it means
+
+The MIDAS orchestrator (the component that initializes connections, scheduler, and trading pipeline) failed during startup. **Express is still running** - the Health Dashboard remains accessible for diagnostics.
+
+This is a CONTAINED failure. The web server is operational; only the trading system is down.
+
+### What to check FIRST
+
+```bash
+# Check MIDAS logs for orchestrator error
+sudo journalctl -u midas | grep -i "orchestrator\|startup" | tail -30
+
+# Check Health Dashboard (should be accessible)
+curl -s http://localhost:3000/health | jq '.'
+```
+
+### Common causes
+
+1. **Gateway not available** - Connection failed or timed out
+2. **Database error** - Migrations needed or corruption
+3. **Configuration error** - Invalid settings in config files
+4. **Missing dependency** - Required module not found
+
+### How to fix
+
+1. Check the specific error in logs:
+   ```bash
+   sudo journalctl -u midas | grep -i "error\|fail" | tail -30
+   ```
+
+2. Fix the underlying issue based on error message.
+
+3. Restart MIDAS:
+   ```bash
+   sudo systemctl restart midas
+   ```
+
+4. If database related:
+   ```bash
+   node scripts/run-migrations.js --status
+   node scripts/run-migrations.js --up
+   ```
+
+### What to do if it recurs
+
+1. The orchestrator sets `reduce_only` mode on failure - trading is blocked until fixed
+2. Check Health Dashboard for specific cause:
+   ```bash
+   curl -s http://localhost:3000/health | jq '.tradingMode'
+   ```
+3. Review what changed since last successful startup
+
+### How to verify recovery
+```bash
+# Check orchestrator completed
+sudo journalctl -u midas | grep "MIDAS V2 operational"
+
+# Check health status
+curl -s http://localhost:3000/health | jq '.gateway.startup_phase'
+# Should show "complete"
+```
+
+---
+
+## Session Open Deferred
+
+### What it means
+
+The scheduler attempted to emit `session_open` (start of trading day), but the Gateway connection was not ready. The session open was deferred until connection is established.
+
+**This is a safety feature, not a failure.** MIDAS will not start trading without a confirmed connection.
+
+### What to check FIRST
+
+```bash
+# Check connection status
+curl -s http://localhost:3000/health | jq '.gateway.status'
+
+# Check what's blocking readiness
+sudo journalctl -u midas | grep -i "deferred\|waiting\|connection" | tail -20
+```
+
+### Common causes
+
+1. **Gateway restart timing** - Session tried to open during daily restart window
+2. **Connection not yet established** - MIDAS started just before session open
+3. **Gateway down** - See [Gateway Not Connected](#gateway-not-connected)
+
+### How to fix
+
+1. **If during restart window**: Wait for Gateway to return. Session will open automatically.
+
+2. **If connection issue**: Fix the connection issue first:
+   ```bash
+   sudo systemctl status ibc-gateway
+   ```
+
+3. **If MIDAS was just started**: Wait for connection to establish (30-60 seconds).
+
+4. Session open will be emitted automatically once connection is ready. No manual action needed.
+
+### What to do if it recurs
+
+1. If consistently happening at market open, check:
+   - Is MIDAS starting too close to market open?
+   - Is Gateway restart window overlapping with pre-market?
+
+2. Consider starting MIDAS earlier to establish connection before session_open
+
+### How to verify recovery
+```bash
+# Check if session eventually opened
+sudo journalctl -u midas | grep -i "session_open" | tail -5
+
+# Check current phase
+curl -s http://localhost:3000/health | jq '.scheduler.phase'
+```
+
+---
+
 ## General Procedures
 
 ### Emergency Stop
@@ -597,4 +1220,4 @@ If unable to resolve:
 
 ---
 
-*Last updated: Phase 5.5 (Scripts Reference added)*
+*Last updated: Phase 5.6 (Gateway and Connection runbook entries added)*
