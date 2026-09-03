@@ -19,6 +19,8 @@
 const db = require('../core/db');
 const clock = require('../core/clock');
 const noTradeGuard = require('../broker/no-trade-guard');
+const journal = require('./journal');
+const exposureLedger = require('../risk/exposure-ledger');
 
 // Default configuration
 const DEFAULT_CONFIG = Object.freeze({
@@ -235,6 +237,17 @@ function markSubmitted(clientOrderId) {
 /**
  * Mark an order as failed.
  *
+ * CRITICAL: Also cleans up journal and exposure reservation.
+ * This is called on ANY submission failure:
+ * - MIDAS_NO_TRADE rejection
+ * - Validation failure
+ * - Submit error
+ * - Broker rejection
+ *
+ * Without cleanup:
+ * - Journal entries stay in_flight=1 (orphaned)
+ * - Exposure reservations stay active (blocking future entries)
+ *
  * @param {string} clientOrderId - Order ID
  * @param {string} reason - Failure reason
  */
@@ -245,10 +258,35 @@ function markFailed(clientOrderId, reason) {
     queue[index].failedAt = clock.now();
     queue[index].failReason = reason;
   }
+
+  // Clean up journal entry - mark as rejected so in_flight=0
+  // This is idempotent - safe to call even if no journal entry exists
+  try {
+    journal.confirmOutcome({
+      clientOrderId,
+      outcome: journal.OUTCOMES.REJECTED
+    });
+  } catch (err) {
+    // Log but don't throw - queue state update is primary
+    console.error(`[Pacer] Failed to confirm journal rejection for ${clientOrderId}:`, err.message);
+  }
+
+  // Release exposure reservation if one exists
+  // This is idempotent - safe to call even if no reservation exists
+  try {
+    exposureLedger.releaseByOrderId(clientOrderId, reason);
+  } catch (err) {
+    // Log but don't throw - queue state update is primary
+    console.error(`[Pacer] Failed to release exposure for ${clientOrderId}:`, err.message);
+  }
 }
 
 /**
  * Cancel a queued order.
+ *
+ * Also cleans up journal entry and exposure reservation.
+ * The order was journaled before being queued, so cancellation
+ * must mark the journal as cancelled and release any exposure.
  *
  * @param {string} clientOrderId - Order ID
  * @returns {boolean} True if cancelled
@@ -265,6 +303,24 @@ function cancel(clientOrderId) {
 
   queue[index].state = QUEUE_STATE.CANCELLED;
   queue[index].cancelledAt = clock.now();
+
+  // Clean up journal entry - mark as cancelled
+  try {
+    journal.confirmOutcome({
+      clientOrderId,
+      outcome: journal.OUTCOMES.CANCELLED
+    });
+  } catch (err) {
+    console.error(`[Pacer] Failed to confirm journal cancellation for ${clientOrderId}:`, err.message);
+  }
+
+  // Release exposure reservation if exists
+  try {
+    exposureLedger.releaseByOrderId(clientOrderId, 'cancelled_before_submit');
+  } catch (err) {
+    console.error(`[Pacer] Failed to release exposure for ${clientOrderId}:`, err.message);
+  }
+
   return true;
 }
 

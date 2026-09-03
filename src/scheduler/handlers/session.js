@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Session Handlers - Phase 1 TIER 1 + TIER 2 + Phase 3 Subscription Wiring
+ * Session Handlers - Phase 1 TIER 1 + TIER 2 + Phase 3/4 Wiring
  *
  * Handlers for session lifecycle: open, close, warnings, and pre-open checks.
  *
@@ -10,8 +10,12 @@
  * - #11: Events table is append-only
  *
  * Phase 3 Addition:
- * - sessionOpen now subscribes to watchlist symbols
+ * - sessionOpen subscribes to watchlist symbols (historical backfill)
  * - Uses subscription-manager for bar data management
+ *
+ * Phase 4 Addition:
+ * - sessionOpen starts session runners (real-time 5-second bars)
+ * - Uses session-runner-registry for per-account runner management
  * - MIDAS_NO_TRADE remains active (observation only)
  */
 
@@ -20,9 +24,13 @@ const db = require('../../core/db');
 const eventLog = require('../../core/event-log');
 const subscriptionManager = require('../../data/subscription-manager');
 const { wireMarketDataHandlers, isWired } = require('../../startup/wire-event-handlers');
+const sessionRunnerRegistry = require('../../trading/session-runner-registry');
 
 // Track which accounts have been initialized for subscriptions
 const initializedAccounts = new Set();
+
+// Track if session runners have been created
+let sessionRunnersCreated = false;
 
 /**
  * Session Open - start bar subscriptions per account.
@@ -113,7 +121,46 @@ async function sessionOpen(context) {
     accountCount: accounts.length
   });
 
-  console.log(`[SESSION] Market open complete - ${totalSubscriptions} new subscriptions across ${accounts.length} accounts`);
+  console.log(`[SESSION] Subscriptions complete - ${totalSubscriptions} new subscriptions across ${accounts.length} accounts`);
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // Phase 4: Start session runners for real-time 5-second bars
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  try {
+    // Create session runners if not already created
+    if (!sessionRunnersCreated) {
+      sessionRunnerRegistry.createSessionRunners(accounts, {
+        pipeline: null,      // Phase 4: No pipeline yet
+        orderManager: null   // Phase 4: No order manager yet
+      });
+      sessionRunnersCreated = true;
+    }
+
+    // Start all session runners
+    const adapterRegistry = require('../../broker/adapter-registry');
+    await sessionRunnerRegistry.handleSessionOpen(
+      (accountId) => adapterRegistry.getAdapter(accountId)
+    );
+
+    const runnerStatus = sessionRunnerRegistry.getStatus();
+    console.log(`[SESSION] Session runners started: ${runnerStatus.runnerCount} runners`);
+
+    eventLog.logEvent('session_runners_started', 'scheduler', {
+      timestamp,
+      runnerCount: runnerStatus.runnerCount,
+      deferredCount: runnerStatus.deferredCount
+    });
+
+  } catch (err) {
+    console.error(`[SESSION] Error starting session runners: ${err.message}`);
+    eventLog.logEvent('session_runners_error', 'scheduler', {
+      timestamp,
+      error: err.message
+    });
+  }
+
+  console.log(`[SESSION] Market open complete`);
 }
 
 /**
@@ -185,6 +232,8 @@ async function initializeAccountSubscriptions(accountId) {
  *
  * Called at market close (16:00 ET / 21:00 UTC during EST).
  * This handler signals that trading sessions should end.
+ *
+ * Phase 4: Stops session runners for real-time bars.
  */
 async function sessionClose(context) {
   const { timestamp } = context;
@@ -207,11 +256,33 @@ async function sessionClose(context) {
     timestamp
   ]);
 
-  // Future: iterate accounts and stop session runners
-  // const accounts = db.query('SELECT id FROM accounts WHERE enabled = 1');
-  // for (const account of accounts) {
-  //   await sessionRunnerRegistry.stop(account.id);
-  // }
+  // ═══════════════════════════════════════════════════════════════════════════
+  // Phase 4: Stop session runners
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  try {
+    const adapterRegistry = require('../../broker/adapter-registry');
+    sessionRunnerRegistry.handleSessionClose(
+      (accountId) => {
+        try {
+          return adapterRegistry.getAdapter(accountId);
+        } catch (err) {
+          return { getApi: () => null };
+        }
+      }
+    );
+
+    const runnerStatus = sessionRunnerRegistry.getStatus();
+    console.log(`[SESSION] Session runners stopped`);
+
+    eventLog.logEvent('session_runners_stopped', 'scheduler', {
+      timestamp,
+      runnerCount: runnerStatus.runnerCount
+    });
+
+  } catch (err) {
+    console.error(`[SESSION] Error stopping session runners: ${err.message}`);
+  }
 
   // Future: trigger end-of-day reconciliation
   // await reconciliation.runEndOfDay();
