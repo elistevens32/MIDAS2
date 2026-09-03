@@ -530,6 +530,64 @@ sqlite3 /opt/midas/data/midas.db "PRAGMA integrity_check;"
 
 ---
 
+## Scripts Reference
+
+Permanent diagnostic and operational scripts in `scripts/`.
+
+### Database & Configuration
+
+| Script | Purpose | Usage |
+|--------|---------|-------|
+| `run-migrations.js` | Run database migrations | `node scripts/run-migrations.js [--status\|--up\|--down]` |
+| `seed-accounts.js` | Sync accounts from YAML to database | `node scripts/seed-accounts.js` |
+
+### Gateway & Connection Diagnostics
+
+| Script | Purpose | Usage |
+|--------|---------|-------|
+| `verify-gateway.js` | Verify IB Gateway is accessible | `node scripts/verify-gateway.js [--port 4002]` |
+| `test-paper-connection.js` | Test paper trading connection | `IBKR_PORT=4002 node scripts/test-paper-connection.js` |
+| `test-ibkr-state.js` | Verify IBKR state changes reflect in UI | `node scripts/test-ibkr-state.js` |
+| `probe-client-lifecycle.js` | Debug event dispatcher listener lifecycle | `node scripts/probe-client-lifecycle.js` |
+
+### Market Data & Trading
+
+| Script | Purpose | Usage |
+|--------|---------|-------|
+| `test-market-data.js` | Test market data subscription | `node scripts/test-market-data.js [SYMBOL]` |
+| `replay.js` | Replay historical bars through pipeline | `node scripts/replay.js --date 2024-01-15` |
+
+### Integration Testing
+
+| Script | Purpose | Usage |
+|--------|---------|-------|
+| `run-phase4-integration.js` | Run Control Strategy through real pipeline | `MIDAS_NO_TRADE=true node scripts/run-phase4-integration.js` |
+| `run-harness-integration.js` | Run harness integration tests | `node scripts/run-harness-integration.js` |
+| `run-scenario.js` | Run the eleven test scenarios | `node scripts/run-scenario.js` |
+
+### Common Diagnostic Workflows
+
+**Gateway won't connect:**
+```bash
+node scripts/verify-gateway.js --port 4002
+# If fails, check Gateway is running
+sudo systemctl status ibc-gateway
+```
+
+**Market data issues:**
+```bash
+node scripts/test-market-data.js SPY
+# Shows subscription status and bar flow
+```
+
+**After account configuration changes:**
+```bash
+node scripts/seed-accounts.js
+node scripts/run-migrations.js --status
+```
+
+---
+
 ## Escalation
 
 If unable to resolve:
@@ -539,4 +597,4 @@ If unable to resolve:
 
 ---
 
-*Last updated: Phase 5*
+*Last updated: Phase 5.5 (Scripts Reference added)*
