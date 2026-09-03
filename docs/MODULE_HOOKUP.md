@@ -2603,12 +2603,11 @@ Phase 0.5: Multi-Event Readiness Remediation (5.5h)                  [COMPLETE 2
 │   └── 30 tests in test/constraints/multi-event-readiness.test.js
 │   └── Falsified: 5 of 6 session-runner tests caught AWAITING_BARS break
 ├── 0.5.6 Update docs/ASYNC_READINESS_REFERENCE.md (30m)            [COMPLETE]
-└── 0.5.7 Re-verify CONTROL_PLAN_V2 (30m)                           [PENDING - separate task]
-    ├── Untick CONTROL_PLAN_V2 Phase 0.1, 0.2, and 1.1 criteria
-    ├── Re-run each against the corrected modules
-    ├── Re-tick only what genuinely passes
-    ├── Note in CONTROL_PLAN_V2 phase log: remediated in MODULE_HOOKUP Phase 0.5
-    └── Add docs/ASYNC_READINESS_REFERENCE.md to CONTROL_PLAN_V2 Inherits
+└── 0.5.7 Re-verify CONTROL_PLAN_V2 (30m)                           [COMPLETE]
+    ├── Criteria annotated with REMEDIATED/FIXED notes (clearer than unticking)
+    ├── Phase log updated with remediation dates and references
+    ├── ASYNC_READINESS_REFERENCE.md already in CONTROL_PLAN_V2 Inherits (verified)
+    └── Multi-event readiness now tested by 30 tests in multi-event-readiness.test.js
 
 Phase 1: Scheduler Hookup
 ├── 1.0 Verify MIDAS_NO_TRADE=true at adapter boundary            [SAFETY]

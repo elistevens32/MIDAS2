@@ -498,6 +498,7 @@ Down from 48-57 hours in the original plan.
 - `snapshot-quote.js`, `market-data-gate.js`, `bracket-pricer.js` exist
 - `scripts/test-market-data.js` created — verifies Phase 0 exit criteria
 - Exit criteria not yet verified with live IBKR connection
+- **2026-08-29:** Multi-event readiness remediated in MODULE_HOOKUP Phase 0.5.2 (snapshot-quote) and 0.5.3 (market-data-gate)
 
 ### Phase 1 — Trading Session Wiring
 **Status:** In Progress
@@ -505,6 +506,7 @@ Down from 48-57 hours in the original plan.
 - `session-runner.js` exists and evaluates through pipeline
 - Order event handlers wired in lines 366-424
 - Exit criteria not yet verified with live IBKR connection
+- **2026-08-29:** Bar confirmation readiness remediated in MODULE_HOOKUP Phase 0.5.4 (session-runner)
 
 ### Phase 2 — Control Strategy
 **Status:** In Progress

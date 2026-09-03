@@ -13,6 +13,23 @@
 
 -- UP
 
+-- First ensure the paper account exists (FK requirement)
+INSERT OR IGNORE INTO accounts (
+  id,
+  type,
+  enabled,
+  display_name,
+  accent_colour,
+  created_at
+) VALUES (
+  'paper',
+  'paper',
+  1,
+  'Paper Trading',
+  '#2196F3',
+  strftime('%s', 'now') * 1000
+);
+
 -- Insert the test-harness instance for paper trading
 -- Using 'test-harness' as the strategy_name so strategy-loader.js finds
 -- src/strategies/test-harness.js
@@ -65,3 +82,4 @@ INSERT INTO strategy_instances (
 -- DOWN
 
 DELETE FROM strategy_instances WHERE id = 'test-harness-SPY-paper';
+-- Note: We don't delete the 'paper' account since other instances may use it
