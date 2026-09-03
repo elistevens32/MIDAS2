@@ -2622,15 +2622,33 @@ Phase 1: Scheduler Hookup
 ├── 1.4 Test TIER 1 handlers end-to-end                           [COMPLETE - 25 tests pass]
 ├── 1.5 Verify gateway tasks fire at correct times (clock test)   [COMPLETE]
 ├── 1.6 Verify zero orders in orders table                        [COMPLETE - see below]
-└── 1.7 TIER 2 handlers (24 remaining) after TIER 1 verified      [PENDING]
+└── 1.7 TIER 2 handlers (22 remaining) after TIER 1 verified      [COMPLETE]
 
-Phase 1 Verification (2026-09-03):
+Phase 1 Verification - TIER 1 (2026-09-03):
 ├── Server startup shows: "Scheduler started with IBKR session provider"
 ├── 9 TIER 1 handlers registered
 ├── Phase detection working: "Phase initialized: closed"
 ├── IBKR connection established: DUT059793
 ├── test/phase-01/scheduler-hookup.test.js: 25/25 pass
 └── Zero orders verified: database is empty (no trading has occurred)
+
+Phase 1 Verification - TIER 2 (2026-09-03):
+├── New handler files created:
+│   ├── health.js: healthcheck_ping, system_metrics, account_snapshot, memory_check, stale_data_check
+│   ├── data.js: calendar_fetch, contract_refresh, bar_retention_cleanup, journal_cleanup, notification_log_cleanup
+│   ├── backup.js: database_backup, backup_verify
+│   ├── reporting.js: daily_summary, weekly_report, autonomy_metrics
+│   └── notifications.js: outbox_drain, escalation_check
+├── Updated existing handlers:
+│   ├── connection.js: +credential_window, +credential_window_end
+│   ├── session.js: +session_close_warning
+│   └── reconciliation.js: +post_session_reconcile, +reconcile_orders
+├── Server shows: "Registered 9 TIER 1 handlers, 22 TIER 2 handlers"
+├── test/phase-01/tier2-handlers.test.js: 29/29 pass
+├── All 31 handlers execute without error
+└── Zero orders in database (MIDAS_NO_TRADE active)
+
+Phase 1: COMPLETE
 
 Phase 2: IBKR Event Response
 ├── 2.0 Verify MIDAS_NO_TRADE=true at adapter boundary            [SAFETY]
