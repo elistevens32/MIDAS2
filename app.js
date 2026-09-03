@@ -49,6 +49,9 @@ const controlStrategyRoutes = require('./routes/control-strategy');
 // Health data collection
 const healthCollector = require('./src/ui/health-collector');
 
+// Scheduler startup (Phase 1)
+const { startScheduler, stopScheduler } = require('./src/startup/start-scheduler');
+
 // IBKR connection service
 const ibkrConnection = require('./src/broker/ibkr-connection');
 
@@ -238,17 +241,28 @@ app.listen(PORT, () => {
   ibkrConnection.init();
   ibkrConnection.connect();
   console.log('IBKR connection service started');
+
+  // Start scheduler with IBKR session provider (Phase 1)
+  startScheduler({ defaultSymbol: 'SPY' })
+    .then(() => {
+      console.log('Scheduler started with IBKR session provider');
+    })
+    .catch((err) => {
+      console.error('Failed to start scheduler:', err.message);
+    });
 });
 
 // Graceful shutdown
 process.on('SIGTERM', () => {
   console.log('SIGTERM received, shutting down...');
+  stopScheduler();
   ibkrConnection.disconnect();
   process.exit(0);
 });
 
 process.on('SIGINT', () => {
   console.log('SIGINT received, shutting down...');
+  stopScheduler();
   ibkrConnection.disconnect();
   process.exit(0);
 });
