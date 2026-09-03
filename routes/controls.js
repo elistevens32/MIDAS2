@@ -17,14 +17,6 @@ const express = require('express');
 const router = express.Router();
 const db = require('../src/core/db');
 
-// Try to load IBKR connection module for status checks
-let ibkrConnection;
-try {
-  ibkrConnection = require('../src/broker/ibkr-connection');
-} catch (err) {
-  ibkrConnection = { isConnected: () => false, getStatus: () => ({ connected: false }) };
-}
-
 // Try to load state store for IBKR status
 let stateStore;
 try {

@@ -49,11 +49,11 @@ const controlStrategyRoutes = require('./routes/control-strategy');
 // Health data collection
 const healthCollector = require('./src/ui/health-collector');
 
-// Scheduler startup (Phase 1)
-const { startScheduler, stopScheduler } = require('./src/startup/start-scheduler');
+// Orchestrator (Phase 5) - replaces direct scheduler and IBKR connection
+const orchestrator = require('./src/startup/orchestrator');
 
-// IBKR connection service
-const ibkrConnection = require('./src/broker/ibkr-connection');
+// Trading modes for startup failure handling
+const tradingModes = require('./src/safety/trading-modes');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -228,41 +228,48 @@ app.use((err, req, res, next) => {
 });
 
 // Start server
+// CRITICAL: Express starts FIRST and unconditionally.
+// Orchestrator runs AFTER, and its failure is CONTAINED.
 app.listen(PORT, () => {
-  console.log(`MIDAS V2 (Phase 0) running on port ${PORT}`);
+  console.log(`MIDAS V2 running on port ${PORT}`);
   console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
 
-  // Start health data collection
+  // Start health data collection BEFORE orchestrator
   healthCollector.init();
   healthCollector.start(1000);
   console.log('Health collector started');
 
-  // Connect to IBKR Gateway
-  ibkrConnection.init();
-  ibkrConnection.connect();
-  console.log('IBKR connection service started');
-
-  // Start scheduler with IBKR session provider (Phase 1)
-  startScheduler({ defaultSymbol: 'SPY' })
+  // Orchestrator runs AFTER Express is serving
+  // Its failure is CONTAINED - Express KEEPS RUNNING
+  orchestrator.startup()
     .then(() => {
-      console.log('Scheduler started with IBKR session provider');
+      console.log('Trading system started');
     })
     .catch((err) => {
-      console.error('Failed to start scheduler:', err.message);
+      console.error('Orchestrator failed:', err.message);
+      console.error(err.stack);
+
+      // Set system to reduce_only so Health Dashboard shows the failure
+      tradingModes.raiseCause({
+        causeKey: 'orchestrator_startup_failed',
+        mode: 'reduce_only',
+        sourceModule: 'app',
+        detail: err.message,
+        clearCondition: 'Manual intervention after fixing startup'
+      });
+
+      // Express KEEPS RUNNING - Health Dashboard remains reachable
+      console.log('Express continues serving - Health Dashboard available for diagnostics');
     });
 });
 
 // Graceful shutdown
 process.on('SIGTERM', () => {
   console.log('SIGTERM received, shutting down...');
-  stopScheduler();
-  ibkrConnection.disconnect();
-  process.exit(0);
+  orchestrator.shutdown().finally(() => process.exit(0));
 });
 
 process.on('SIGINT', () => {
   console.log('SIGINT received, shutting down...');
-  stopScheduler();
-  ibkrConnection.disconnect();
-  process.exit(0);
+  orchestrator.shutdown().finally(() => process.exit(0));
 });

@@ -808,6 +808,25 @@ class ConnectionSupervisor extends EventEmitter {
   }
 
   /**
+   * Check if TCP connection is established.
+   *
+   * Returns true when TCP socket is connected, even if API handshake
+   * is not complete. Used for dialog-blocked detection:
+   * - isTcpConnected() === true AND isReady() === false after timeout
+   *   indicates a Gateway dialog (e.g., AcceptNonBrokerageAccountWarning)
+   *   is blocking API access.
+   *
+   * @returns {boolean} True if TCP connected
+   */
+  isTcpConnected() {
+    const state = this.connectionManager.getState();
+    // TCP is connected in these states (handshake may or may not be complete)
+    return state === ConnectionState.CONNECTED ||
+           state === ConnectionState.HANDSHAKING ||
+           state === ConnectionState.READY;
+  }
+
+  /**
    * Get the IBApi instance.
    *
    * @returns {IBApi|null} IBApi instance or null

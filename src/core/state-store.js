@@ -283,7 +283,9 @@ const NAMESPACES = Object.freeze({
   PIPELINE: 'pipeline',
   IBKR: 'ibkr',
   SCHEDULER: 'scheduler',
-  AUTONOMY: 'autonomy'
+  AUTONOMY: 'autonomy',
+  GATEWAY: 'gateway',   // Per-account Gateway connection status
+  BROKER: 'broker'      // Per-account broker/trading status
 });
 
 module.exports = {
