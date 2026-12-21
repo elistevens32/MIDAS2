@@ -7,7 +7,8 @@
     "start": "node app.js",
     "test": "mocha test/**/*.test.js --timeout 30000",
     "test:jest": "jest",
-    "test:isolation": "node test/phase-06-isolation/isolation.test.js && node test/phase-08-live-isolation/isolation.test.js"
+    "test:isolation": "node test/phase-06-isolation/isolation.test.js && node test/phase-08-live-isolation/isolation.test.js",
+    "test:all": "node scripts/run-all-tests.js"
   },
   "repository": {
     "type": "git",
