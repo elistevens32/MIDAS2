@@ -693,25 +693,10 @@ async function flattenAccount(accountId, options = {}) {
       return summary;
     }
 
-    const open = positionTracker.getAllPositions({ accountId });
-    const orderBuilder = require('./order-builder');
-    for (const pos of open) {
-      const close = {
-        clientOrderId: orderBuilder.generateClientOrderId('flat'),
-        symbol: pos.symbol,
-        conId: pos.conId,
-        action: pos.quantity > 0 ? 'SELL' : 'BUY',
-        quantity: Math.abs(pos.quantity),
-        orderType: 'MKT',
-        tif: 'DAY',
-        isExit: true,
-        decisionPriceCents: pos.avgEntryCents,
-        decisionTime: clock.now()
-      };
-      const result = submit([close], { accountId, instanceId: pos.instanceId });
-      summary.closeOrders.push({ clientOrderId: close.clientOrderId, ...result });
-      if (!result.submitted) {
-        summary.error = `close for ${pos.symbol} not sent: ${result.reason}${result.error ? ' (' + result.error + ')' : ''}`;
+    summary.closeOrders = closeAllPositions(accountId, reason);
+    for (const r of summary.closeOrders) {
+      if (!r.submitted) {
+        summary.error = `close for ${r.symbol} not sent: ${r.reason}${r.error ? ' (' + r.error + ')' : ''}`;
       }
     }
     if (summary.error) {
@@ -736,6 +721,35 @@ async function flattenAccount(accountId, options = {}) {
     logEvent('flatten_incomplete', summary);
     return summary;
   }
+}
+
+/**
+ * Send a market order closing every non-zero MIDAS position on the account.
+ * Does not wait. Call only when nothing is working (see flattenAccount).
+ *
+ * @returns {Object[]} one result per position: { symbol, clientOrderId, submitted, reason, error }
+ */
+function closeAllPositions(accountId, reason = 'close_all') {
+  const orderBuilder = require('./order-builder');
+  const results = [];
+  for (const pos of positionTracker.getAllPositions({ accountId })) {
+    const close = {
+      clientOrderId: orderBuilder.generateClientOrderId('flat'),
+      symbol: pos.symbol,
+      conId: pos.conId,
+      action: pos.quantity > 0 ? 'SELL' : 'BUY',
+      quantity: Math.abs(pos.quantity),
+      orderType: 'MKT',
+      tif: 'DAY',
+      isExit: true,
+      decisionPriceCents: pos.avgEntryCents,
+      decisionTime: clock.now()
+    };
+    const result = submit([close], { accountId, instanceId: pos.instanceId });
+    results.push({ symbol: pos.symbol, clientOrderId: close.clientOrderId, ...result });
+  }
+  logEvent('close_all_positions', { accountId, reason, results: results.map(r => ({ symbol: r.symbol, submitted: r.submitted, reason: r.reason || null })) });
+  return results;
 }
 
 function waitFor(predicate, timeoutMs, pollMs) {
@@ -832,6 +846,7 @@ module.exports = {
   submit,
   requestCancel,
   cancelAllWorking,
+  closeAllPositions,
   flattenAccount,
   wireAccount,
   unwireAccount,
