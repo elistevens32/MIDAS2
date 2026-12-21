@@ -223,7 +223,52 @@ function initializeState(config = {}) {
   return { initialized: true, seed, runId, state: initialState };
 }
 
+/**
+ * Point the Control instance at a paper account (overnight 2026-12-21).
+ *
+ * Migration 304 registers the instance on the placeholder account 'paper',
+ * which IBKR does not know. With no accountId, picks the single enabled
+ * paper account in the accounts table. The account must pass the
+ * paper-only guard (DU prefix, paper port, type paper). Never accepts a
+ * live account.
+ *
+ * @param {string} [accountId]
+ * @returns {{ instanceId: string, accountId: string, previous: string }}
+ */
+function assignAccount(accountId) {
+  const database = db.getDb();
+  const paperGuard = require('../broker/paper-guard');
+
+  let account;
+  if (accountId) {
+    account = database.prepare('SELECT * FROM accounts WHERE id = ?').get(accountId);
+    if (!account) throw new Error(`account ${paperGuard.maskAccountId(accountId)} is not in the accounts table (run scripts/seed-accounts.js)`);
+  } else {
+    const rows = database.prepare("SELECT * FROM accounts WHERE type = 'paper' AND enabled = 1").all()
+      .filter(a => paperGuard.isPaperAccountId(a.id));
+    if (rows.length !== 1) {
+      throw new Error(`expected exactly one enabled paper (DU) account, found ${rows.length}; pass the account id`);
+    }
+    account = rows[0];
+  }
+
+  const check = paperGuard.checkAccount({
+    id: account.id, type: account.type, gatewayPort: account.gateway_port
+  });
+  if (!check.ok) {
+    throw new Error(`refusing ${paperGuard.maskAccountId(account.id)}: ${check.reasons.join('; ')}`);
+  }
+
+  const row = database.prepare('SELECT account_id FROM strategy_instances WHERE id = ?').get(INSTANCE_ID);
+  if (!row) throw new Error(`instance ${INSTANCE_ID} not found (run migrations)`);
+
+  database.prepare('UPDATE strategy_instances SET account_id = ? WHERE id = ?').run(account.id, INSTANCE_ID);
+  console.log(`[HarnessCLI] ${INSTANCE_ID} -> ${paperGuard.maskAccountId(account.id)}`);
+  return { instanceId: INSTANCE_ID, accountId: account.id, previous: row.account_id };
+}
+
 module.exports = {
+  assignAccount,
   INSTANCE_ID,
   enable,
   disable,

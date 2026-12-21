@@ -19,6 +19,8 @@ const db = require('../src/core/db');
 const dbPath = process.env.MIDAS_DB_PATH || './data/midas.db';
 db.initDb({ path: dbPath, walMode: true });
 
+const { maskAccountId: maskId } = require('../src/broker/paper-guard');
+
 const CONFIG_PATH = path.join(__dirname, '../config/accounts.yaml');
 
 function loadAccountsYaml() {
@@ -37,7 +39,22 @@ function seedAccounts() {
     const existing = db.query('SELECT id FROM accounts WHERE id = ?', [account.id]);
 
     if (existing.length > 0) {
-      console.log(`  Account ${account.id} already exists, skipping`);
+      // Keep the DB in step with accounts.yaml for the fields that decide
+      // where orders can go (overnight 2026-12-21: the live account was
+      // disabled in YAML but stayed enabled in existing databases).
+      db.run(`
+        UPDATE accounts
+        SET type = ?, gateway_host = ?, gateway_port = ?, client_id = ?, enabled = ?
+        WHERE id = ?
+      `, [
+        account.type,
+        account.gatewayHost,
+        account.gatewayPort,
+        account.clientId,
+        account.enabled ? 1 : 0,
+        account.id
+      ]);
+      console.log(`  Account ${maskId(account.id)} exists, synced (${account.type}, port ${account.gatewayPort}, ${account.enabled ? 'enabled' : 'disabled'})`);
       continue;
     }
 
@@ -59,7 +76,7 @@ function seedAccounts() {
       Date.now()
     ]);
 
-    console.log(`  Created account: ${account.id} (${account.type})`);
+    console.log(`  Created account: ${maskId(account.id)} (${account.type})`);
   }
 
   console.log('\n=== Accounts Seeded ===\n');
@@ -96,7 +113,7 @@ function reassignStrategies() {
       'UPDATE strategy_instances SET account_id = ? WHERE id = ?',
       [paperAccountId, strategy.id]
     );
-    console.log(`  Reassigned ${strategy.strategy_name} (${strategy.id}) -> ${paperAccountId}`);
+    console.log(`  Reassigned ${strategy.strategy_name} (${strategy.id}) -> ${maskId(paperAccountId)}`);
   }
 
   console.log('\n=== Strategies Reassigned ===\n');
@@ -108,13 +125,13 @@ function showStatus() {
   const accounts = db.query('SELECT id, type, enabled, display_name FROM accounts');
   console.log('Accounts:');
   for (const account of accounts) {
-    console.log(`  ${account.id} (${account.type}) - ${account.enabled ? 'enabled' : 'disabled'}`);
+    console.log(`  ${maskId(account.id)} (${account.type}) - ${account.enabled ? 'enabled' : 'disabled'}`);
   }
 
   const strategies = db.query('SELECT id, strategy_name, account_id, enabled FROM strategy_instances');
   console.log('\nStrategy Instances:');
   for (const strategy of strategies) {
-    console.log(`  ${strategy.strategy_name} (${strategy.id}) -> ${strategy.account_id} [${strategy.enabled ? 'enabled' : 'disabled'}]`);
+    console.log(`  ${strategy.strategy_name} (${strategy.id}) -> ${maskId(strategy.account_id)} [${strategy.enabled ? 'enabled' : 'disabled'}]`);
   }
 
   console.log('');

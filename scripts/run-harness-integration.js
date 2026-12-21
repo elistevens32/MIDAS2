@@ -382,6 +382,8 @@ Commands:
   smoke       Configure for smoke test, enable, wait for 1 cycle
   tight-stop  Configure 0.05% stop, enable, wait for 10 cycles
   stage1      Configure production settings, enable, monitor (default 60 min)
+  assign-account [id]  Put the Control instance on the enabled paper (DU)
+              account (paper-only guard enforced). Run once before smoke.
   status      Show current harness status
   stop        Disable the harness instance
 
@@ -424,6 +426,13 @@ async function main() {
         const minutes = parseInt(process.argv[3]) || 60;
         const result = await runStage1(minutes);
         success = result.success;
+        break;
+      }
+
+      case 'assign-account': {
+        // Optional id; default = the one enabled paper (DU) account.
+        const r = harnessCli.assignAccount(process.argv[3]);
+        console.log(`Control instance ${r.instanceId} now on the paper account (was '${r.previous}').`);
         break;
       }
 

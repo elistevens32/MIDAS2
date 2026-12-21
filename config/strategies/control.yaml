@@ -1,4 +1,11 @@
-# yaml-language-server: $schema=../schemas/control-strategy.schema.json
+# NOTE (overnight 2026-12-21): nothing in src/ reads this file, and the
+# schema it pointed at (config/schemas/control-strategy.schema.json) does not
+# exist, so that reference was removed. The Control strategy that runs is the
+# test harness (src/strategies/test-harness.js, which uses the SeededRandom
+# from src/control/control-random.js). Its settings live in the
+# strategy_instances row 'test-harness-SPY-paper' (migration 304) and are
+# set with scripts/run-harness-integration.js. Kept for reference only;
+# whether to delete it is Eli's call.
 #
 # Control-Random Strategy Configuration - Phase 17.2
 #
