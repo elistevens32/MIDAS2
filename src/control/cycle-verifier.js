@@ -84,10 +84,13 @@ let statements = null;
 /**
  * Initialize prepared statements
  */
-function initStatements() {
-  if (statements) return;
+let statementsDb = null;
 
+function initStatements() {
   const database = db.getDb();
+  // Prepared statements belong to one connection; re-prepare after a reopen
+  if (statements && statementsDb === database) return;
+  statementsDb = database;
 
   statements = {
     insertCycle: database.prepare(`

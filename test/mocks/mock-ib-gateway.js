@@ -54,6 +54,7 @@ class MockIBGateway extends EventEmitter {
     this.orders = new Map();      // orderId -> { contract, order, status, filled, transmitted, parentId }
     this.pendingGroup = [];       // untransmitted order ids
     this.fillMode = 'immediate';
+    this.delayBars = 2;           // 'delayed' fills after this many bars
     this.rejectNext = null;
     this.execSeq = 0;
     this.permSeq = 900000;
@@ -262,15 +263,22 @@ class MockIBGateway extends EventEmitter {
     // transmit=true: release this order and any held orders of its group
     const group = [...this.pendingGroup, orderId];
     this.pendingGroup = [];
-    for (const id of group) this._activate(this.orders.get(id));
+    // IBKR accepts the whole group, then works the parent
+    for (const id of group) this._accept(this.orders.get(id));
+    for (const id of group) this._work(this.orders.get(id));
   }
 
-  _activate(rec) {
+  _accept(rec) {
     rec.transmitted = true;
     const isChild = rec.parentId !== 0;
     rec.status = isChild ? 'PreSubmitted' : 'Submitted';
     this.emit('openOrder', rec.orderId, rec.contract, rec.order, { status: rec.status });
     this._status(rec);
+  }
+
+  _work(rec) {
+    if (rec.status !== 'Submitted') return; // children wait for the parent
+    const isChild = rec.parentId !== 0;
     if (!isChild && rec.order.orderType === 'MKT') {
       if (this.fillMode === 'reject') {
         rec.status = 'Cancelled';
@@ -278,7 +286,7 @@ class MockIBGateway extends EventEmitter {
         return;
       }
       if (this.fillMode === 'delayed') {
-        rec.delayed = true;
+        rec.delayed = this.delayBars;
         return;
       }
       this._fill(rec, rec.order.totalQuantity, this.lastPrice, this.fillMode === 'partial');
@@ -288,8 +296,11 @@ class MockIBGateway extends EventEmitter {
   _fillDelayed() {
     for (const rec of this.orders.values()) {
       if (rec.delayed && rec.status !== 'Cancelled' && rec.status !== 'Filled') {
-        rec.delayed = false;
-        this._fill(rec, rec.order.totalQuantity - rec.filled, this.lastPrice, false);
+        rec.delayed -= 1;
+        if (rec.delayed <= 0) {
+          rec.delayed = 0;
+          this._fill(rec, rec.order.totalQuantity - rec.filled, this.lastPrice, false);
+        }
       }
     }
   }

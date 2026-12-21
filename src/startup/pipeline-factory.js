@@ -66,6 +66,18 @@ function createPipeline(instanceId) {
   // Ensure assay engine is initialized
   initAssayEngine();
 
+  // Control harness: close cycles interrupted by a restart; park the harness
+  // if MIDAS still shows a position or working orders (CONTROL gaps MISSING 2)
+  try {
+    const row = db.queryOne('SELECT strategy_name FROM strategy_instances WHERE id = ?', [instanceId]);
+    if (row && row.strategy_name === 'test-harness') {
+      const r = require('../control/harness-recovery').recoverOnStartup(instanceId);
+      console.log(`[PipelineFactory] Harness restart check for ${instanceId}: ${r.action}, ${r.interruptedCycles} interrupted cycle(s)`);
+    }
+  } catch (err) {
+    console.error(`[PipelineFactory] Harness restart check failed: ${err.message}`);
+  }
+
   // Create a new pipeline module instance
   // Note: signal-pipeline.js uses module-level state, so we create a wrapper
   const pipelineInstance = createPipelineInstance(instanceId);

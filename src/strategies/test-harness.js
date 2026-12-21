@@ -89,7 +89,10 @@ function evaluate(context) {
   // === TIMEOUT CHECK (every state) ===
   // Note: phaseEnteredAt must be initialized in seed migration
   const stateAge = context.timestamp - (s.phaseEnteredAt || context.timestamp);
-  if (stateAge > s.stateTimeoutMs && s.phase !== Phase.IDLE && s.phase !== Phase.SESSION_END) {
+  // STUCK is excluded: re-timing-out a STUCK state overwrote stuckInPhase
+  // with 'STUCK' and lost the phase that actually hung.
+  if (stateAge > s.stateTimeoutMs && s.phase !== Phase.IDLE && s.phase !== Phase.SESSION_END &&
+      s.phase !== Phase.STUCK) {
     return {
       targetPosition: 0,
       nextState: {

@@ -324,6 +324,9 @@ function trackCycleTransition(instanceId, instanceConfig, newState, timestamp) {
     });
 
     console.log(`[AssayEngine] Cycle finalized for ${instanceId}: ${checkResults.outcome}`);
+
+    // CONTROL gaps MISSING 1: N consecutive failed cycles stop the harness
+    require('../control/harness-recovery').checkCircuitBreaker(instanceId, instanceConfig.params || {});
   } catch (err) {
     // Record failure but don't crash
     console.error(`[AssayEngine] Failed to finalize cycle ${cycleId}:`, err.message);
