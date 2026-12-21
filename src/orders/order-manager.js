@@ -1,371 +1,857 @@
 'use strict';
 
 /**
- * Order Manager - Phase 9.4
+ * Order Manager — pipeline stage 7 and the owner of order state.
  *
- * REAL: Real journal, real client order ID, real submission.
- * Not a stub - actually submits to IBKR.
+ * Responsibilities:
+ *   - submit(): journal, persist and send orders (single or bracket) through
+ *     the account's OrderGateway (the adapter boundary, where MIDAS_NO_TRADE
+ *     and the paper-only guard are enforced).
+ *   - Map IBKR events back to MIDAS orders. IBKR keys orderStatus/openOrder/
+ *     execDetails/error on its numeric orderId; we store it in
+ *     orders.broker_order_id and also send our client order id as orderRef.
+ *   - Apply executions to positions (positions/tracker) and record fills,
+ *     commissions and slippage.
+ *   - Answer "what is working?" for the strategy context (pendingQuantity)
+ *     and the pipeline (one working order at a time per instance+contract).
+ *   - Cancel / flatten for the end-of-day flatten and the kill switch.
  *
- * Order flow:
- * 1. Journal BEFORE submission (Standing Constraint 16)
- * 2. Submit to broker via pacer
- * 3. Track order state
- * 4. Capture slippage on fill
+ * Exit sequencing: an exit while bracket children (stop/target) are working
+ * first CANCELS the children and sends nothing else. Only once IBKR has
+ * confirmed the cancels does a later evaluation send the closing order. If a
+ * child fills in the meantime the position is already flat and no exit is
+ * sent. This avoids the race where a stop and a market exit both fill and
+ * leave an unintended opposite position.
  *
- * All six slippage fields captured:
- * - Decision price and time (from order builder)
- * - Submission price and time (at broker submit)
- * - Ack time (when broker acknowledges)
- * - Fill price and time (when fill received)
+ * Rewritten 2026-12-21 (overnight run). The previous version never sent
+ * anything to IBKR, wrote no account_id, and matched IBKR events by the
+ * wrong id.
  */
 
 const db = require('../core/db');
 const clock = require('../core/clock');
 const journal = require('./journal');
-const pacer = require('./pacer');
 const slippage = require('../analytics/slippage');
+const positionTracker = require('../positions/tracker');
+const { accountForInstance } = require('../core/account-resolver');
+const orderGateway = require('../broker/order-gateway');
+const { dispatcher, EventType } = require('../broker/event-dispatcher');
 
-// IBKR client (injected)
-let ibkrClient = null;
+// IBKR status -> orders.status (CHECK constraint values)
+const STATUS_MAP = Object.freeze({
+  ApiPending: 'pending',
+  PendingSubmit: 'pending',
+  PendingCancel: 'submitted',
+  PreSubmitted: 'presubmitted',
+  Submitted: 'submitted',
+  ApiCancelled: 'cancelled',
+  Cancelled: 'cancelled',
+  Filled: 'filled',
+  Inactive: 'inactive'
+});
+
+const WORKING_STATUSES = Object.freeze(['pending', 'submitted', 'presubmitted', 'chasing', 'unknown']);
+const TERMINAL_STATUSES = Object.freeze(['filled', 'cancelled', 'rejected', 'inactive']);
+
+// IBKR error codes that are informational for an order, not a rejection
+const ORDER_WARNING_CODES = new Set([399, 404, 434, 2109, 2148, 10147, 10148, 10149]);
+const ORDER_CANCELLED_CODES = new Set([202]);
+
+let gatewayProvider = (accountId) => orderGateway.getGateway(accountId);
+const wiredAccounts = new Map(); // accountId -> handlers
+let legacyClient = null;
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Configuration
+// ═══════════════════════════════════════════════════════════════════════════
 
 /**
- * Set the IBKR client.
- *
- * @param {Object} client - IBKR client module
+ * Override how gateways are found (tests inject a mock-backed gateway).
+ * @param {Function} provider - accountId -> OrderGateway
  */
+function setGatewayProvider(provider) {
+  gatewayProvider = provider;
+}
+
+/** Kept for interface compatibility; orders go through OrderGateway. */
 function setIBKRClient(client) {
-  ibkrClient = client;
+  legacyClient = client;
+}
+
+function reset() {
+  for (const accountId of Array.from(wiredAccounts.keys())) unwireAccount(accountId);
+  gatewayProvider = (accountId) => orderGateway.getGateway(accountId);
+  legacyClient = null;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Queries
+// ═══════════════════════════════════════════════════════════════════════════
+
+function getOrder(clientOrderId) {
+  return db.queryOne('SELECT * FROM orders WHERE client_order_id = ?', [clientOrderId]);
+}
+
+function getOrderByBrokerId(accountId, brokerOrderId) {
+  return db.queryOne(
+    'SELECT * FROM orders WHERE account_id = ? AND broker_order_id = ? ORDER BY last_updated DESC LIMIT 1',
+    [accountId, brokerOrderId]
+  );
+}
+
+function getOrdersByStatus(status) {
+  return db.query('SELECT * FROM orders WHERE status = ? ORDER BY last_updated DESC', [status]);
+}
+
+function getOpenOrders(accountId) {
+  const placeholders = WORKING_STATUSES.map(() => '?').join(', ');
+  return db.query(
+    `SELECT * FROM orders WHERE status IN (${placeholders}) ${accountId ? 'AND account_id = ?' : ''}
+     ORDER BY last_updated DESC`,
+    accountId ? [...WORKING_STATUSES, accountId] : [...WORKING_STATUSES]
+  );
 }
 
 /**
- * Submit orders through the order manager.
+ * Working orders for an instance in one contract.
+ * @param {Object} filter - { accountId, instanceId, conId, protective }
+ *   protective: true = only stops/targets, false = only non-protective
+ */
+function getWorkingOrders({ accountId, instanceId, conId, protective } = {}) {
+  const where = [`status IN (${WORKING_STATUSES.map(() => '?').join(', ')})`];
+  const params = [...WORKING_STATUSES];
+  if (accountId) { where.push('account_id = ?'); params.push(accountId); }
+  if (instanceId) { where.push('instance_id = ?'); params.push(instanceId); }
+  if (conId) { where.push('con_id = ?'); params.push(conId); }
+  if (protective === true) where.push('COALESCE(is_protective, 0) = 1');
+  if (protective === false) where.push('COALESCE(is_protective, 0) = 0');
+  return db.query(`SELECT * FROM orders WHERE ${where.join(' AND ')} ORDER BY last_updated`, params);
+}
+
+/**
+ * Signed quantity still to fill on working non-protective orders.
+ * Used as context.pendingQuantity (CONTROL_STRATEGY_GAPS Bug 3).
+ */
+function getPendingQuantity(instanceId, conId) {
+  const rows = getWorkingOrders({ instanceId, conId, protective: false });
+  let pending = 0;
+  for (const o of rows) {
+    const remaining = Math.max(0, o.quantity - (o.filled_quantity || 0));
+    pending += o.action === 'BUY' ? remaining : -remaining;
+  }
+  return pending;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Submission
+// ═══════════════════════════════════════════════════════════════════════════
+
+/**
+ * Submit orders built by the order builder.
  *
- * CRITICAL ORDER:
- * 1. Journal BEFORE submission (crash recovery)
- * 2. Record slippage timestamps
- * 3. Submit to broker
- *
- * @param {Array<Object>} orders - Orders to submit
- * @param {Object} context - Evaluation context
+ * @param {Object[]} orders - From orderBuilder.build (entry first, then children)
+ * @param {Object} context - Pipeline context ({ instanceId, accountId, conId, symbol })
  * @returns {Object} Submission result
+ *   submitted: true  -> orders sent to IBKR (outcome 'orders_submitted')
+ *   submitted: false -> reason is one of:
+ *     'no_orders' | 'order_in_flight' | 'cancelling_protective' |
+ *     'rejected_at_adapter' (MIDAS_NO_TRADE, paper guard, no connection)
  */
 function submit(orders, context) {
   if (!orders || orders.length === 0) {
     return { submitted: false, reason: 'no_orders' };
   }
 
-  const now = clock.now();
-  const results = [];
-  let primaryOrderId = null;
+  const accountId = context.accountId || accountForInstance(context.instanceId);
+  if (!accountId) {
+    throw new Error(`orderManager.submit: no account for instance ${context.instanceId}`);
+  }
+  const instanceId = context.instanceId;
+  const conId = orders[0].conId;
 
-  for (const order of orders) {
-    // Step 1: Journal BEFORE submission (Standing Constraint 16)
-    const journalResult = journal.journalBeforeSubmit({
-      clientOrderId: order.clientOrderId,
-      intent: {
-        ...order,
-        instanceId: context.instanceId,
-        evaluatedAt: now
-      }
-    });
+  // One working order at a time per instance+contract. The pipeline re-evaluates
+  // every bar; without this it would stack duplicate entries/exits.
+  const working = getWorkingOrders({ accountId, instanceId, conId, protective: false });
+  if (working.length > 0) {
+    return {
+      submitted: false,
+      reason: 'order_in_flight',
+      working: working.map(o => o.client_order_id)
+    };
+  }
 
-    // If already journaled and in flight, skip
-    if (journalResult.alreadyJournaled && journalResult.inFlight) {
-      results.push({
-        clientOrderId: order.clientOrderId,
-        status: 'already_in_flight'
-      });
-      continue;
+  // Exits and reductions: cancel protective children first, send nothing else.
+  const isEntryGroup = orders.some(o => o.isEntry);
+  if (!isEntryGroup) {
+    const protective = getWorkingOrders({ accountId, instanceId, conId, protective: true });
+    if (protective.length > 0) {
+      const cancelRequested = requestCancel(accountId, protective, 'exit_requested');
+      return { submitted: false, reason: 'cancelling_protective', cancelRequested };
     }
+  }
 
-    // Step 2: Record submission timestamp
-    const submissionTime = clock.now();
-    const submissionPriceCents = getSubmissionPrice(order);
+  const now = clock.now();
+  const gw = gatewayProvider(accountId);
 
-    // Initialize slippage tracking
+  // Journal and persist BEFORE anything reaches the broker (crash safety).
+  for (const order of orders) {
+    journal.journalBeforeSubmit({
+      accountId,
+      clientOrderId: order.clientOrderId,
+      intent: { ...order, instanceId, accountId, evaluatedAt: now }
+    });
     slippage.recordDecision({
       clientOrderId: order.clientOrderId,
       decisionPriceCents: order.decisionPriceCents,
       decisionTime: order.decisionTime
     });
+  }
 
-    slippage.recordSubmission({
-      clientOrderId: order.clientOrderId,
-      submissionPriceCents,
-      submissionTime
-    });
+  let ids = null;
+  let placed = null;
+  let adapterError = null;
 
-    // Step 3: Persist order to database
-    saveOrder(order, context);
+  try {
+    if (!gw) throw new Error('no order gateway for account');
+    // Guards first (throws NoTradeError / PaperGuardError) so nothing is
+    // allocated or persisted as "sent" when trading is not allowed.
+    for (const o of orders) gw._assertCanPlace(o);
+    ids = gw.allocateIds(orders.length);
+  } catch (err) {
+    adapterError = err;
+  }
 
-    // Step 4: Enqueue for submission via pacer
-    const enqueueResult = pacer.enqueue({
-      clientOrderId: order.clientOrderId,
-      order,
-      isExit: order.isExit,
-      isProtective: order.isProtective
-    });
+  db.transaction(() => {
+    orders.forEach((order, i) => saveOrder(order, {
+      accountId,
+      instanceId,
+      brokerOrderId: ids ? ids[i] : null,
+      status: adapterError ? 'rejected' : 'pending',
+      rejectReason: adapterError ? adapterError.message : null
+    }));
+  });
 
-    results.push({
-      clientOrderId: order.clientOrderId,
-      status: 'enqueued',
-      queuePosition: enqueueResult.position
-    });
-
-    // Track primary (entry) order ID
-    if (!order.parentId) {
-      primaryOrderId = order.clientOrderId;
+  if (!adapterError) {
+    const group = orders.map((o, i) => ({
+      ...o,
+      brokerOrderId: ids[i],
+      parentClientOrderId: o.parentId || null
+    }));
+    try {
+      placed = gw.placeGroup(group);
+      for (const o of orders) {
+        slippage.recordSubmission({
+          clientOrderId: o.clientOrderId,
+          submissionPriceCents: getSubmissionPrice(o),
+          submissionTime: clock.now()
+        });
+      }
+    } catch (err) {
+      adapterError = err;
+      // Anything not yet transmitted is dead; cancel anything that was sent.
+      markRejected(orders.map(o => o.clientOrderId), err.message);
+      safeGlobalCancelOfGroup(gw, ids);
     }
+  } else {
+    markRejected(orders.map(o => o.clientOrderId), adapterError.message, { alreadySaved: true });
+  }
+
+  if (adapterError) {
+    logEvent('order_rejected_at_adapter', {
+      accountId,
+      instanceId,
+      clientOrderIds: orders.map(o => o.clientOrderId),
+      code: adapterError.code || null,
+      error: adapterError.message
+    });
+    return {
+      submitted: false,
+      reason: 'rejected_at_adapter',
+      error: adapterError.message,
+      code: adapterError.code || null,
+      clientOrderId: primaryId(orders)
+    };
   }
 
   return {
     submitted: true,
-    clientOrderId: primaryOrderId,
-    orders: results,
+    clientOrderId: primaryId(orders),
+    orders: placed,
     timestamp: now
   };
 }
 
-/**
- * Save order to database.
- */
-function saveOrder(order, context) {
-  const now = clock.now();
+function primaryId(orders) {
+  const primary = orders.find(o => !o.parentId) || orders[0];
+  return primary.clientOrderId;
+}
 
+function saveOrder(order, { accountId, instanceId, brokerOrderId, status, rejectReason }) {
+  const now = clock.now();
   db.run(`
     INSERT INTO orders (
-      id, client_order_id, instance_id, symbol, con_id, action,
+      id, account_id, client_order_id, instance_id, symbol, con_id, action,
       quantity, order_type, limit_price_cents, stop_price_cents,
-      tif, parent_id, status, last_updated
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      tif, parent_id, status, filled_quantity, last_updated,
+      broker_order_id, order_ref, oca_group, bracket_role, is_protective, is_exit,
+      decision_price_cents, reject_reason, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, [
-    order.clientOrderId, // Use clientOrderId as id
     order.clientOrderId,
-    context.instanceId,
+    accountId,
+    order.clientOrderId,
+    instanceId,
     order.symbol,
     order.conId,
     order.action,
     order.quantity,
     order.orderType,
-    order.limitPriceCents || null,
-    order.stopPriceCents || null,
+    order.limitPriceCents ?? null,
+    order.stopPriceCents ?? null,
     order.tif,
     order.parentId || null,
-    'pending',
+    status,
+    now,
+    brokerOrderId,
+    order.clientOrderId,
+    order.ocaGroup || null,
+    order.bracketRole || (order.parentId ? (order.orderType === 'STP' ? 'stop' : 'target') : 'parent'),
+    order.isProtective ? 1 : 0,
+    order.isExit ? 1 : 0,
+    order.decisionPriceCents ?? null,
+    rejectReason,
     now
   ]);
 }
 
-/**
- * Get submission price (current market or limit price).
- */
 function getSubmissionPrice(order) {
-  // For limit orders, use the limit price
-  if (order.orderType === 'LMT' && order.limitPriceCents) {
-    return order.limitPriceCents;
-  }
-  // For stop orders, use the stop price
-  if (order.orderType === 'STP' && order.stopPriceCents) {
-    return order.stopPriceCents;
-  }
-  // For market orders, use decision price as estimate
+  if (order.orderType === 'LMT' && order.limitPriceCents) return order.limitPriceCents;
+  if (order.orderType === 'STP' && order.stopPriceCents) return order.stopPriceCents;
   return order.decisionPriceCents;
 }
 
+function markRejected(clientOrderIds, reason) {
+  const now = clock.now();
+  for (const id of clientOrderIds) {
+    db.run(
+      `UPDATE orders SET status = 'rejected', reject_reason = ?, last_updated = ?
+       WHERE client_order_id = ? AND status NOT IN ('filled', 'cancelled')`,
+      [reason, now, id]
+    );
+    try {
+      journal.confirmOutcome({ clientOrderId: id, outcome: 'rejected' });
+    } catch (err) {
+      console.error(`[OrderManager] journal confirm failed for ${id}: ${err.message}`);
+    }
+  }
+}
+
+function safeGlobalCancelOfGroup(gw, ids) {
+  if (!gw || !ids) return;
+  for (const id of ids) {
+    try { gw.cancelOrder(id); } catch (err) { /* best effort */ }
+  }
+}
+
 /**
- * Handle order acknowledgment from broker.
+ * Ask IBKR to cancel orders. Records pending_cancel_at; the status update
+ * from IBKR moves them to 'cancelled'.
  *
- * @param {string} clientOrderId - Client order ID
- * @param {number} brokerId - Broker-assigned order ID
+ * @returns {string[]} client order ids for which a cancel was sent
  */
+function requestCancel(accountId, orderRows, reason) {
+  const gw = gatewayProvider(accountId);
+  const now = clock.now();
+  const sent = [];
+  for (const o of orderRows) {
+    if (o.pending_cancel_at) {
+      sent.push(o.client_order_id); // already asked
+      continue;
+    }
+    if (o.broker_order_id == null) {
+      // Never reached IBKR: cancel locally.
+      db.run(`UPDATE orders SET status = 'cancelled', last_updated = ? WHERE id = ?`, [now, o.id]);
+      journal.confirmOutcome({ clientOrderId: o.client_order_id, outcome: 'cancelled' });
+      continue;
+    }
+    try {
+      gw.cancelOrder(o.broker_order_id);
+      db.run('UPDATE orders SET pending_cancel_at = ?, last_updated = ? WHERE id = ?', [now, now, o.id]);
+      sent.push(o.client_order_id);
+    } catch (err) {
+      console.error(`[OrderManager] cancel failed for ${o.client_order_id}: ${err.message}`);
+    }
+  }
+  logEvent('cancel_requested', { accountId, reason, clientOrderIds: sent });
+  return sent;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// IBKR event handling (account-aware)
+// ═══════════════════════════════════════════════════════════════════════════
+
+function findOrderForEvent(accountId, brokerOrderId, orderRef) {
+  let order = null;
+  if (brokerOrderId != null && brokerOrderId !== 0) {
+    order = getOrderByBrokerId(accountId, brokerOrderId);
+  }
+  if (!order && orderRef) {
+    order = db.queryOne('SELECT * FROM orders WHERE account_id = ? AND client_order_id = ?', [accountId, orderRef]);
+    if (order && order.broker_order_id == null && brokerOrderId != null) {
+      db.run('UPDATE orders SET broker_order_id = ? WHERE id = ?', [brokerOrderId, order.id]);
+    }
+  }
+  return order;
+}
+
+/**
+ * IBKR orderStatus.
+ * @param {string} accountId
+ * @param {Object} e - { orderId, status, filled, remaining, avgFillPrice, permId, whyHeld }
+ */
+function handleOrderStatus(accountId, e) {
+  const order = findOrderForEvent(accountId, e.orderId, null);
+  if (!order) {
+    logEvent('order_status_unmatched', { accountId, brokerOrderId: e.orderId, status: e.status });
+    return { matched: false };
+  }
+
+  const mapped = STATUS_MAP[e.status] || 'unknown';
+  const now = clock.now();
+
+  // Never move a terminal order back to working.
+  if (TERMINAL_STATUSES.includes(order.status) && !TERMINAL_STATUSES.includes(mapped)) {
+    return { matched: true, ignored: true, status: order.status };
+  }
+  // 'filled' is decided by executions; a Filled status before the last
+  // execDetails would make the order look done while the position lags.
+  let newStatus = mapped;
+  if (mapped === 'filled' && (order.filled_quantity || 0) < order.quantity) {
+    newStatus = order.status === 'pending' ? 'submitted' : order.status;
+  }
+
+  db.run(`
+    UPDATE orders
+    SET status = ?, perm_id = COALESCE(?, perm_id), why_held = ?,
+        submitted_at = COALESCE(submitted_at, ?), last_updated = ?
+    WHERE id = ?
+  `, [newStatus, e.permId || null, e.whyHeld || null, now, now, order.id]);
+
+  if (order.status === 'pending' && newStatus !== 'pending') {
+    slippage.recordAck({ clientOrderId: order.client_order_id, ackTime: now });
+    journal.confirmOutcome({ clientOrderId: order.client_order_id, outcome: 'submitted' });
+  }
+  if (newStatus === 'cancelled' || newStatus === 'inactive') {
+    journal.confirmOutcome({ clientOrderId: order.client_order_id, outcome: newStatus === 'cancelled' ? 'cancelled' : 'rejected' });
+    logEvent('order_cancelled', { accountId, clientOrderId: order.client_order_id, ibStatus: e.status });
+  }
+
+  return { matched: true, clientOrderId: order.client_order_id, status: newStatus };
+}
+
+/**
+ * IBKR openOrder: records the broker id mapping if we did not have it.
+ */
+function handleOpenOrder(accountId, e) {
+  const orderRef = e.order && e.order.orderRef;
+  const order = findOrderForEvent(accountId, e.orderId, orderRef);
+  if (!order) {
+    logEvent('open_order_unmatched', { accountId, brokerOrderId: e.orderId, orderRef: orderRef || null });
+    return { matched: false };
+  }
+  if (e.orderState && e.orderState.status) {
+    handleOrderStatus(accountId, { orderId: order.broker_order_id ?? e.orderId, status: e.orderState.status });
+  }
+  return { matched: true, clientOrderId: order.client_order_id };
+}
+
+/**
+ * IBKR execDetails: the source of truth for fills and positions.
+ * @param {string} accountId
+ * @param {Object} e - { contract, execution: { execId, orderId, shares, price, side, time, orderRef, permId } }
+ */
+function handleExecDetails(accountId, e) {
+  const x = e.execution;
+  if (!x || !x.execId) return { matched: false, reason: 'no_execution' };
+
+  if (db.queryOne('SELECT 1 FROM fills WHERE execution_id = ?', [x.execId])) {
+    return { matched: true, duplicate: true };
+  }
+
+  const order = findOrderForEvent(accountId, x.orderId, x.orderRef);
+  if (!order) {
+    logEvent('execution_unmatched', {
+      accountId,
+      brokerOrderId: x.orderId,
+      orderRef: x.orderRef || null,
+      execId: x.execId,
+      shares: x.shares
+    });
+    return { matched: false, reason: 'order_not_found' };
+  }
+
+  const now = clock.now();
+  const shares = Math.round(Number(x.shares));
+  const priceCents = Math.round(Number(x.price) * 100);
+  const action = order.action;
+
+  const result = db.transaction(() => {
+    db.run(`
+      INSERT INTO fills (
+        account_id, order_id, execution_id, instance_id, symbol, con_id, direction,
+        quantity, price_cents, fill_price_cents, side, filled_at, timestamp,
+        is_entry, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `, [
+      accountId, order.id, x.execId, order.instance_id, order.symbol, order.con_id,
+      action === 'BUY' ? 'long' : 'short',
+      shares, priceCents, priceCents, x.side || action, now, parseIbTime(x.time) || now,
+      order.is_protective || order.is_exit ? 0 : 1,
+      now
+    ]);
+
+    const filled = (order.filled_quantity || 0) + shares;
+    const prevValue = (order.avg_fill_price_cents || 0) * (order.filled_quantity || 0);
+    const avg = Math.round((prevValue + priceCents * shares) / filled);
+    const status = filled >= order.quantity ? 'filled' : (order.status === 'pending' ? 'submitted' : order.status);
+    db.run(`
+      UPDATE orders SET filled_quantity = ?, avg_fill_price_cents = ?, last_fill_at = ?,
+        status = ?, last_updated = ?
+      WHERE id = ?
+    `, [filled, avg, now, status, now, order.id]);
+
+    const pos = positionTracker.applyFill({
+      accountId,
+      instanceId: order.instance_id,
+      symbol: order.symbol,
+      conId: order.con_id,
+      action,
+      quantity: shares,
+      priceCents,
+      orderId: order.id
+    });
+
+    return { filled, status, position: pos.position, event: pos.event };
+  });
+
+  if (result.status === 'filled') {
+    journal.confirmOutcome({ clientOrderId: order.client_order_id, outcome: 'filled' });
+    slippage.recordFill({
+      clientOrderId: order.client_order_id,
+      fillPriceCents: order.avg_fill_price_cents && order.filled_quantity
+        ? Math.round(((order.avg_fill_price_cents * order.filled_quantity) + priceCents * shares) / result.filled)
+        : priceCents,
+      fillTime: now,
+      quantity: result.filled
+    });
+    try { slippage.calculateAndSave(order.client_order_id); } catch (err) { /* reported in slippage */ }
+  }
+
+  return {
+    matched: true,
+    clientOrderId: order.client_order_id,
+    status: result.status,
+    positionQuantity: result.position.quantity,
+    positionEvent: result.event
+  };
+}
+
+/**
+ * IBKR commissionReport: attach commission to the fill.
+ */
+function handleCommissionReport(accountId, e) {
+  const r = e.commissionReport || e;
+  if (!r || !r.execId) return { matched: false };
+  const commissionCents = r.commission != null && Number.isFinite(Number(r.commission)) && Number(r.commission) < 1e9
+    ? Math.round(Number(r.commission) * 100)
+    : null;
+  const res = db.run(`
+    UPDATE fills SET commission_cents = ?, commission_currency = ?, pnl_cents_provisional = 0
+    WHERE execution_id = ? AND account_id = ?
+  `, [commissionCents, r.currency || null, r.execId, accountId]);
+  return { matched: res.changes > 0 };
+}
+
+/**
+ * IBKR error event. When reqId is one of our order ids, decide whether the
+ * order was rejected or cancelled.
+ */
+function handleOrderError(accountId, e) {
+  const code = Number(e.code);
+  const reqId = e.reqId;
+  if (reqId == null || reqId < 0) return { matched: false };
+  const order = getOrderByBrokerId(accountId, reqId);
+  if (!order) return { matched: false };
+
+  const message = e.error && e.error.message ? e.error.message : String(e.error || '');
+  if (ORDER_WARNING_CODES.has(code)) {
+    logEvent('order_warning', { accountId, clientOrderId: order.client_order_id, code, message });
+    return { matched: true, warning: true };
+  }
+
+  const now = clock.now();
+  if (ORDER_CANCELLED_CODES.has(code)) {
+    if (!TERMINAL_STATUSES.includes(order.status)) {
+      db.run(`UPDATE orders SET status = 'cancelled', last_updated = ? WHERE id = ?`, [now, order.id]);
+      journal.confirmOutcome({ clientOrderId: order.client_order_id, outcome: 'cancelled' });
+    }
+    return { matched: true, status: 'cancelled' };
+  }
+
+  if (!TERMINAL_STATUSES.includes(order.status)) {
+    const reason = `IBKR ${code}: ${message}`;
+    markRejected([order.client_order_id], reason);
+    // A rejected parent takes its untransmitted children with it.
+    const children = db.query(
+      'SELECT client_order_id FROM orders WHERE parent_id = ? AND account_id = ?',
+      [order.client_order_id, accountId]
+    );
+    markRejected(children.map(c => c.client_order_id), `parent rejected (${reason})`);
+    logEvent('order_rejected', { accountId, clientOrderId: order.client_order_id, code, message });
+  }
+  return { matched: true, status: 'rejected' };
+}
+
+/**
+ * Subscribe the order manager to an account's IBKR order events.
+ * Idempotent. Call once per account at startup.
+ */
+function wireAccount(accountId) {
+  if (wiredAccounts.has(accountId)) return false;
+  const safe = (fn) => (event) => {
+    try { fn(accountId, event); } catch (err) {
+      console.error(`[OrderManager:${accountId}] handler error: ${err.message}`);
+      logEvent('order_handler_error', { accountId, error: err.message });
+    }
+  };
+  const handlers = {
+    [EventType.ORDER_STATUS]: safe(handleOrderStatus),
+    [EventType.OPEN_ORDER]: safe(handleOpenOrder),
+    [EventType.EXEC_DETAILS]: safe(handleExecDetails),
+    [EventType.COMMISSION_REPORT]: safe(handleCommissionReport),
+    [EventType.ERROR]: safe(handleOrderError)
+  };
+  for (const [type, fn] of Object.entries(handlers)) dispatcher.on(accountId, type, fn);
+  wiredAccounts.set(accountId, handlers);
+  return true;
+}
+
+function unwireAccount(accountId) {
+  const handlers = wiredAccounts.get(accountId);
+  if (!handlers) return;
+  for (const [type, fn] of Object.entries(handlers)) dispatcher.off(accountId, type, fn);
+  wiredAccounts.delete(accountId);
+}
+
+function isWired(accountId) {
+  return wiredAccounts.has(accountId);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Cancel-all and flatten (end-of-day, kill switch)
+// ═══════════════════════════════════════════════════════════════════════════
+
+/**
+ * Cancel every working order on an account.
+ * @returns {Object} { requested: string[] }
+ */
+function cancelAllWorking(accountId, reason) {
+  const working = getWorkingOrders({ accountId });
+  const requested = requestCancel(accountId, working, reason);
+  return { requested, workingBefore: working.length };
+}
+
+/**
+ * Flatten an account: cancel all working orders, wait for IBKR to confirm,
+ * then send market orders closing every non-zero MIDAS position.
+ *
+ * Goes through the same gateway as every order, so it obeys MIDAS_NO_TRADE
+ * and the paper guard. Returns success:false (never pretends) when anything
+ * is left working or open.
+ *
+ * @param {string} accountId
+ * @param {Object} [options]
+ * @param {string} [options.reason='flatten']
+ * @param {number} [options.cancelWaitMs=10000]
+ * @param {number} [options.fillWaitMs=15000]
+ * @param {number} [options.pollMs=250]
+ * @returns {Promise<Object>} { success, cancelled, closeOrders, remainingWorking, remainingPositions, error }
+ */
+async function flattenAccount(accountId, options = {}) {
+  const { reason = 'flatten', cancelWaitMs = 10000, fillWaitMs = 15000, pollMs = 250 } = options;
+  const summary = { accountId, reason, success: false, cancelled: [], closeOrders: [], error: null };
+
+  try {
+    summary.cancelled = cancelAllWorking(accountId, reason).requested;
+    await waitFor(() => getWorkingOrders({ accountId }).length === 0, cancelWaitMs, pollMs);
+
+    const stillWorking = getWorkingOrders({ accountId });
+    if (stillWorking.length > 0) {
+      summary.remainingWorking = stillWorking.map(o => o.client_order_id);
+      summary.error = `${stillWorking.length} order(s) still working after cancel wait`;
+      logEvent('flatten_incomplete', summary);
+      return summary;
+    }
+
+    const open = positionTracker.getAllPositions({ accountId });
+    const orderBuilder = require('./order-builder');
+    for (const pos of open) {
+      const close = {
+        clientOrderId: orderBuilder.generateClientOrderId('flat'),
+        symbol: pos.symbol,
+        conId: pos.conId,
+        action: pos.quantity > 0 ? 'SELL' : 'BUY',
+        quantity: Math.abs(pos.quantity),
+        orderType: 'MKT',
+        tif: 'DAY',
+        isExit: true,
+        decisionPriceCents: pos.avgEntryCents,
+        decisionTime: clock.now()
+      };
+      const result = submit([close], { accountId, instanceId: pos.instanceId });
+      summary.closeOrders.push({ clientOrderId: close.clientOrderId, ...result });
+      if (!result.submitted) {
+        summary.error = `close for ${pos.symbol} not sent: ${result.reason}${result.error ? ' (' + result.error + ')' : ''}`;
+      }
+    }
+    if (summary.error) {
+      logEvent('flatten_incomplete', summary);
+      return summary;
+    }
+
+    await waitFor(() => positionTracker.getAllPositions({ accountId }).length === 0, fillWaitMs, pollMs);
+    const remaining = positionTracker.getAllPositions({ accountId });
+    if (remaining.length > 0) {
+      summary.remainingPositions = remaining.map(p => ({ symbol: p.symbol, quantity: p.quantity, instanceId: p.instanceId }));
+      summary.error = `${remaining.length} position(s) still open after close wait`;
+      logEvent('flatten_incomplete', summary);
+      return summary;
+    }
+
+    summary.success = true;
+    logEvent('flatten_complete', summary);
+    return summary;
+  } catch (err) {
+    summary.error = err.message;
+    logEvent('flatten_incomplete', summary);
+    return summary;
+  }
+}
+
+function waitFor(predicate, timeoutMs, pollMs) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const tick = () => {
+      let ok = false;
+      try { ok = predicate(); } catch (err) { ok = false; }
+      if (ok || Date.now() - started >= timeoutMs) return resolve(ok);
+      setTimeout(tick, pollMs);
+    };
+    tick();
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Legacy client-id API (tests and older callers)
+// ═══════════════════════════════════════════════════════════════════════════
+
+function accountOf(clientOrderId) {
+  const o = getOrder(clientOrderId);
+  return o ? o.account_id : null;
+}
+
 function handleAck(clientOrderId, brokerId) {
-  const now = clock.now();
-
-  // Update journal
-  journal.confirmOutcome({ clientOrderId, outcome: 'submitted' });
-
-  // Record ack time for slippage
-  slippage.recordAck({
-    clientOrderId,
-    ackTime: now
-  });
-
-  // Update order status
-  db.run(`
-    UPDATE orders
-    SET perm_id = ?, status = 'submitted', submitted_at = ?, last_updated = ?
-    WHERE client_order_id = ?
-  `, [brokerId, now, now, clientOrderId]);
-
-  // Update pacer
-  pacer.markSubmitted(clientOrderId);
+  const order = getOrder(clientOrderId);
+  if (!order) return { matched: false };
+  if (order.broker_order_id == null && brokerId != null) {
+    db.run('UPDATE orders SET broker_order_id = ? WHERE id = ?', [brokerId, order.id]);
+  }
+  return handleOrderStatus(order.account_id, { orderId: brokerId ?? order.broker_order_id, status: 'Submitted' });
 }
 
-/**
- * Handle fill from broker.
- *
- * @param {Object} fill - Fill details
- */
+function handleStatusUpdate({ clientOrderId, status }) {
+  const order = getOrder(clientOrderId);
+  if (!order) return { matched: false };
+  return handleOrderStatus(order.account_id, { orderId: order.broker_order_id, status });
+}
+
 function handleFill(fill) {
-  const now = clock.now();
-
-  // Update journal
-  journal.confirmOutcome({ clientOrderId: fill.clientOrderId, outcome: 'filled' });
-
-  // Record fill for slippage
-  slippage.recordFill({
-    clientOrderId: fill.clientOrderId,
-    fillPriceCents: fill.avgPriceCents,
-    fillTime: now,
-    quantity: fill.quantity
+  const order = getOrder(fill.clientOrderId);
+  if (!order) return { matched: false };
+  return handleExecDetails(order.account_id, {
+    execution: {
+      execId: fill.executionId,
+      orderId: order.broker_order_id,
+      orderRef: order.client_order_id,
+      shares: fill.quantity,
+      price: fill.avgPriceCents / 100,
+      side: fill.side,
+      time: fill.time
+    }
   });
-
-  // Calculate and save slippage
-  const slippageResult = slippage.calculateAndSave(fill.clientOrderId);
-
-  // Save fill to database
-  db.run(`
-    INSERT INTO fills (
-      order_id, execution_id, quantity, price_cents, commission_cents, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?)
-  `, [
-    fill.clientOrderId,
-    fill.executionId,
-    fill.quantity,
-    fill.avgPriceCents,
-    fill.commissionCents || null,
-    now
-  ]);
-
-  // Update order status
-  db.run(`
-    UPDATE orders
-    SET status = 'filled', filled_quantity = quantity, avg_fill_price_cents = ?, last_updated = ?
-    WHERE client_order_id = ?
-  `, [fill.avgPriceCents, now, fill.clientOrderId]);
-
-  return slippageResult;
 }
 
-/**
- * Handle order rejection.
- *
- * @param {string} clientOrderId - Client order ID
- * @param {string} reason - Rejection reason
- */
 function handleRejection(clientOrderId, reason) {
-  const now = clock.now();
-
-  // Update journal
-  journal.confirmOutcome({ clientOrderId, outcome: 'rejected' });
-
-  // Update order status
-  db.run(`
-    UPDATE orders
-    SET status = 'rejected', last_updated = ?
-    WHERE client_order_id = ?
-  `, [now, clientOrderId]);
-
-  // Update pacer
-  pacer.markFailed(clientOrderId, reason);
-
-  // Log event
-  db.run(`
-    INSERT INTO events (type, source, detail, created_at)
-    VALUES (?, ?, ?, ?)
-  `, [
-    'order_rejected',
-    'order-manager',
-    JSON.stringify({ clientOrderId, reason }),
-    now
-  ]);
+  markRejected([clientOrderId], reason);
+  logEvent('order_rejected', { clientOrderId, accountId: accountOf(clientOrderId), reason });
 }
 
-/**
- * Handle order cancellation.
- *
- * @param {string} clientOrderId - Client order ID
- * @param {string} reason - Cancellation reason
- */
 function handleCancellation(clientOrderId, reason) {
-  const now = clock.now();
-
-  // Update journal
+  const order = getOrder(clientOrderId);
+  if (!order) return;
+  db.run(`UPDATE orders SET status = 'cancelled', last_updated = ? WHERE id = ?`, [clock.now(), order.id]);
   journal.confirmOutcome({ clientOrderId, outcome: 'cancelled' });
-
-  // Update order status
-  db.run(`
-    UPDATE orders
-    SET status = 'cancelled', last_updated = ?
-    WHERE client_order_id = ?
-  `, [now, clientOrderId]);
-
-  // Log event
-  db.run(`
-    INSERT INTO events (type, source, detail, created_at)
-    VALUES (?, ?, ?, ?)
-  `, [
-    'order_cancelled',
-    'order-manager',
-    JSON.stringify({ clientOrderId, reason }),
-    now
-  ]);
+  logEvent('order_cancelled', { clientOrderId, accountId: order.account_id, reason });
 }
 
-/**
- * Get order by client order ID.
- */
-function getOrder(clientOrderId) {
-  return db.queryOne(
-    'SELECT * FROM orders WHERE client_order_id = ?',
-    [clientOrderId]
-  );
+// ═══════════════════════════════════════════════════════════════════════════
+
+function parseIbTime(t) {
+  if (!t) return null;
+  // IBKR: "20261221  14:30:05" (local) or "20261221-14:30:05" (UTC). Keep raw if unparseable.
+  const m = String(t).match(/^(\d{4})(\d{2})(\d{2})[ -]+(\d{2}):(\d{2}):(\d{2})/);
+  if (!m) return null;
+  return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
 }
 
-/**
- * Get orders by status.
- */
-function getOrdersByStatus(status) {
-  return db.query(
-    'SELECT * FROM orders WHERE status = ? ORDER BY last_updated DESC',
-    [status]
-  );
-}
-
-/**
- * Get open orders (not filled, cancelled, or rejected).
- */
-function getOpenOrders() {
-  return db.query(`
-    SELECT * FROM orders
-    WHERE status NOT IN ('filled', 'cancelled', 'rejected')
-    ORDER BY last_updated DESC
-  `);
-}
-
-/**
- * Reset (for testing).
- */
-function reset() {
-  ibkrClient = null;
+function logEvent(type, detail) {
+  try {
+    db.run('INSERT INTO events (type, source, detail, created_at) VALUES (?, ?, ?, ?)',
+      [type, 'order-manager', JSON.stringify(detail), clock.now()]);
+  } catch (err) {
+    console.error(`[OrderManager] event log failed (${type}): ${err.message}`);
+  }
 }
 
 module.exports = {
-  // Configuration
+  STATUS_MAP,
+  WORKING_STATUSES,
+  setGatewayProvider,
   setIBKRClient,
   reset,
-
-  // Submission
   submit,
-
-  // Event handlers
+  requestCancel,
+  cancelAllWorking,
+  flattenAccount,
+  wireAccount,
+  unwireAccount,
+  isWired,
+  handleOrderStatus,
+  handleOpenOrder,
+  handleExecDetails,
+  handleCommissionReport,
+  handleOrderError,
+  // legacy
   handleAck,
+  handleStatusUpdate,
   handleFill,
   handleRejection,
   handleCancellation,
-
-  // Queries
+  // queries
   getOrder,
+  getOrderByBrokerId,
   getOrdersByStatus,
-  getOpenOrders
+  getOpenOrders,
+  getWorkingOrders,
+  getPendingQuantity
 };

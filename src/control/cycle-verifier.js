@@ -29,6 +29,7 @@
  */
 
 const db = require('../core/db');
+const clock = require('../core/clock');
 const telegram = require('../notifications/telegram');
 const { PIPELINE_STAGES } = require('./pipeline-stages');
 
@@ -174,26 +175,30 @@ function initStatements() {
       ORDER BY id DESC LIMIT 1
     `),
 
+    // Entry orders (bracket parents that are not exits) sent during the cycle
     getOrderCountForCycle: database.prepare(`
       SELECT COUNT(*) as count FROM orders
       WHERE instance_id = ? AND created_at >= ? AND created_at <= ?
+        AND parent_id IS NULL AND COALESCE(is_exit, 0) = 0
+        AND client_order_id LIKE 'MIDAS-entry-%'
     `),
 
     getSignalCountForCycle: database.prepare(`
       SELECT COUNT(*) as count FROM decision_log
-      WHERE instance_id = ? AND timestamp >= ? AND timestamp <= ?
-      AND signal_value IS NOT NULL
+      WHERE instance_id = ? AND tick_timestamp >= ? AND tick_timestamp <= ?
+      AND outcome NOT IN ('no_signal', 'error')
     `),
 
     getEvaluationCountForCycle: database.prepare(`
       SELECT COUNT(*) as count FROM decision_log
-      WHERE instance_id = ? AND timestamp >= ? AND timestamp <= ?
+      WHERE instance_id = ? AND tick_timestamp >= ? AND tick_timestamp <= ?
     `),
 
     getDecisionLogChain: database.prepare(`
-      SELECT stage, signal_value FROM decision_log
-      WHERE instance_id = ? AND timestamp >= ? AND timestamp <= ?
-      ORDER BY timestamp
+      SELECT outcome, stages, CASE WHEN outcome = 'orders_submitted' THEN 1 ELSE NULL END AS signal_value
+      FROM decision_log
+      WHERE instance_id = ? AND tick_timestamp >= ? AND tick_timestamp <= ?
+      ORDER BY tick_timestamp
     `)
   };
 }
@@ -222,7 +227,7 @@ function createCycle(cycleData) {
     seed,
     intendedHoldMs,
     intendedQty,
-    Date.now()
+    clock.now()
   );
 
   return result.lastInsertRowid;
@@ -373,54 +378,63 @@ function runChecks(cycleId, context) {
     if (!failureStage) failureStage = PIPELINE_STAGES.FILL;
   }
 
+  // A flip cycle has two legs: two entries, two brackets.
+  const legs = context && context.flipLeg === 2 ? 2 : 1;
+  const filledQtyActual = cycle.filled_qty;
+  const intendedQtyActual = cycle.intended_qty;
+
   // 2. POSITION_CORRECT — Quantity matches
-  if (filledQty === intendedQty) {
+  if (filledQtyActual === intendedQtyActual) {
     passed.push(CHECK_NAMES.POSITION_CORRECT);
   } else {
     failed.push({
       check: CHECK_NAMES.POSITION_CORRECT,
-      actual: filledQty,
-      expected: intendedQty
+      actual: filledQtyActual,
+      expected: intendedQtyActual
     });
     if (!failureStage) failureStage = PIPELINE_STAGES.SIZER;
   }
 
   // 3. TRIPWIRES_ARMED — Both tripwires armed (stop + target = 2)
-  if (tripwiresArmed === 2) {
+  if (cycle.tripwires_armed === 2 * legs) {
     passed.push(CHECK_NAMES.TRIPWIRES_ARMED);
   } else {
     failed.push({
       check: CHECK_NAMES.TRIPWIRES_ARMED,
-      actual: tripwiresArmed,
-      expected: 2
+      actual: cycle.tripwires_armed,
+      expected: 2 * legs
     });
     if (!failureStage) failureStage = PIPELINE_STAGES.TRIPWIRE_ARM;
   }
 
   // 4. SLIPPAGE_CAPTURED — All price fields present
   const hasSlippageData = (
-    entryFillPriceCents !== null &&
-    exitFillPriceCents !== null &&
-    snapshotAgeMs !== null
+    cycle.entry_fill_price_cents !== null &&
+    cycle.exit_fill_price_cents !== null &&
+    cycle.snapshot_age_ms !== null
   );
   if (hasSlippageData) {
     passed.push(CHECK_NAMES.SLIPPAGE_CAPTURED);
   } else {
     failed.push({
       check: CHECK_NAMES.SLIPPAGE_CAPTURED,
-      actual: { entryFillPriceCents, exitFillPriceCents, snapshotAgeMs },
+      actual: {
+        entryFillPriceCents: cycle.entry_fill_price_cents,
+        exitFillPriceCents: cycle.exit_fill_price_cents,
+        snapshotAgeMs: cycle.snapshot_age_ms
+      },
       expected: 'all non-null'
     });
     if (!failureStage) failureStage = PIPELINE_STAGES.SLIPPAGE;
   }
 
   // 5. RECON_OPEN_CLEAN — Reconciliation clean while open
-  if (reconOpenResult === 'clean' || reconOpenResult === null) {
+  if (cycle.recon_open_result === 'clean' || cycle.recon_open_result === null) {
     passed.push(CHECK_NAMES.RECON_OPEN_CLEAN);
   } else {
     failed.push({
       check: CHECK_NAMES.RECON_OPEN_CLEAN,
-      actual: reconOpenResult,
+      actual: cycle.recon_open_result,
       expected: 'clean'
     });
     if (!failureStage) failureStage = PIPELINE_STAGES.POSITION_UPDATE;
@@ -429,22 +443,22 @@ function runChecks(cycleId, context) {
   // 6. ONE_ENTRY_ONLY — EXACTLY ONE entry order per cycle
   // This is the most valuable check — catches no-op delta bug
   const orderCount = cycle.orders_count || 0;
-  if (orderCount === 1) {
+  if (orderCount === legs) {
     passed.push(CHECK_NAMES.ONE_ENTRY_ONLY);
   } else {
     failed.push({
       check: CHECK_NAMES.ONE_ENTRY_ONLY,
       actual: orderCount,
-      expected: 1
+      expected: legs
     });
     if (!failureStage) failureStage = PIPELINE_STAGES.INTENT_TRANSLATOR;
   }
 
   // 7. EXIT_FILLED — Exit order filled (position now zero)
   // If we got here with a close, exit should have filled
-  if (closedAt !== null && context?.positionQuantity === 0) {
+  if (cycle.closed_at !== null && context?.positionQuantity === 0) {
     passed.push(CHECK_NAMES.EXIT_FILLED);
-  } else if (closedAt === null) {
+  } else if (cycle.closed_at === null) {
     // Cycle still in progress or stopped out
     passed.push(CHECK_NAMES.EXIT_FILLED); // N/A for stopped_out
   } else {
@@ -457,24 +471,24 @@ function runChecks(cycleId, context) {
   }
 
   // 8. TRIPWIRES_DISARMED — All tripwires disarmed
-  if (tripwiresDisarmed === tripwiresArmed || tripwiresArmed === 0) {
+  if (cycle.tripwires_disarmed === cycle.tripwires_armed || !cycle.tripwires_armed) {
     passed.push(CHECK_NAMES.TRIPWIRES_DISARMED);
   } else {
     failed.push({
       check: CHECK_NAMES.TRIPWIRES_DISARMED,
-      actual: tripwiresDisarmed,
-      expected: tripwiresArmed
+      actual: cycle.tripwires_disarmed,
+      expected: cycle.tripwires_armed
     });
     if (!failureStage) failureStage = PIPELINE_STAGES.TRIPWIRE_ARM;
   }
 
   // 9. RECON_FLAT_CLEAN — Reconciliation clean when flat
-  if (reconFlatResult === 'clean' || reconFlatResult === null) {
+  if (cycle.recon_flat_result === 'clean' || cycle.recon_flat_result === null) {
     passed.push(CHECK_NAMES.RECON_FLAT_CLEAN);
   } else {
     failed.push({
       check: CHECK_NAMES.RECON_FLAT_CLEAN,
-      actual: reconFlatResult,
+      actual: cycle.recon_flat_result,
       expected: 'clean'
     });
     if (!failureStage) failureStage = PIPELINE_STAGES.POSITION_UPDATE;
@@ -482,11 +496,11 @@ function runChecks(cycleId, context) {
 
   // 10. DECISION_LOG_COMPLETE — Decision log contains complete chain
   // Check that we have entries from strategy through to decision log
-  if (openedAt && closedAt) {
+  if (cycle.opened_at && cycle.closed_at) {
     const chain = statements.getDecisionLogChain.all(
-      instanceId,
-      openedAt - 1000, // 1 second before open
-      closedAt + 1000  // 1 second after close
+      cycle.instance_id,
+      cycle.opened_at - 10000, // the deciding bar precedes the order
+      cycle.closed_at + 1000
     );
     const hasSignal = chain.some(row => row.signal_value !== null);
     if (hasSignal) {
@@ -503,10 +517,16 @@ function runChecks(cycleId, context) {
     passed.push(CHECK_NAMES.DECISION_LOG_COMPLETE); // N/A if times missing
   }
 
-  // Determine outcome
+  // Determine outcome. The harness's own outcome is kept when the checks
+  // pass; outcomes that are failures by definition are kept as they are.
+  const harnessOutcome = context && context.harnessOutcome;
   let outcome = OUTCOMES.COMPLETED;
-  if (failed.length > 0) {
+  if (['entry_failed', 'timeout', 'interrupted'].includes(harnessOutcome)) {
+    outcome = harnessOutcome;
+  } else if (failed.length > 0) {
     outcome = OUTCOMES.FAILED;
+  } else if (harnessOutcome && Object.values(OUTCOMES).includes(harnessOutcome)) {
+    outcome = harnessOutcome;
   }
 
   return { passed, failed, outcome, failureStage };
@@ -515,6 +535,101 @@ function runChecks(cycleId, context) {
 /**
  * Finalize a cycle with check results
  */
+/**
+ * Fill a cycle's record from what actually happened: the orders, fills and
+ * decision log rows of this instance between the cycle's start and end.
+ *
+ * The assay engine only sees strategy state transitions; the evidence for
+ * the eleven checks lives in the order tables. Call before runChecks().
+ *
+ * @param {number} cycleId
+ * @param {Object} window - { instanceId, startedAt, endedAt }
+ * @returns {Object} what was recorded
+ */
+function populateFromRecords(cycleId, { instanceId, startedAt, endedAt }) {
+  initStatements();
+  const q = (sql, params) => db.query(sql, params);
+  const one = (sql, params) => db.queryOne(sql, params);
+
+  const entries = q(`
+    SELECT * FROM orders
+    WHERE instance_id = ? AND created_at >= ? AND created_at <= ?
+      AND parent_id IS NULL AND COALESCE(is_exit, 0) = 0 AND client_order_id LIKE 'MIDAS-entry-%'
+    ORDER BY created_at, id`, [instanceId, startedAt, endedAt]);
+  const exits = q(`
+    SELECT * FROM orders
+    WHERE instance_id = ? AND created_at >= ? AND created_at <= ? AND COALESCE(is_exit, 0) = 1
+    ORDER BY created_at, id`, [instanceId, startedAt, endedAt]);
+  const protective = entries.length === 0 ? [] : q(`
+    SELECT * FROM orders WHERE parent_id IN (${entries.map(() => '?').join(',')})`,
+    entries.map(e => e.client_order_id));
+
+  const firstEntry = entries[0] || null;
+  const entryFill = firstEntry ? one(`
+    SELECT price_cents, SUM(quantity) AS qty FROM fills WHERE order_id = ?`, [firstEntry.id]) : null;
+
+  // The order that took the position to flat: an exit, or a filled stop/target
+  const closers = [...exits, ...protective.filter(p => p.status === 'filled')]
+    .filter(o => o.status === 'filled')
+    .sort((a, b) => (a.last_fill_at || 0) - (b.last_fill_at || 0));
+  const lastCloser = closers[closers.length - 1] || null;
+  const exitFill = lastCloser ? one(`SELECT price_cents FROM fills WHERE order_id = ? ORDER BY id DESC LIMIT 1`, [lastCloser.id]) : null;
+
+  // Age of the price behind the bracket: entry order time minus the bar it was priced from
+  let snapshotAgeMs = null;
+  if (firstEntry) {
+    const decision = one(`
+      SELECT tick_timestamp FROM decision_log
+      WHERE instance_id = ? AND outcome = 'orders_submitted' AND order_ids LIKE ?
+      ORDER BY id DESC LIMIT 1`, [instanceId, `%${firstEntry.client_order_id}%`]);
+    if (decision) snapshotAgeMs = Math.max(0, firstEntry.created_at - decision.tick_timestamp);
+  }
+
+  const commission = one(`
+    SELECT COALESCE(SUM(f.commission_cents), 0) AS c FROM fills f JOIN orders o ON o.id = f.order_id
+    WHERE o.instance_id = ? AND f.filled_at >= ? AND f.filled_at <= ?`, [instanceId, startedAt, endedAt]);
+  const realized = one(`
+    SELECT COALESCE(SUM(ph.realized_pnl_cents), 0) AS r FROM position_history ph
+    JOIN positions p ON p.id = ph.position_id
+    WHERE p.instance_id = ? AND ph.created_at >= ? AND ph.created_at <= ?`, [instanceId, startedAt, endedAt]);
+
+  const filledQty = entryFill && entryFill.qty ? entryFill.qty : 0;
+  const disarmed = protective.filter(p => ['cancelled', 'filled', 'rejected', 'inactive'].includes(p.status)).length;
+
+  db.run(`
+    UPDATE control_cycles SET
+      opened_at = ?, closed_at = ?, actual_hold_ms = ?,
+      entry_order_id = ?, exit_order_id = ?,
+      entry_decision_price_cents = ?, entry_fill_price_cents = ?,
+      exit_decision_price_cents = ?, exit_fill_price_cents = ?,
+      snapshot_age_ms = ?, filled_qty = ?, entry_filled = ?,
+      tripwires_armed = ?, tripwires_disarmed = ?,
+      recorded_pnl_cents = ?, commission_cents = ?
+    WHERE id = ?`, [
+    firstEntry ? firstEntry.created_at : null,
+    lastCloser ? lastCloser.last_fill_at : null,
+    firstEntry && lastCloser ? lastCloser.last_fill_at - firstEntry.created_at : null,
+    firstEntry ? firstEntry.client_order_id : null,
+    lastCloser ? lastCloser.client_order_id : null,
+    firstEntry ? firstEntry.decision_price_cents : null,
+    entryFill ? entryFill.price_cents : null,
+    lastCloser ? lastCloser.decision_price_cents : null,
+    exitFill ? exitFill.price_cents : null,
+    snapshotAgeMs,
+    filledQty,
+    filledQty > 0 ? 1 : 0,
+    protective.length,
+    disarmed,
+    realized ? realized.r : null,
+    commission ? commission.c : null,
+    cycleId
+  ]);
+
+  updateMetrics(cycleId, instanceId, startedAt, endedAt);
+
+  return { entries: entries.length, exits: exits.length, protective: protective.length, filledQty };
+}
+
 function finalizeCycle(cycleId, checkResults, additionalData = {}) {
   initStatements();
 
@@ -646,6 +761,7 @@ function getCycleByNumber(cycleNumber, instanceId) {
 }
 
 module.exports = {
+  populateFromRecords,
   CHECK_NAMES,
   ALL_CHECKS,
   OUTCOMES,

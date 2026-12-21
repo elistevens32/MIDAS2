@@ -71,6 +71,10 @@ function load(name) {
     name,
     modulePath,
     evaluate: strategyModule.evaluate,
+    // Optional: initial state for stateful strategies (Control harness)
+    createInitialState: typeof strategyModule.createInitialState === 'function'
+      ? strategyModule.createInitialState
+      : undefined,
     metadata: strategyModule.metadata || {},
     loadedAt: clock.now()
   };

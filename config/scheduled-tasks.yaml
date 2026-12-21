@@ -130,6 +130,13 @@ tasks:
     catch_up_policy: skip
     enabled: true
 
+  - id: end_of_day_flatten
+    name: end_of_day_flatten
+    description: Cancel working orders and close day positions before the bell (safety net; strategies close earlier)
+    schedule: "close-3m"
+    catch_up_policy: run_late
+    enabled: true
+
   - id: session_close
     name: session_close
     description: Market close - stop new entries, finalize positions

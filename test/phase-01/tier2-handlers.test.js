@@ -6,7 +6,7 @@
  * Verifies:
  * - All 22 TIER 2 handlers load and register
  * - All TIER 2 handlers execute without error
- * - Combined total is 31 handlers (9 TIER 1 + 22 TIER 2)
+ * - Combined total is 32 handlers (10 TIER 1 + 22 TIER 2)
  *
  * SAFETY: These tests do NOT submit orders. MIDAS_NO_TRADE remains active.
  */
@@ -69,10 +69,10 @@ console.log('Test 1: Handler Registry Counts');
 try {
   const stats = handlers.getStats();
 
-  if (stats.tier1Count === 9) {
+  if (stats.tier1Count === 10) {
     pass('TIER 1 has 9 handlers');
   } else {
-    fail(`TIER 1 has ${stats.tier1Count} handlers, expected 9`);
+    fail(`TIER 1 has ${stats.tier1Count} handlers, expected 10 (end_of_day_flatten added)`);
   }
 
   if (stats.tier2Count === 22) {
@@ -81,10 +81,10 @@ try {
     fail(`TIER 2 has ${stats.tier2Count} handlers, expected 22`);
   }
 
-  if (stats.totalCount === 31) {
-    pass('Total handlers: 31');
+  if (stats.totalCount === 32) {
+    pass('Total handlers: 32');
   } else {
-    fail(`Total handlers: ${stats.totalCount}, expected 31`);
+    fail(`Total handlers: ${stats.totalCount}, expected 32`);
   }
 
 } catch (err) {

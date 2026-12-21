@@ -51,7 +51,19 @@ function translate(context, sizing) {
 
   // Check for flip through zero
   if (isFlipThroughZero(currentQty, targetQty)) {
-    return translateFlip(context, currentQty, targetQty, now);
+    // A flip is executed as two separate evaluations: first close to flat
+    // (this one), then open the new side on a later bar once the close has
+    // filled and the protective orders are gone. Sending both legs at once
+    // let the reverse leg fill while the old bracket was still working.
+    // translateFlip() is kept for callers that want the two-leg plan.
+    const close = translateSingle(context, currentQty, 0, -currentQty, now);
+    return {
+      ...close,
+      isFlip: true,
+      flipLeg: 1,
+      flipTargetPosition: targetQty,
+      reason: `Flip from ${currentQty} to ${targetQty}: closing first (${close.reason})`
+    };
   }
 
   // Single order translation
@@ -148,17 +160,26 @@ function translateSingle(context, currentQty, targetQty, deltaQty, now) {
 
   // Determine action based on delta
   if (deltaQty > 0) {
-    // Adding shares (buying for long, covering for short)
     action = 'BUY';
     quantity = deltaQty;
-    isEntry = currentQty === 0;
-    orderType = isEntry ? 'entry' : 'add';
   } else {
-    // Reducing shares (selling for long, shorting for short)
     action = 'SELL';
     quantity = Math.abs(deltaQty);
-    isExit = targetQty === 0;
-    orderType = isExit ? 'exit' : 'reduce';
+  }
+
+  // Entry = opening from flat, long OR short (shorts get brackets too; a
+  // SELL from flat used to be classified as 'reduce' and went out naked).
+  // Exit = going to flat. Otherwise add (same side, larger) or reduce.
+  if (currentQty === 0) {
+    isEntry = true;
+    orderType = 'entry';
+  } else if (targetQty === 0) {
+    isExit = true;
+    orderType = 'exit';
+  } else if (Math.abs(targetQty) > Math.abs(currentQty)) {
+    orderType = 'add';
+  } else {
+    orderType = 'reduce';
   }
 
   const singleOrder = {

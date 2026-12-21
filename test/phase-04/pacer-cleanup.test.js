@@ -56,6 +56,7 @@ describe('Phase 4.5: Pacer Cleanup', () => {
     db.run(`
       CREATE TABLE IF NOT EXISTS order_journal (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id TEXT NOT NULL,
         client_order_id TEXT NOT NULL UNIQUE,
         intent TEXT NOT NULL,
         in_flight INTEGER NOT NULL DEFAULT 1,
@@ -134,7 +135,7 @@ describe('Phase 4.5: Pacer Cleanup', () => {
       const clientOrderId = `test-${clock.now()}`;
 
       // Create journal entry (simulating what order-manager does)
-      journal.journalBeforeSubmit({
+      journal.journalBeforeSubmit({ accountId: 'paper',
         clientOrderId,
         intent: { symbol: 'SPY', action: 'BUY', quantity: 100 }
       });
@@ -163,7 +164,7 @@ describe('Phase 4.5: Pacer Cleanup', () => {
       const clientOrderId = `test-cancel-${clock.now()}`;
 
       // Create journal entry
-      journal.journalBeforeSubmit({
+      journal.journalBeforeSubmit({ accountId: 'paper',
         clientOrderId,
         intent: { symbol: 'SPY', action: 'BUY', quantity: 100 }
       });
@@ -194,7 +195,7 @@ describe('Phase 4.5: Pacer Cleanup', () => {
         const clientOrderId = `test-batch-${clock.now()}-${i}`;
         orderIds.push(clientOrderId);
 
-        journal.journalBeforeSubmit({
+        journal.journalBeforeSubmit({ accountId: 'paper',
           clientOrderId,
           intent: { symbol: 'SPY', action: 'BUY', quantity: 100 }
         });
@@ -314,7 +315,7 @@ describe('Phase 4.5: Pacer Cleanup', () => {
       const clientOrderId = `test-idempotent-${clock.now()}`;
 
       // Create journal and reservation
-      journal.journalBeforeSubmit({
+      journal.journalBeforeSubmit({ accountId: 'paper',
         clientOrderId,
         intent: { symbol: 'SPY', action: 'BUY', quantity: 100 }
       });

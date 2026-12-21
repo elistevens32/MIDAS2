@@ -106,7 +106,14 @@ function calculate(context, signal) {
   // normalizedTarget of -1.0 = full short position
   // normalizedTarget of 0.5 = half position
   const normalizedTarget = signal.normalizedTarget;
-  const targetShares = Math.floor(maxShares * normalizedTarget);
+  const sizedTargetShares = Math.trunc(maxShares * normalizedTarget);
+
+  // Hard cap (e.g. the Control instance's 10 shares). Applied AFTER the
+  // sizer so the sizer is still exercised and logged; only the cap is traded.
+  const cap = Number.isInteger(context.maxShares) && context.maxShares > 0 ? context.maxShares : null;
+  const targetShares = cap !== null
+    ? Math.sign(sizedTargetShares) * Math.min(Math.abs(sizedTargetShares), cap)
+    : sizedTargetShares;
 
   // Get current position
   const currentShares = context.position?.quantity || 0;
@@ -126,7 +133,9 @@ function calculate(context, signal) {
         equityCents,
         maxShares,
         normalizedTarget,
-        priceCents
+        priceCents,
+        sizedTargetShares,
+        capShares: cap
       }
     };
   }
@@ -177,11 +186,14 @@ function getEquity(context) {
  * @returns {number} Price in cents
  */
 function getEstimatedPrice(context) {
+  if (Number.isInteger(context.lastPriceCents) && context.lastPriceCents > 0) {
+    return context.lastPriceCents;
+  }
   // Try to get from bars
   if (context.bars && context.bars.m1 && context.bars.m1.length > 0) {
-    const lastBar = context.bars.m1[context.bars.m1.length - 1];
-    if (lastBar.close_cents) {
-      return lastBar.close_cents;
+    const lastBar = require('../pipeline/bar-utils').latestM1(context);
+    if (lastBar && lastBar.closeCents) {
+      return lastBar.closeCents;
     }
   }
 

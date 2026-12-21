@@ -71,7 +71,7 @@ function getWatchlist(accountId) {
  * @param {Object} options.orderManager - Order manager instance (null for Phase 4)
  */
 function createSessionRunners(accounts, options = {}) {
-  const { pipeline = null, orderManager = null } = options;
+  const { pipeline = null, orderManager = null, pipelinesByAccount = null } = options;
 
   for (const account of accounts) {
     const accountId = account.id;
@@ -98,7 +98,8 @@ function createSessionRunners(accounts, options = {}) {
     runner.init({
       marketDataGate: new MarketDataGate({ accountId }),
       snapshotManager: new SnapshotQuoteManager({ accountId }),
-      pipeline,
+      // A runner only evaluates pipelines whose instance belongs to its account.
+      pipeline: pipelinesByAccount ? (pipelinesByAccount.get(accountId) || null) : pipeline,
       orderManager
     });
 

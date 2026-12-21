@@ -105,10 +105,10 @@ try {
 
   // Check TIER 1 count
   const stats = getStats();
-  if (stats.tier1Count === 9) {
+  if (stats.tier1Count === 10) {
     pass('TIER 1 has exactly 9 handlers');
   } else {
-    fail(`TIER 1 has ${stats.tier1Count} handlers, expected 9`);
+    fail(`TIER 1 has ${stats.tier1Count} handlers, expected 10 (end_of_day_flatten added)`);
   }
 
   // Check each TIER 1 handler exists and is a function
@@ -132,7 +132,7 @@ try {
     }
   }
   if (allPresent) {
-    pass('All 9 TIER 1 handlers are functions');
+    pass('All 10 TIER 1 handlers are functions');
   }
 
   // Check handlers can be registered

@@ -16,6 +16,7 @@
  */
 
 const clock = require('../core/clock');
+const db = require('../core/db');
 const barStore = require('../data/bar-store');
 
 // Account state - loaded dynamically if available
@@ -26,8 +27,18 @@ try {
   // Account state module not available yet
 }
 
-// Optional: position tracker injected later
-let positionTracker = null;
+// Position tracker: MIDAS's own positions (from fills). Injectable for tests.
+let positionTracker = require('../positions/tracker');
+
+// Pending quantity source (order manager). Lazy to avoid a require cycle.
+let pendingSource = null;
+function getPendingSource() {
+  if (!pendingSource) pendingSource = require('../orders/order-manager');
+  return pendingSource;
+}
+function setPendingSource(source) {
+  pendingSource = source;
+}
 
 /**
  * Set the position tracker.
@@ -48,14 +59,17 @@ function setPositionTracker(tracker) {
  * @param {string} params.instanceId - Strategy instance ID
  * @returns {Object} Evaluation context
  */
-function build({ symbol, conId, barTimestamp, instanceId }) {
+function build({ symbol, conId, barTimestamp, instanceId, bar }) {
   const now = clock.now();
+
+  // Instance: account and params (sizing cap, bracket offsets)
+  const instance = getInstance(instanceId);
 
   // Get closed bars (Phase 9: just 1m for simplicity)
   const bars = getClosedBars(symbol, barTimestamp);
 
-  // Get current position
-  const position = getCurrentPosition(conId);
+  // Get current position (this instance's, not the account's)
+  const position = getCurrentPosition(conId, instanceId);
 
   // Get account state
   const account = getAccountState();
@@ -63,8 +77,23 @@ function build({ symbol, conId, barTimestamp, instanceId }) {
   return {
     // Identity
     instanceId,
+    accountId: instance.accountId,
     symbol,
     conId,
+
+    // Instance parameters and the hard share cap (params.quantity / maxShares)
+    params: instance.params,
+    maxShares: instance.maxShares,
+
+    // The bar that triggered this evaluation (5-second real-time bar)
+    lastBar: bar ? {
+      timestampMs: barTimestamp,
+      closeCents: Math.round(Number(bar.close) * 100)
+    } : null,
+    lastPriceCents: bar && Number(bar.close) > 0 ? Math.round(Number(bar.close) * 100) : null,
+
+    // Orders still working for this instance in this contract (signed)
+    pendingQuantity: getPendingQuantity(instanceId, conId),
 
     // Timing
     now,
@@ -114,7 +143,29 @@ function getClosedBars(symbol, asOfTimestamp) {
 /**
  * Get current position for contract.
  */
-function getCurrentPosition(conId) {
+function getInstance(instanceId) {
+  try {
+    const row = db.queryOne('SELECT account_id, params FROM strategy_instances WHERE id = ?', [instanceId]);
+    if (!row) return { accountId: null, params: {}, maxShares: null };
+    let params = {};
+    try { params = JSON.parse(row.params || '{}'); } catch (e) { params = {}; }
+    const cap = Number.isInteger(params.maxShares) ? params.maxShares
+      : Number.isInteger(params.quantity) ? params.quantity : null;
+    return { accountId: row.account_id, params: Object.freeze(params), maxShares: cap };
+  } catch (err) {
+    return { accountId: null, params: {}, maxShares: null };
+  }
+}
+
+function getPendingQuantity(instanceId, conId) {
+  try {
+    return getPendingSource().getPendingQuantity(instanceId, conId);
+  } catch (err) {
+    return 0;
+  }
+}
+
+function getCurrentPosition(conId, instanceId) {
   if (!positionTracker) {
     // No tracker yet - return flat
     return {
@@ -125,7 +176,7 @@ function getCurrentPosition(conId) {
   }
 
   try {
-    const pos = positionTracker.getPosition(conId);
+    const pos = positionTracker.getPosition(conId, instanceId);
     if (!pos) {
       return {
         quantity: 0,
@@ -184,12 +235,14 @@ function setAccountState(module) {
  * Reset (for testing).
  */
 function reset() {
-  positionTracker = null;
+  positionTracker = require('../positions/tracker');
+  pendingSource = null;
 }
 
 module.exports = {
   build,
   setPositionTracker,
   setAccountState,
+  setPendingSource,
   reset
 };

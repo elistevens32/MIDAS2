@@ -541,7 +541,7 @@ try {
 
 console.log('\n=== Intent Translator Tests ===\n');
 
-console.log('Test 15: Flip through zero produces two orders');
+console.log('Test 15: Flip through zero closes first (reverse leg comes on a later evaluation)');
 setup();
 try {
   const result = intentTranslator.translate({}, {
@@ -550,20 +550,22 @@ try {
     deltaShares: -150
   });
 
+  // Since 2026-12-21 a flip is executed as close-to-flat now, open the new
+  // side once flat: sending both legs together let the reverse leg fill
+  // while the old bracket was still working.
   assertEqual(result.isFlip, true, 'Identified as flip');
-  assertEqual(result.orders.length, 2, 'Two orders produced');
+  assertEqual(result.orders.length, 1, 'Only the close leg now');
+  assertEqual(result.flipTargetPosition, -50, 'Remembers the flip target');
 
-  const closeOrder = result.orders.find(o => o.sequence === 1);
-  const openOrder = result.orders.find(o => o.sequence === 2);
-
+  const closeOrder = result.orders[0];
   assertEqual(closeOrder.action, 'SELL', 'Close order is SELL');
   assertEqual(closeOrder.quantity, 100, 'Close 100 shares');
   assertEqual(closeOrder.isExit, true, 'Close is exit');
 
-  assertEqual(openOrder.action, 'SELL', 'Open order is SELL (short)');
-  assertEqual(openOrder.quantity, 50, 'Open 50 shares');
-  assertEqual(openOrder.isEntry, true, 'Open is entry');
-  assertEqual(openOrder.dependsOn, 1, 'Open depends on close');
+  // translateFlip() still describes the full two-leg plan
+  const plan = intentTranslator.translate({}, { currentShares: 0, targetShares: -50, deltaShares: -50 });
+  assertEqual(plan.isEntry, true, 'Short from flat is an entry (gets a bracket)');
+  assertEqual(plan.orders[0].action, 'SELL', 'Short entry is SELL');
 } finally {
   teardown();
 }

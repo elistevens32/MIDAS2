@@ -227,6 +227,8 @@ function reset() {
   configManager.reset();
   previousPhases.clear();
   activeCycleIds.clear();
+  cycleStartTimes.clear();
+  cycleFlipLegs.clear();
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -251,6 +253,9 @@ const activeCycleIds = new Map();  // instanceId -> cycleId
  * @param {Object} newState - New state after evaluation
  * @param {number} timestamp - Evaluation timestamp
  */
+const cycleStartTimes = new Map(); // instanceId -> timestamp of IDLE -> HOLDING
+const cycleFlipLegs = new Map();   // instanceId -> highest flip leg seen
+
 function trackCycleTransition(instanceId, instanceConfig, newState, timestamp) {
   if (!cycleVerifier) return;
 
@@ -262,44 +267,71 @@ function trackCycleTransition(instanceId, instanceConfig, newState, timestamp) {
 
   // IDLE → HOLDING: New cycle starting
   if (prevPhase === 'IDLE' && newPhase === 'HOLDING') {
+    const params = instanceConfig.params || {};
+    const intendedQty = Number.isInteger(params.maxShares) ? params.maxShares
+      : Number.isInteger(params.quantity) ? params.quantity : 1;
     const cycleId = cycleVerifier.createCycle({
       cycleNumber: newState.cycleNumber || 0,
       instanceId,
-      accountId: instanceConfig.accountId || 'unknown',
+      accountId: instanceConfig.accountId,
       direction: newState.direction || 'unknown',
-      seed: newState.seed || 'unknown',
+      seed: String(newState.seed || 'unknown'),
       intendedHoldMs: newState.holdDurationMs || 0,
-      intendedQty: Math.abs(newState.targetPosition) || 1
+      intendedQty
     });
 
     activeCycleIds.set(instanceId, cycleId);
+    cycleStartTimes.set(instanceId, timestamp);
+    cycleFlipLegs.set(instanceId, null);
     console.log(`[AssayEngine] Cycle ${newState.cycleNumber} created for ${instanceId} (id=${cycleId})`);
+    return;
   }
 
-  // * → IDLE: Cycle completed (or failed)
-  if (prevPhase !== 'IDLE' && newPhase === 'IDLE') {
-    const cycleId = activeCycleIds.get(instanceId);
-    if (cycleId) {
-      // Run checks and finalize
-      try {
-        const checkResults = cycleVerifier.runChecks(cycleId, {
-          positionQuantity: 0  // Assume flat when returning to IDLE
-        });
-
-        cycleVerifier.finalizeCycle(cycleId, checkResults, {
-          stuckInPhase: newState.stuckInPhase || null,
-          flipLeg: newState.flipLeg || null
-        });
-
-        console.log(`[AssayEngine] Cycle finalized for ${instanceId}: ${checkResults.outcome}`);
-      } catch (err) {
-        // Record failure but don't crash
-        console.error(`[AssayEngine] Failed to finalize cycle ${cycleId}:`, err.message);
-      }
-
-      activeCycleIds.delete(instanceId);
-    }
+  if (newState.flipLeg) {
+    cycleFlipLegs.set(instanceId, Math.max(cycleFlipLegs.get(instanceId) || 0, newState.flipLeg));
   }
+
+  // * → IDLE (cycle over) or → STUCK (timeout): finalize from the records
+  const ended = (prevPhase !== 'IDLE' && newPhase === 'IDLE') ||
+    (prevPhase !== 'STUCK' && newPhase === 'STUCK');
+  if (!ended) return;
+
+  const cycleId = activeCycleIds.get(instanceId);
+  if (!cycleId) return;
+
+  try {
+    const startedAt = cycleStartTimes.get(instanceId) || timestamp;
+    const clock = require('../core/clock');
+    cycleVerifier.populateFromRecords(cycleId, {
+      instanceId,
+      startedAt,
+      endedAt: Math.max(clock.now(), timestamp)
+    });
+
+    let positionQuantity = 0;
+    try {
+      const pos = require('../positions/tracker').getPosition(null, instanceId);
+      positionQuantity = pos ? pos.quantity : 0;
+    } catch (e) { /* fall back to flat */ }
+
+    const flipLeg = cycleFlipLegs.get(instanceId) || null;
+    const harnessOutcome = newPhase === 'STUCK' ? 'timeout' : (newState.lastOutcome || null);
+    const checkResults = cycleVerifier.runChecks(cycleId, { positionQuantity, flipLeg, harnessOutcome });
+
+    cycleVerifier.finalizeCycle(cycleId, checkResults, {
+      stuckInPhase: newState.stuckInPhase || null,
+      flipLeg
+    });
+
+    console.log(`[AssayEngine] Cycle finalized for ${instanceId}: ${checkResults.outcome}`);
+  } catch (err) {
+    // Record failure but don't crash
+    console.error(`[AssayEngine] Failed to finalize cycle ${cycleId}:`, err.message);
+  }
+
+  activeCycleIds.delete(instanceId);
+  cycleStartTimes.delete(instanceId);
+  cycleFlipLegs.delete(instanceId);
 }
 
 module.exports = {

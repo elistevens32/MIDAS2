@@ -17,6 +17,7 @@
 
 const clock = require('../core/clock');
 const bracketValidator = require('./bracket-validator');
+const bracketPricer = require('../trading/bracket-pricer');
 
 // Default bracket configuration
 let config = {
@@ -141,7 +142,7 @@ function buildEntryOrder({ context, intent, clientOrderId, decisionPriceCents, n
     tif: 'DAY',
     parentId: null,
     ocaGroup: null,
-    transmit: true, // Atomic submission
+    transmit: !intent.isEntry, // bracket: parent waits for the last child (set again at the gateway)
     decisionPriceCents,
     decisionTime: now,
     isEntry: intent.isEntry,
@@ -157,14 +158,7 @@ function buildStopOrder({ context, intent, parentOrderId, clientOrderId, decisio
   const stopAction = intent.action === 'BUY' ? 'SELL' : 'BUY';
 
   // Calculate stop price
-  let stopPriceCents;
-  if (intent.action === 'BUY') {
-    // Long position: stop is below entry
-    stopPriceCents = decisionPriceCents - config.defaultStopDistanceCents;
-  } else {
-    // Short position: stop is above entry
-    stopPriceCents = decisionPriceCents + config.defaultStopDistanceCents;
-  }
+  const { stopPriceCents } = getBracketPrices(context, intent, decisionPriceCents);
 
   return {
     clientOrderId,
@@ -178,7 +172,7 @@ function buildStopOrder({ context, intent, parentOrderId, clientOrderId, decisio
     tif: config.protectiveTif,
     parentId: parentOrderId,
     ocaGroup: `${parentOrderId}-bracket`,
-    transmit: true,
+    transmit: false, // bracket child: not the last
     decisionPriceCents,
     decisionTime: now,
     isProtective: true,
@@ -194,14 +188,7 @@ function buildTargetOrder({ context, intent, parentOrderId, clientOrderId, decis
   const targetAction = intent.action === 'BUY' ? 'SELL' : 'BUY';
 
   // Calculate target price
-  let targetPriceCents;
-  if (intent.action === 'BUY') {
-    // Long position: target is above entry
-    targetPriceCents = decisionPriceCents + config.defaultTargetDistanceCents;
-  } else {
-    // Short position: target is below entry
-    targetPriceCents = decisionPriceCents - config.defaultTargetDistanceCents;
-  }
+  const { targetPriceCents } = getBracketPrices(context, intent, decisionPriceCents);
 
   return {
     clientOrderId,
@@ -215,7 +202,7 @@ function buildTargetOrder({ context, intent, parentOrderId, clientOrderId, decis
     tif: config.protectiveTif,
     parentId: parentOrderId,
     ocaGroup: `${parentOrderId}-bracket`,
-    transmit: true,
+    transmit: true, // last bracket child: transmits the whole bracket
     decisionPriceCents,
     decisionTime: now,
     isProtective: true,
@@ -227,11 +214,47 @@ function buildTargetOrder({ context, intent, parentOrderId, clientOrderId, decis
  * Get decision price from context.
  */
 function getDecisionPrice(context) {
-  if (context.bars && context.bars.m1 && context.bars.m1.length > 0) {
-    const lastBar = context.bars.m1[context.bars.m1.length - 1];
-    return lastBar.close_cents;
+  // Latest price we actually observed: the bar that triggered this
+  // evaluation (5-second real-time bar), else the last closed 1-minute bar.
+  if (Number.isInteger(context.lastPriceCents) && context.lastPriceCents > 0) {
+    return context.lastPriceCents;
   }
-  return 10000; // $100 default
+  if (context.bars && context.bars.m1 && context.bars.m1.length > 0) {
+    const lastBar = require('../pipeline/bar-utils').latestM1(context);
+    if (lastBar && lastBar.closeCents) {
+      return lastBar.closeCents;
+    }
+  }
+  // Fail closed. There used to be a $100 fallback here, which would have
+  // priced stops and targets off a made-up number.
+  throw new Error(`No price available for ${context.symbol} - refusing to build orders`);
+}
+
+/**
+ * Stop and target prices in cents for a bracket.
+ *
+ * Instance params stopOffsetPercent / targetOffsetPercent (e.g. 0.02 / 0.04,
+ * as the Control instance has) take precedence; otherwise the fixed cent
+ * distances from builder config are used.
+ */
+function getBracketPrices(context, intent, decisionPriceCents) {
+  const params = context.params || {};
+  const isLong = intent.action === 'BUY';
+  if (params.stopOffsetPercent > 0 && params.targetOffsetPercent > 0) {
+    const r = bracketPricer.roundToTick;
+    const entry = decisionPriceCents / 100;
+    const stop = isLong ? entry * (1 - params.stopOffsetPercent) : entry * (1 + params.stopOffsetPercent);
+    const target = isLong ? entry * (1 + params.targetOffsetPercent) : entry * (1 - params.targetOffsetPercent);
+    return {
+      stopPriceCents: Math.round(r(stop, 0.01) * 100),
+      targetPriceCents: Math.round(r(target, 0.01) * 100)
+    };
+  }
+  return isLong
+    ? { stopPriceCents: decisionPriceCents - config.defaultStopDistanceCents,
+        targetPriceCents: decisionPriceCents + config.defaultTargetDistanceCents }
+    : { stopPriceCents: decisionPriceCents + config.defaultStopDistanceCents,
+        targetPriceCents: decisionPriceCents - config.defaultTargetDistanceCents };
 }
 
 /**

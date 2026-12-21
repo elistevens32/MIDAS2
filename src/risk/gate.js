@@ -41,6 +41,7 @@ const governor = require('./governor');
 const positionSizer = require('./position-sizer');
 const clock = require('../core/clock');
 const db = require('../core/db');
+const { latestM1 } = require('../pipeline/bar-utils');
 
 // Gate pass token - must be present to submit orders
 let gatePassCounter = 0;
@@ -261,7 +262,14 @@ function checkSessionPhase(context) {
 }
 
 function checkDataFreshness(context) {
-  // Check if bar data is fresh enough
+  // The 5-second bar that triggered this evaluation is the freshest data.
+  if (context.lastBar && Number.isFinite(context.lastBar.timestampMs)) {
+    const age = clock.now() - context.lastBar.timestampMs;
+    if (age > 120000) {
+      return { name: 'data_freshness', passed: false, reason: `Triggering bar stale: ${Math.round(age / 1000)}s old`, barAge: age };
+    }
+    return { name: 'data_freshness', passed: true, source: 'realtime_bar' };
+  }
   if (!context.bars || !context.bars.m1 || context.bars.m1.length === 0) {
     return {
       name: 'data_freshness',
@@ -269,10 +277,12 @@ function checkDataFreshness(context) {
       reason: 'No bar data available'
     };
   }
-
-  const lastBar = context.bars.m1[context.bars.m1.length - 1];
+  const lastBar = latestM1(context);
   const now = clock.now();
-  const barAge = now - lastBar.open_time;
+  if (!lastBar || lastBar.openTime === null) {
+    return { name: 'data_freshness', passed: false, reason: 'Bar data has no timestamp' };
+  }
+  const barAge = now - lastBar.openTime;
   const maxAge = 120000; // 2 minutes
 
   if (barAge > maxAge) {
@@ -373,8 +383,11 @@ function checkPriceSanity(context, signal) {
     return { name: 'price_sanity', passed: true, skipped: true };
   }
 
-  const lastBar = context.bars.m1[context.bars.m1.length - 1];
-  const lastPrice = lastBar.close_cents;
+  const lastBar = latestM1(context);
+  const lastPrice = lastBar && lastBar.closeCents;
+  if (!lastPrice) {
+    return { name: 'price_sanity', passed: true, skipped: true };
+  }
 
   // Price sanity: within 5% of last bar close
   const priceTolerance = 0.05;
@@ -587,8 +600,12 @@ function isExitSignal(currentQty, targetNormalized) {
 }
 
 function getEstimatedPrice(context) {
+  if (Number.isInteger(context.lastPriceCents) && context.lastPriceCents > 0) {
+    return context.lastPriceCents;
+  }
   if (context.bars?.m1?.length > 0) {
-    return context.bars.m1[context.bars.m1.length - 1].close_cents;
+    const bar = latestM1(context);
+    if (bar && bar.closeCents) return bar.closeCents;
   }
   return 10000; // $100 default
 }

@@ -26,8 +26,14 @@
 const clock = require('../core/clock');
 const barStore = require('../data/bar-store');
 
-// Position tracker - loaded dynamically
-let positionTracker = null;
+// Position tracker: MIDAS's own positions from fills (injectable for tests)
+let positionTracker = require('../positions/tracker');
+
+// Pending quantity source (order manager); lazy to avoid a require cycle
+let pendingSource = null;
+function setPendingSource(source) {
+  pendingSource = source;
+}
 
 // State manager - loaded dynamically
 let stateManager = null;
@@ -89,8 +95,8 @@ function build({ timestamp, instanceId, symbol, conId, instanceConfig, lastEvalu
   // Get bars (immutable view)
   const bars = getBars(symbol, timestamp, instanceConfig.timeframes);
 
-  // Get position state
-  const position = getPosition(conId);
+  // Get position state (this instance's)
+  const position = getPosition(conId, instanceId);
 
   // Get pending quantity (orders in flight)
   const pendingQuantity = getPendingQuantity(instanceId, conId);
@@ -187,13 +193,13 @@ function getBars(symbol, asOfTimestamp, timeframes) {
 /**
  * Get current position.
  */
-function getPosition(conId) {
+function getPosition(conId, instanceId) {
   if (!positionTracker) {
     return { quantity: 0, avgCostCents: 0, unrealizedPnlCents: 0 };
   }
 
   try {
-    const pos = positionTracker.getPosition(conId);
+    const pos = positionTracker.getPosition(conId, instanceId);
     return pos || { quantity: 0, avgCostCents: 0, unrealizedPnlCents: 0 };
   } catch (err) {
     return { quantity: 0, avgCostCents: 0, unrealizedPnlCents: 0 };
@@ -204,9 +210,15 @@ function getPosition(conId) {
  * Get pending quantity from orders in flight.
  */
 function getPendingQuantity(instanceId, conId) {
-  // Will be implemented when order manager exposes this
-  // For now, return 0
-  return 0;
+  // Signed remaining quantity on working (non-protective) orders.
+  // CONTROL_STRATEGY_GAPS Bug 3: an entry still working must not be read as
+  // "stopped out". This used to return 0 unconditionally.
+  try {
+    const source = pendingSource || require('../orders/order-manager');
+    return source.getPendingQuantity(instanceId, conId);
+  } catch (err) {
+    return 0;
+  }
 }
 
 /**
@@ -279,30 +291,27 @@ function buildSession(timestamp, instruments) {
     }
   }
 
-  // Default session calculation
-  const date = clock.toDate(timestamp);
-  const hours = date.getUTCHours();
-  const minutes = date.getUTCMinutes();
-
-  // NYSE regular session: 9:30 AM - 4:00 PM ET
-  // In UTC (during EST): 14:30 - 21:00
-  const marketOpenMinutes = 14 * 60 + 30; // 14:30 UTC
-  const marketCloseMinutes = 21 * 60; // 21:00 UTC
-  const currentMinutes = hours * 60 + minutes;
+  // Default session calculation in New York time (handles daylight saving;
+  // the old version assumed EST all year, so during EDT the session ran an
+  // hour late). Weekends are 'closed'. Holidays and early closes are NOT
+  // known here (needs the trading calendar).
+  const et = toNewYorkParts(timestamp);
+  const marketOpenMinutes = 9 * 60 + 30;
+  const marketCloseMinutes = 16 * 60;
+  const currentMinutes = et.hour * 60 + et.minute;
 
   const minutesFromOpen = Math.max(0, currentMinutes - marketOpenMinutes);
   const minutesToClose = Math.max(0, marketCloseMinutes - currentMinutes);
 
-  // Determine session phase
   // NOTE: 'regularHours' matches test-harness.js expectation
   let phase;
-  if (currentMinutes < marketOpenMinutes) {
+  if (et.weekday === 0 || et.weekday === 6) {
+    phase = 'closed';
+  } else if (currentMinutes < marketOpenMinutes) {
     phase = 'premarket';
   } else if (currentMinutes >= marketCloseMinutes) {
     phase = 'afterhours';
   } else {
-    // Any time during market hours is 'regularHours'
-    // (strategies can check minutesFromOpen/minutesToClose for finer control)
     phase = 'regularHours';
   }
 
@@ -324,6 +333,28 @@ function buildSession(timestamp, instruments) {
  *
  * CRITICAL: Derived from timestamp, NOT wall clock.
  */
+const NY_FORMAT = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York',
+  hourCycle: 'h23',
+  weekday: 'short',
+  hour: '2-digit',
+  minute: '2-digit'
+});
+const WEEKDAYS = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
+/**
+ * New York wall-clock parts for a UTC timestamp (pure: no clock access).
+ */
+function toNewYorkParts(timestamp) {
+  const parts = {};
+  for (const p of NY_FORMAT.formatToParts(new Date(timestamp))) parts[p.type] = p.value;
+  return {
+    weekday: WEEKDAYS[parts.weekday],
+    hour: Number(parts.hour) % 24,
+    minute: Number(parts.minute)
+  };
+}
+
 function buildToday(timestamp) {
   const date = clock.toDate(timestamp);
 
@@ -367,7 +398,8 @@ function freezeDeep(obj) {
  * Reset module state (for testing).
  */
 function reset() {
-  positionTracker = null;
+  positionTracker = require('../positions/tracker');
+  pendingSource = null;
   stateManager = null;
   instrumentCache = null;
   sessionCalculator = null;
@@ -379,6 +411,8 @@ module.exports = {
   setStateManager,
   setInstrumentCache,
   setSessionCalculator,
+  setPendingSource,
+  toNewYorkParts,
   reset,
   OPENING_DRIVE_MINUTES
 };

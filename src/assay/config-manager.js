@@ -54,6 +54,7 @@ function getConfig(instanceId) {
     const config = {
       instanceId: row.id,
       strategyName: row.strategy_name,
+      accountId: row.account_id,
       symbols: JSON.parse(row.symbols),
       timeframes: JSON.parse(row.timeframes),
       category: row.category,

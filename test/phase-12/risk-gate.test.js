@@ -167,7 +167,7 @@ try {
 
   // Instance A reserves exposure BEFORE order submission
   if (resultA.passed) {
-    exposureLedger.reserve({
+    exposureLedger.reserve({ accountId: 'paper',
       instanceId: 'instance-1',
       symbol: 'AAPL',
       signedQuantity: 100,
@@ -214,7 +214,7 @@ console.log('=== Exposure Ledger Tests ===\n');
 console.log('Test 2: Reserve and release exposure');
 setup();
 try {
-  const reservationId = exposureLedger.reserve({
+  const reservationId = exposureLedger.reserve({ accountId: 'paper',
     instanceId: 'instance-1',
     symbol: 'AAPL',
     signedQuantity: 100,
@@ -241,7 +241,7 @@ try {
 console.log('\nTest 3: Partial fill converts reservation proportionally');
 setup();
 try {
-  const reservationId = exposureLedger.reserve({
+  const reservationId = exposureLedger.reserve({ accountId: 'paper',
     instanceId: 'instance-1',
     symbol: 'AAPL',
     signedQuantity: 100,
@@ -278,7 +278,7 @@ try {
           VALUES ('paper', ?, ?, ?, ?, ?, ?)`, ['inst-2', 'QQQ', 2, 100, 35000, clock.now()]);
 
   // Add 1 reservation
-  exposureLedger.reserve({
+  exposureLedger.reserve({ accountId: 'paper',
     instanceId: 'inst-3',
     symbol: 'IWM',
     signedQuantity: 100,
@@ -315,7 +315,7 @@ try {
   const reasons = ['filled', 'rejected', 'cancelled', 'abandoned'];
 
   for (const reason of reasons) {
-    const resId = exposureLedger.reserve({
+    const resId = exposureLedger.reserve({ accountId: 'paper',
       instanceId: 'instance-1',
       symbol: 'TEST',
       signedQuantity: 10,

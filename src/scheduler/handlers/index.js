@@ -38,6 +38,7 @@ const tier1 = {
   // Session handlers
   'session_open': session.sessionOpen,
   'session_close': session.sessionClose,
+  'end_of_day_flatten': session.endOfDayFlatten,
   'preopen_check': session.preopenCheck,
 
   // Reconciliation handlers

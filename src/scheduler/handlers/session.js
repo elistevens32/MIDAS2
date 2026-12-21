@@ -32,6 +32,8 @@ const { wireMarketDataHandlers, isWired } = require('../../startup/wire-event-ha
 const sessionRunnerRegistry = require('../../trading/session-runner-registry');
 const pipelineFactory = require('../../startup/pipeline-factory');
 const orderManager = require('../../orders/order-manager');
+const orderGateway = require('../../broker/order-gateway');
+const accountSummary = require('../../broker/account-summary');
 
 // Track which accounts have been initialized for subscriptions
 const initializedAccounts = new Set();
@@ -139,28 +141,36 @@ async function sessionOpen(context) {
   try {
     // Create session runners if not already created
     if (!sessionRunnersCreated) {
-      // Get enabled strategy instances for pipeline creation
-      // Phase 4.5 Stage 1: Only harness-SPY should be enabled
+      // One pipeline per account, for that account's enabled instance.
+      // signal-pipeline is a module-level singleton, so only ONE enabled
+      // instance can run per process for now (the Control instance).
       const enabledInstances = db.query(`
-        SELECT id, account_id FROM strategy_instances WHERE enabled = 1
+        SELECT id, account_id FROM strategy_instances WHERE enabled = 1 ORDER BY id
       `);
 
-      // Create pipeline for the first enabled instance
-      // NOTE: For multi-instance support, this would need refactoring.
-      // Phase 4.5 Stage 1 assumes ONE enabled instance (harness-SPY).
-      let pipeline = null;
+      if (enabledInstances.length > 1) {
+        console.warn(`[SESSION] ${enabledInstances.length} enabled instances - only the first (${enabledInstances[0].id}) is evaluated (single-pipeline limitation)`);
+      }
+
+      const pipelinesByAccount = new Map();
       if (enabledInstances.length > 0) {
-        pipeline = pipelineFactory.createPipeline(enabledInstances[0].id);
-        console.log(`[SESSION] Created pipeline for instance: ${enabledInstances[0].id}`);
+        const first = enabledInstances[0];
+        pipelinesByAccount.set(first.account_id, pipelineFactory.createPipeline(first.id));
+        console.log(`[SESSION] Created pipeline for instance: ${first.id} (account ${first.account_id})`);
       } else {
-        console.warn('[SESSION] No enabled instances - pipeline will be null');
+        console.warn('[SESSION] No enabled instances - runners will observe bars only');
       }
 
       sessionRunnerRegistry.createSessionRunners(accounts, {
-        pipeline,           // REAL pipeline with all 7 stages
-        orderManager        // REAL order manager (blocked by MIDAS_NO_TRADE)
+        pipelinesByAccount,   // REAL pipeline with all 7 stages, only on its own account
+        orderManager          // REAL order manager (orders blocked unless paper + MIDAS_NO_TRADE=false)
       });
       sessionRunnersCreated = true;
+    }
+
+    // Order path and equity feed per account (idempotent)
+    for (const account of accounts) {
+      prepareTradingForAccount(account.id);
     }
 
     // Start all session runners
@@ -187,6 +197,73 @@ async function sessionOpen(context) {
   }
 
   console.log(`[SESSION] Market open complete`);
+}
+
+/**
+ * Make an account ready to trade: order gateway (adapter boundary), order
+ * event wiring, and the account summary feed that supplies equity for sizing.
+ * Safe to call repeatedly.
+ *
+ * @param {string} accountId
+ */
+function prepareTradingForAccount(accountId) {
+  const adapterRegistry = require('../../broker/adapter-registry');
+  const getApi = () => {
+    try { return adapterRegistry.getAdapter(accountId).getApi(); } catch (err) { return null; }
+  };
+  try {
+    const gw = orderGateway.getGateway(accountId, { getApi });
+    gw.refresh(); // ask IBKR again for nextValidId and managed accounts
+    orderManager.wireAccount(accountId);
+    accountSummary.start(accountId, getApi);
+    const readiness = gw.readiness();
+    eventLog.logEvent('order_path_readiness', 'scheduler', { accountId, ...readiness });
+    console.log(`[SESSION] Order path for ${accountId}: ${readiness.ready ? 'READY' : 'NOT READY - ' + readiness.reason}`);
+  } catch (err) {
+    console.error(`[SESSION] Failed to prepare trading for ${accountId}: ${err.message}`);
+  }
+}
+
+/**
+ * End-of-day flatten (close-3m): cancel every working order and close every
+ * MIDAS position on each enabled account, through the normal order path.
+ *
+ * Strategies are expected to be flat already (the Control harness force-closes
+ * 5 minutes before the bell); this is the safety net. It never reports success
+ * it did not see: an incomplete flatten raises kill_switch_failed (tier 3,
+ * account scope -> wind_down) and logs what is left.
+ */
+async function endOfDayFlatten(context = {}) {
+  const { timestamp } = context;
+  const accounts = db.query('SELECT id FROM accounts WHERE enabled = 1 AND id != ?', ['MIGRATION_PLACEHOLDER']);
+  const results = [];
+
+  for (const { id: accountId } of accounts) {
+    const open = require('../../positions/tracker').getAllPositions({ accountId });
+    const working = orderManager.getWorkingOrders({ accountId });
+    if (open.length === 0 && working.length === 0) {
+      results.push({ accountId, success: true, nothingToDo: true });
+      continue;
+    }
+
+    const result = await orderManager.flattenAccount(accountId, { reason: 'end_of_day' });
+    results.push(result);
+
+    if (!result.success) {
+      console.error(`[SESSION] END-OF-DAY FLATTEN INCOMPLETE for ${accountId}: ${result.error}`);
+      try {
+        require('../../triage/enforcer').raiseModeCause('kill_switch_failed', {
+          resource: accountId,
+          detail: `End-of-day flatten incomplete: ${result.error}`
+        });
+      } catch (err) {
+        console.error(`[SESSION] Could not raise kill_switch_failed: ${err.message}`);
+      }
+    }
+  }
+
+  eventLog.logEvent('end_of_day_flatten', 'scheduler', { timestamp, results });
+  return results;
 }
 
 /**
@@ -470,6 +547,8 @@ async function handleMissedTransition(context) {
 
 module.exports = {
   sessionOpen,
+  endOfDayFlatten,
+  prepareTradingForAccount,
   sessionClose,
   sessionCloseWarning,
   preopenCheck,

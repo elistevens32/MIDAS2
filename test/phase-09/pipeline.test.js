@@ -153,14 +153,10 @@ console.log('\nTest 4: Risk gate blocks entries in reduce_only mode');
 setup();
 try {
   // Raise a cause to enter reduce_only mode
-  const tradingModes = require('../../src/safety/trading-modes');
-  tradingModes.raiseCause({
-    causeKey: 'test_cause',
-    mode: 'reduce_only',
-    sourceModule: 'test',
-    detail: 'Test',
-    clearCondition: 'Test clear'
-  });
+  const enforcer = require('../../src/triage/enforcer');
+  // Triage enforcer API (raiseCause was removed in the TRIAGE_PLAN work).
+  // database_error is a catalogued tier-2, global cause -> reduce_only.
+  enforcer.raiseModeCause('database_error', { detail: 'Test' });
 
   const result = riskGate.check(
     { position: { quantity: 0 } },
@@ -171,11 +167,7 @@ try {
   assert(result.blockReason.includes('reduce_only'), 'Block reason mentions mode');
 
   // Clean up
-  tradingModes.clearCause({
-    causeKey: 'test_cause',
-    clearedBy: 'test',
-    reason: 'Test cleanup'
-  });
+  enforcer.clearModeCause('database_error', { clearedBy: 'test', reason: 'Test cleanup' });
 } finally {
   teardown();
 }
@@ -184,14 +176,10 @@ try {
 console.log('\nTest 5: Risk gate allows exits in reduce_only mode');
 setup();
 try {
-  const tradingModes = require('../../src/safety/trading-modes');
-  tradingModes.raiseCause({
-    causeKey: 'test_cause',
-    mode: 'reduce_only',
-    sourceModule: 'test',
-    detail: 'Test',
-    clearCondition: 'Test clear'
-  });
+  const enforcer = require('../../src/triage/enforcer');
+  // Triage enforcer API (raiseCause was removed in the TRIAGE_PLAN work).
+  // database_error is a catalogued tier-2, global cause -> reduce_only.
+  enforcer.raiseModeCause('database_error', { detail: 'Test' });
 
   // Exit signal from long position
   const result = riskGate.check(
@@ -202,11 +190,7 @@ try {
   assertEqual(result.passed, true, 'Exit allowed in reduce_only');
   assertEqual(result.isExit, true, 'Identified as exit');
 
-  tradingModes.clearCause({
-    causeKey: 'test_cause',
-    clearedBy: 'test',
-    reason: 'Test cleanup'
-  });
+  enforcer.clearModeCause('database_error', { clearedBy: 'test', reason: 'Test cleanup' });
 } finally {
   teardown();
 }

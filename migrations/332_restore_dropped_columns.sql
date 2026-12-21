@@ -37,6 +37,7 @@ ALTER TABLE orders ADD COLUMN bracket_role TEXT;
 ALTER TABLE orders ADD COLUMN is_protective INTEGER DEFAULT 0;
 ALTER TABLE orders ADD COLUMN is_exit INTEGER DEFAULT 0;
 ALTER TABLE orders ADD COLUMN reject_reason TEXT;
+ALTER TABLE orders ADD COLUMN created_at INTEGER;
 
 ALTER TABLE decision_log ADD COLUMN evaluation_id TEXT;
 ALTER TABLE decision_log ADD COLUMN symbol TEXT;

@@ -85,7 +85,7 @@ function reset() {
  * @param {number} params.barTimestamp - Closed bar timestamp
  * @returns {Object} Pipeline result
  */
-function evaluate({ symbol, conId, barTimestamp }) {
+function evaluate({ symbol, conId, barTimestamp, bar }) {
   if (!initialized) {
     throw new Error('Pipeline not initialized');
   }
@@ -108,7 +108,8 @@ function evaluate({ symbol, conId, barTimestamp }) {
 
   try {
     // Stage 1: Build context
-    const context = buildContext(symbol, conId, barTimestamp);
+    const context = buildContext(symbol, conId, barTimestamp, bar);
+    result.accountId = context.accountId;
     result.stages.context = { success: true, timestamp: clock.now() };
 
     // Stage 2: Get signal (normalized target)
@@ -128,6 +129,16 @@ function evaluate({ symbol, conId, barTimestamp }) {
       return result;
     }
 
+    // Flat and staying flat with nothing working: nothing to decide. (The
+    // gate would otherwise size a zero target and report a block.)
+    if (signal.normalizedTarget === 0 &&
+        (context.position?.quantity || 0) === 0 &&
+        (context.pendingQuantity || 0) === 0) {
+      result.outcome = 'no_position_change';
+      logDecision(result);
+      return result;
+    }
+
     // Stage 3: Risk gate check
     const gateResult = checkRiskGate(context, signal);
     result.stages.riskGate = {
@@ -136,6 +147,13 @@ function evaluate({ symbol, conId, barTimestamp }) {
       checks: gateResult.checks,
       timestamp: clock.now()
     };
+
+    if (!gateResult.passed && /^Delta is zero/.test(gateResult.blockReason || '')) {
+      // Already at target (e.g. holding with the share cap reached): not a block.
+      result.outcome = 'no_position_change';
+      logDecision(result);
+      return result;
+    }
 
     if (!gateResult.passed) {
       result.outcome = 'blocked_by_risk_gate';
@@ -182,13 +200,24 @@ function evaluate({ symbol, conId, barTimestamp }) {
     // Stage 7: Submit to order manager
     const submission = submitOrders(orders, context);
     result.stages.submission = {
-      success: true,
-      clientOrderId: submission.clientOrderId,
+      success: submission.submitted === true,
+      submitted: submission.submitted === true,
+      reason: submission.reason || null,
+      error: submission.error || null,
+      clientOrderId: submission.clientOrderId || null,
+      orderIds: orders.map(o => o.clientOrderId),
       timestamp: clock.now()
     };
 
-    result.outcome = 'orders_submitted';
-    result.clientOrderId = submission.clientOrderId;
+    if (submission.submitted) {
+      result.outcome = 'orders_submitted';
+      result.clientOrderId = submission.clientOrderId;
+    } else {
+      // order_in_flight | cancelling_protective | rejected_at_adapter | no_orders
+      result.outcome = submission.reason || 'not_submitted';
+      result.clientOrderId = submission.clientOrderId || null;
+      if (submission.error) result.error = submission.error;
+    }
 
   } catch (err) {
     // Fail closed - error is logged but pipeline stops
@@ -209,11 +238,11 @@ function evaluate({ symbol, conId, barTimestamp }) {
 /**
  * Stage 1: Build context for evaluation.
  */
-function buildContext(symbol, conId, barTimestamp) {
+function buildContext(symbol, conId, barTimestamp, bar) {
   if (!contextBuilder) {
     throw new Error('contextBuilder not configured');
   }
-  return contextBuilder.build({ symbol, conId, barTimestamp, instanceId });
+  return contextBuilder.build({ symbol, conId, barTimestamp, instanceId, bar });
 }
 
 /**
@@ -281,6 +310,7 @@ function submitOrders(orders, context) {
  */
 function logDecision(result) {
   decisionLog.log({
+    accountId: result.accountId,
     evaluationId: result.evaluationId,
     instanceId: result.instanceId,
     conId: result.conId,
@@ -289,6 +319,7 @@ function logDecision(result) {
     outcome: result.outcome,
     stages: result.stages,
     error: result.error,
+    orderIds: result.stages.submission ? result.stages.submission.orderIds : undefined,
     durationMs: result.durationMs
   });
 }

@@ -396,7 +396,8 @@ class SessionRunner {
         const result = this.pipeline.evaluate({
           symbol,
           conId,
-          barTimestamp: time * 1000 // Convert to milliseconds
+          barTimestamp: time * 1000, // Convert to milliseconds
+          bar: { open, high, low, close, volume, wap, count }
         });
 
         this.metrics.evaluations++;
@@ -489,6 +490,10 @@ class SessionRunner {
 
     console.log(`[SessionRunner:${this.accountId}] ORDER_STATUS: orderId=${orderId} status=${status} filled=${filled}`);
 
+    // The real order manager subscribes to order events itself (wireAccount);
+    // forwarding here as well would process every event twice.
+    if (this._orderManagerSelfWired()) return;
+
     // Wire to order manager if available
     if (this.orderManager && this.orderManager.handleStatusUpdate) {
       this.orderManager.handleStatusUpdate({
@@ -511,6 +516,8 @@ class SessionRunner {
     const { reqId, contract, execution } = event;
 
     console.log(`[SessionRunner:${this.accountId}] EXEC_DETAILS: execId=${execution?.execId} orderId=${execution?.orderId} shares=${execution?.shares}`);
+
+    if (this._orderManagerSelfWired()) return;
 
     // Wire to order manager if available
     if (this.orderManager && this.orderManager.handleFill && execution) {
@@ -535,10 +542,17 @@ class SessionRunner {
 
     console.log(`[SessionRunner:${this.accountId}] OPEN_ORDER: orderId=${orderId} status=${orderState?.status} symbol=${contract?.symbol}`);
 
+    if (this._orderManagerSelfWired()) return;
+
     // Wire to order manager ack handler if available
     if (this.orderManager && this.orderManager.handleAck && orderId) {
       this.orderManager.handleAck(orderId, orderId); // clientOrderId, brokerId
     }
+  }
+
+  _orderManagerSelfWired() {
+    return Boolean(this.orderManager && typeof this.orderManager.isWired === 'function' &&
+      this.orderManager.isWired(this.accountId));
   }
 
   // ═══════════════════════════════════════════════════════════════════════════

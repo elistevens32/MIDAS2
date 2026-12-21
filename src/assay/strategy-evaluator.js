@@ -76,6 +76,19 @@ function evaluate({
     return result;
   }
 
+  // First evaluation of a stateful strategy: seed its state from the
+  // strategy's own createInitialState (e.g. the Control harness needs its
+  // phase, timeouts and seed; with an empty state it never leaves "unknown").
+  try {
+    seedInitialState(strategy, instanceId, instanceConfig, timestamp);
+  } catch (err) {
+    result.outcome = 'state_error';
+    result.error = `Failed to seed initial state: ${err.message}`;
+    result.durationMs = clock.now() - startTime;
+    circuitBreaker.recordFailure(instanceId, err.message);
+    return result;
+  }
+
   // Get last evaluation timestamp
   const lastEvaluationAt = stateManager.getLastEvaluationAt(instanceId);
 
@@ -156,6 +169,22 @@ function evaluate({
  * @param {number} timestamp - Common bar timestamp
  * @returns {Array<Object>} Results for each instance
  */
+function seedInitialState(strategy, instanceId, instanceConfig, timestamp) {
+  if (typeof strategy.createInitialState !== 'function') return false;
+  const existing = stateManager.getState(instanceId);
+  if (existing && typeof existing === 'object' && Object.keys(existing).length > 0) return false;
+
+  const params = (instanceConfig && instanceConfig.params) || {};
+  const day = new Date(timestamp).toISOString().slice(0, 10);
+  const initial = strategy.createInitialState({
+    ...params,
+    seed: params.seed !== undefined ? params.seed : `${instanceId}:${day}`,
+    timestamp
+  });
+  stateManager.saveState(instanceId, initial, timestamp);
+  return true;
+}
+
 function evaluateTick(instances, timestamp) {
   const results = [];
 

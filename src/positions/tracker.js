@@ -1,356 +1,219 @@
 'use strict';
 
 /**
- * Position Tracker - Phase 9.5
+ * Position Tracker
  *
- * Tracks positions with SIGNED QUANTITY (Standing Constraint 9).
- * Negative quantity = short position.
+ * MIDAS's own record of positions, built from its fills. One row per
+ * (account_id, instance_id, symbol) — the UNIQUE key of the positions table
+ * since migration 201. A closed position keeps its row (closed_at set,
+ * quantity 0); reopening reuses it.
  *
- * Realized and unrealized P&L tracked separately.
- * Position state persisted to database and State Store.
+ * SIGNED QUANTITY (Standing Constraint 9): negative = short.
+ * Money in integer cents (Standing Constraint 6).
+ *
+ * This is the LOCAL view. The broker's view comes from reqPositions and is
+ * compared by the reconciler; this module never asks IBKR anything.
+ *
+ * Rewritten 2026-12-21: the previous version read and wrote columns that
+ * never existed in the positions table (avg_cost_cents, last_updated).
  */
 
 const db = require('../core/db');
 const clock = require('../core/clock');
 
-/**
- * Get position for a contract.
- *
- * @param {number} conId - Contract ID
- * @returns {Object|null} Position or null if flat
- */
-function getPosition(conId) {
-  const row = db.queryOne(
-    'SELECT * FROM positions WHERE con_id = ?',
-    [conId]
-  );
+const FLAT = Object.freeze({ quantity: 0, avgCostCents: 0, realizedPnlCents: 0, unrealizedPnlCents: 0 });
 
-  if (!row) {
-    return null;
-  }
-
+function rowToPosition(row) {
+  if (!row) return null;
   return {
     id: row.id,
-    conId: row.con_id,
+    accountId: row.account_id,
+    instanceId: row.instance_id,
     symbol: row.symbol,
-    quantity: row.quantity, // SIGNED: negative = short
-    avgCostCents: row.avg_cost_cents,
+    conId: row.con_id,
+    quantity: row.quantity,
+    avgCostCents: row.avg_entry_cents,
+    avgEntryCents: row.avg_entry_cents,
     realizedPnlCents: row.realized_pnl_cents,
     unrealizedPnlCents: row.unrealized_pnl_cents,
     openedAt: row.opened_at,
-    lastUpdated: row.last_updated
+    closedAt: row.closed_at
   };
 }
 
 /**
- * Get all positions.
+ * Get a position.
  *
- * @param {Object} options - Query options
- * @param {boolean} [options.includeFlat=false] - Include zero-quantity positions
- * @returns {Array<Object>} Positions
+ * With instanceId: that instance's position in the contract.
+ * Without: the net quantity across every instance (account-wide view).
+ *
+ * @param {number} conId
+ * @param {string} [instanceId]
+ * @param {string} [accountId]
+ * @returns {Object|null}
  */
-function getAllPositions({ includeFlat = false } = {}) {
-  let sql = 'SELECT * FROM positions';
-  if (!includeFlat) {
-    sql += ' WHERE quantity != 0';
+function getPosition(conId, instanceId, accountId) {
+  if (instanceId && conId == null) {
+    // Instance-wide net quantity (any contract)
+    const row = db.queryOne(
+      `SELECT COALESCE(SUM(quantity), 0) AS quantity FROM positions WHERE instance_id = ?
+       ${accountId ? 'AND account_id = ?' : ''}`,
+      accountId ? [instanceId, accountId] : [instanceId]
+    );
+    return { instanceId, quantity: row ? row.quantity : 0 };
   }
-  sql += ' ORDER BY last_updated DESC';
 
-  const rows = db.query(sql);
+  if (instanceId) {
+    const row = db.queryOne(
+      `SELECT * FROM positions WHERE con_id = ? AND instance_id = ?
+         ${accountId ? 'AND account_id = ?' : ''}
+       ORDER BY id DESC LIMIT 1`,
+      accountId ? [conId, instanceId, accountId] : [conId, instanceId]
+    );
+    return rowToPosition(row);
+  }
 
-  return rows.map(row => ({
-    id: row.id,
-    conId: row.con_id,
-    symbol: row.symbol,
-    quantity: row.quantity,
-    avgCostCents: row.avg_cost_cents,
-    realizedPnlCents: row.realized_pnl_cents,
-    unrealizedPnlCents: row.unrealized_pnl_cents,
-    openedAt: row.opened_at,
-    lastUpdated: row.last_updated
-  }));
+  const row = db.queryOne(
+    `SELECT COALESCE(SUM(quantity), 0) AS quantity FROM positions
+     WHERE con_id = ? ${accountId ? 'AND account_id = ?' : ''}`,
+    accountId ? [conId, accountId] : [conId]
+  );
+  if (!row || row.quantity === 0) return null;
+  return { conId, quantity: row.quantity };
 }
 
 /**
- * Update position from fill.
+ * All positions, optionally filtered.
  *
- * @param {Object} fill - Fill details
- * @param {number} fill.conId - Contract ID
- * @param {string} fill.symbol - Symbol
- * @param {string} fill.action - BUY or SELL
- * @param {number} fill.quantity - Fill quantity (always positive)
- * @param {number} fill.priceCents - Fill price in cents
- * @param {number} fill.commissionCents - Commission in cents
- * @returns {Object} Update result
+ * @param {Object} [options]
+ * @param {string} [options.accountId]
+ * @param {boolean} [options.includeFlat=false]
  */
-function updateFromFill(fill) {
-  const now = clock.now();
+function getAllPositions({ accountId, includeFlat = false } = {}) {
+  const where = [];
+  const params = [];
+  if (accountId) { where.push('account_id = ?'); params.push(accountId); }
+  if (!includeFlat) where.push('quantity != 0');
+  const sql = `SELECT * FROM positions ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id`;
+  return db.query(sql, params).map(rowToPosition);
+}
 
-  // Get current position
-  const current = getPosition(fill.conId);
-
-  // Calculate signed delta
-  // BUY adds to position, SELL subtracts
-  const signedDelta = fill.action === 'BUY' ? fill.quantity : -fill.quantity;
-
-  if (!current) {
-    // New position
-    return createPosition({
-      conId: fill.conId,
-      symbol: fill.symbol,
-      quantity: signedDelta,
-      avgCostCents: fill.priceCents,
-      commissionCents: fill.commissionCents,
-      timestamp: now
-    });
+/**
+ * Apply one execution to the position it belongs to.
+ *
+ * @param {Object} fill
+ * @param {string} fill.accountId
+ * @param {string} fill.instanceId
+ * @param {string} fill.symbol
+ * @param {number} fill.conId
+ * @param {string} fill.action - 'BUY' or 'SELL'
+ * @param {number} fill.quantity - Unsigned shares in this execution
+ * @param {number} fill.priceCents - Execution price in cents
+ * @param {string} [fill.orderId] - orders.id of the order that filled
+ * @returns {Object} { position, event, realizedPnlCents }
+ */
+function applyFill(fill) {
+  const { accountId, instanceId, symbol, conId, action, quantity, priceCents, orderId } = fill;
+  if (!accountId || !instanceId || !symbol || !conId) {
+    throw new Error('applyFill: accountId, instanceId, symbol and conId are required');
   }
+  if (action !== 'BUY' && action !== 'SELL') throw new Error(`applyFill: bad action ${action}`);
+  if (!Number.isInteger(quantity) || quantity <= 0) throw new Error(`applyFill: bad quantity ${quantity}`);
+  if (!Number.isInteger(priceCents) || priceCents <= 0) throw new Error(`applyFill: bad price ${priceCents}`);
 
-  // Calculate new position
-  const oldQty = current.quantity;
-  const newQty = oldQty + signedDelta;
+  const now = clock.now();
+  const delta = action === 'BUY' ? quantity : -quantity;
 
-  // Determine if this is reducing or adding to position
-  const isReducing = (oldQty > 0 && signedDelta < 0) || (oldQty < 0 && signedDelta > 0);
-
-  let newAvgCostCents = current.avgCostCents;
-  let realizedPnl = 0;
-
-  if (isReducing) {
-    // Reducing position - realize P&L
-    const closedQty = Math.min(Math.abs(oldQty), Math.abs(signedDelta));
-    realizedPnl = calculateRealizedPnl(
-      closedQty,
-      current.avgCostCents,
-      fill.priceCents,
-      oldQty > 0 ? 'long' : 'short'
+  return db.transaction(() => {
+    const row = db.queryOne(
+      'SELECT * FROM positions WHERE account_id = ? AND instance_id = ? AND symbol = ?',
+      [accountId, instanceId, symbol]
     );
 
-    // If flipping through zero, update avg cost for new direction
-    if ((oldQty > 0 && newQty < 0) || (oldQty < 0 && newQty > 0)) {
-      newAvgCostCents = fill.priceCents;
+    const oldQty = row ? row.quantity : 0;
+    const oldAvg = row && row.quantity !== 0 ? row.avg_entry_cents : 0;
+    const newQty = oldQty + delta;
+
+    let newAvg;
+    let realized = 0;
+    let event;
+
+    if (oldQty === 0) {
+      event = 'open';
+      newAvg = priceCents;
+    } else if (Math.sign(oldQty) === Math.sign(delta)) {
+      event = 'add';
+      newAvg = Math.round((Math.abs(oldQty) * oldAvg + quantity * priceCents) / Math.abs(newQty));
+    } else {
+      // Reducing, closing or flipping through zero
+      const closedQty = Math.min(Math.abs(oldQty), quantity);
+      realized = (priceCents - oldAvg) * closedQty * Math.sign(oldQty);
+      if (newQty === 0) {
+        event = 'close';
+        newAvg = oldAvg;
+      } else if (Math.sign(newQty) === Math.sign(oldQty)) {
+        event = 'reduce';
+        newAvg = oldAvg;
+      } else {
+        // Flip: the remainder opens a new position at this price
+        event = 'adjustment';
+        newAvg = priceCents;
+      }
     }
-  } else if (newQty !== 0) {
-    // Adding to position - update average cost
-    const totalCost = (Math.abs(oldQty) * current.avgCostCents) +
-      (Math.abs(signedDelta) * fill.priceCents);
-    newAvgCostCents = Math.round(totalCost / Math.abs(newQty));
-  }
 
-  // Update position
-  db.run(`
-    UPDATE positions
-    SET quantity = ?,
-        avg_cost_cents = ?,
-        realized_pnl_cents = realized_pnl_cents + ?,
-        last_updated = ?
-    WHERE con_id = ?
-  `, [newQty, newAvgCostCents, realizedPnl, now, fill.conId]);
+    let positionId;
+    if (!row) {
+      const res = db.run(`
+        INSERT INTO positions (
+          account_id, instance_id, symbol, con_id, quantity, avg_entry_cents,
+          unrealized_pnl_cents, realized_pnl_cents, accrued_costs_cents, opened_at, closed_at
+        ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, 0, ?, ?)
+      `, [accountId, instanceId, symbol, conId, newQty, newAvg, realized, now, newQty === 0 ? now : null]);
+      positionId = res.lastInsertRowid;
+    } else {
+      positionId = row.id;
+      const reopened = oldQty === 0 && newQty !== 0;
+      db.run(`
+        UPDATE positions
+        SET quantity = ?, avg_entry_cents = ?, realized_pnl_cents = realized_pnl_cents + ?,
+            opened_at = CASE WHEN ? THEN ? ELSE opened_at END,
+            closed_at = CASE WHEN ? = 0 THEN ? ELSE NULL END,
+            con_id = ?
+        WHERE id = ?
+      `, [newQty, newAvg, realized, reopened ? 1 : 0, now, newQty, now, conId, positionId]);
+    }
 
-  // Record history
-  recordHistory(fill.conId, 'fill', {
-    fillAction: fill.action,
-    fillQty: fill.quantity,
-    fillPrice: fill.priceCents,
-    oldQty,
-    newQty,
-    realizedPnl
-  }, now);
-
-  return {
-    updated: true,
-    conId: fill.conId,
-    oldQuantity: oldQty,
-    newQuantity: newQty,
-    realizedPnlCents: realizedPnl,
-    isFlat: newQty === 0
-  };
-}
-
-/**
- * Create new position.
- */
-function createPosition({ conId, symbol, quantity, avgCostCents, commissionCents, timestamp }) {
-  db.run(`
-    INSERT INTO positions (
-      con_id, symbol, quantity, avg_cost_cents, realized_pnl_cents, unrealized_pnl_cents,
-      opened_at, last_updated
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `, [
-    conId, symbol, quantity, avgCostCents, -(commissionCents || 0), 0, timestamp, timestamp
-  ]);
-
-  recordHistory(conId, 'open', { quantity, avgCostCents }, timestamp);
-
-  return {
-    created: true,
-    conId,
-    quantity
-  };
-}
-
-/**
- * Calculate realized P&L.
- */
-function calculateRealizedPnl(closedQty, avgCostCents, exitPriceCents, direction) {
-  const costBasis = closedQty * avgCostCents;
-  const exitValue = closedQty * exitPriceCents;
-
-  if (direction === 'long') {
-    return exitValue - costBasis;
-  } else {
-    return costBasis - exitValue;
-  }
-}
-
-/**
- * Update unrealized P&L from market price.
- *
- * @param {number} conId - Contract ID
- * @param {number} currentPriceCents - Current market price
- */
-function updateUnrealizedPnl(conId, currentPriceCents) {
-  const position = getPosition(conId);
-  if (!position || position.quantity === 0) {
-    return;
-  }
-
-  let unrealizedPnl;
-  if (position.quantity > 0) {
-    // Long position
-    unrealizedPnl = (currentPriceCents - position.avgCostCents) * position.quantity;
-  } else {
-    // Short position
-    unrealizedPnl = (position.avgCostCents - currentPriceCents) * Math.abs(position.quantity);
-  }
-
-  const now = clock.now();
-  db.run(`
-    UPDATE positions
-    SET unrealized_pnl_cents = ?, last_updated = ?
-    WHERE con_id = ?
-  `, [unrealizedPnl, now, conId]);
-}
-
-/**
- * Sync position with broker.
- *
- * @param {Object} brokerPosition - Position from IBKR
- */
-function syncWithBroker(brokerPosition) {
-  const now = clock.now();
-  const current = getPosition(brokerPosition.conId);
-
-  if (!current) {
-    // Create from broker data
     db.run(`
-      INSERT INTO positions (
-        con_id, symbol, quantity, avg_cost_cents, realized_pnl_cents, unrealized_pnl_cents,
-        opened_at, last_updated
+      INSERT INTO position_history (
+        account_id, position_id, event_type, quantity_delta, price_cents,
+        realized_pnl_cents, order_id, created_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `, [
-      brokerPosition.conId,
-      brokerPosition.symbol,
-      brokerPosition.quantity,
-      brokerPosition.avgCostCents,
-      0,
-      brokerPosition.unrealizedPnlCents || 0,
-      now,
-      now
-    ]);
+    `, [accountId, positionId, event, delta, priceCents, realized || null, orderId || null, now]);
 
-    recordHistory(brokerPosition.conId, 'sync_create', brokerPosition, now);
-    return { created: true };
-  }
-
-  // Check for mismatch
-  if (current.quantity !== brokerPosition.quantity) {
-    recordHistory(brokerPosition.conId, 'sync_mismatch', {
-      local: current.quantity,
-      broker: brokerPosition.quantity
-    }, now);
-
-    // Update to match broker (broker is truth)
-    db.run(`
-      UPDATE positions
-      SET quantity = ?, avg_cost_cents = ?, unrealized_pnl_cents = ?, last_updated = ?
-      WHERE con_id = ?
-    `, [
-      brokerPosition.quantity,
-      brokerPosition.avgCostCents,
-      brokerPosition.unrealizedPnlCents || 0,
-      now,
-      brokerPosition.conId
-    ]);
-
-    return { synced: true, hadMismatch: true };
-  }
-
-  return { synced: true, hadMismatch: false };
+    return {
+      position: rowToPosition(db.queryOne('SELECT * FROM positions WHERE id = ?', [positionId])),
+      event,
+      realizedPnlCents: realized
+    };
+  });
 }
 
 /**
- * Record position history.
+ * Position history for a position row.
  */
-function recordHistory(conId, eventType, detail, timestamp) {
-  db.run(`
-    INSERT INTO position_history (con_id, event_type, detail, created_at)
-    VALUES (?, ?, ?, ?)
-  `, [conId, eventType, JSON.stringify(detail), timestamp]);
+function getHistory(positionId) {
+  return db.query('SELECT * FROM position_history WHERE position_id = ? ORDER BY id', [positionId]);
 }
 
-/**
- * Get position history.
- *
- * @param {number} conId - Contract ID
- * @param {number} limit - Maximum records
- * @returns {Array<Object>} History entries
- */
-function getHistory(conId, limit = 100) {
-  const rows = db.query(`
-    SELECT * FROM position_history
-    WHERE con_id = ?
-    ORDER BY created_at DESC
-    LIMIT ?
-  `, [conId, limit]);
-
-  return rows.map(row => ({
-    ...row,
-    detail: JSON.parse(row.detail)
-  }));
-}
-
-/**
- * Check for naked positions (positions with no protective orders).
- *
- * @returns {Array<Object>} Naked positions
- */
-function getNakedPositions() {
-  // Get positions without tripwires
-  const rows = db.query(`
-    SELECT p.*
-    FROM positions p
-    LEFT JOIN tripwires t ON p.con_id = t.con_id AND t.fired_at IS NULL AND t.disarmed_at IS NULL
-    WHERE p.quantity != 0
-    GROUP BY p.con_id
-    HAVING COUNT(t.id) = 0
-  `);
-
-  return rows.map(row => ({
-    conId: row.con_id,
-    symbol: row.symbol,
-    quantity: row.quantity
-  }));
+function reset() {
+  // Stateless (database-backed). Kept for interface compatibility.
 }
 
 module.exports = {
-  // Queries
+  FLAT,
   getPosition,
   getAllPositions,
+  applyFill,
   getHistory,
-  getNakedPositions,
-
-  // Updates
-  updateFromFill,
-  updateUnrealizedPnl,
-  syncWithBroker
+  reset
 };
