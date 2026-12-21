@@ -21,7 +21,7 @@
 
 const db = require('../core/db');
 const clock = require('../core/clock');
-const tradingModes = require('./trading-modes');
+const enforcer = require('../triage/enforcer');
 
 // Registered classifiers in order of evaluation
 const classifiers = [];
@@ -33,8 +33,8 @@ const CLASSIFICATION = {
   GENUINE: 'genuine'      // Real mismatch - escalate
 };
 
-// Cause key for genuine breaks
-const GENUINE_BREAK_CAUSE_KEY = 'genuine_break';
+// Cause key for genuine breaks (matches triage registry RECON-008)
+const GENUINE_BREAK_CAUSE_KEY = 'genuine_reconciliation_break';
 
 /**
  * Register a classifier.
@@ -176,13 +176,10 @@ function processBreak(breakData) {
 
   // Take action based on classification
   if (result.isGenuine) {
-    // Genuine break - escalate to reduce_only
-    tradingModes.raiseCause({
-      causeKey: `${GENUINE_BREAK_CAUSE_KEY}:${breakId}`,
-      mode: 'reduce_only',
-      sourceModule: 'break-classifier',
-      detail: `Genuine break detected: ${breakData.type} - ${result.reason}`,
-      clearCondition: 'Break resolved or manually cleared'
+    // Genuine break - escalate to reduce_only (tier/scope from registry)
+    enforcer.raiseModeCause(GENUINE_BREAK_CAUSE_KEY, {
+      resource: String(breakId),
+      detail: `Genuine break detected: ${breakData.type} - ${result.reason}`
     });
   }
 
@@ -331,13 +328,10 @@ function escalateTimingBreak(breakId) {
     WHERE id = ?
   `, [CLASSIFICATION.GENUINE, breakId]);
 
-  // Raise cause
-  tradingModes.raiseCause({
-    causeKey: `${GENUINE_BREAK_CAUSE_KEY}:${breakId}`,
-    mode: 'reduce_only',
-    sourceModule: 'break-classifier',
-    detail: `Timing break escalated to genuine after persisting`,
-    clearCondition: 'Break resolved or manually cleared'
+  // Raise cause (tier/scope from registry)
+  enforcer.raiseModeCause(GENUINE_BREAK_CAUSE_KEY, {
+    resource: String(breakId),
+    detail: 'Timing break escalated to genuine after persisting'
   });
 }
 

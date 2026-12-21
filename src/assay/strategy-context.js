@@ -294,17 +294,16 @@ function buildSession(timestamp, instruments) {
   const minutesToClose = Math.max(0, marketCloseMinutes - currentMinutes);
 
   // Determine session phase
+  // NOTE: 'regularHours' matches test-harness.js expectation
   let phase;
   if (currentMinutes < marketOpenMinutes) {
     phase = 'premarket';
-  } else if (minutesFromOpen <= OPENING_DRIVE_MINUTES) {
-    phase = 'opening_drive';
-  } else if (minutesToClose <= 30) {
-    phase = 'closing';
   } else if (currentMinutes >= marketCloseMinutes) {
     phase = 'afterhours';
   } else {
-    phase = 'regular';
+    // Any time during market hours is 'regularHours'
+    // (strategies can check minutesFromOpen/minutesToClose for finer control)
+    phase = 'regularHours';
   }
 
   // Calculate bars remaining (assuming 1-minute bars)

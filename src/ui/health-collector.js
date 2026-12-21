@@ -21,6 +21,7 @@ const db = require('../core/db');
 const fs = require('fs');
 const path = require('path');
 const resourceRegistry = require('../core/resource-registry');
+const adapterRegistry = require('../broker/adapter-registry');
 
 let collectionInterval = null;
 let startTime = null;
@@ -85,6 +86,7 @@ function collect() {
   collectDatabase(now);
   collectProcess(now);
   collectTradingMode(now);
+  collectIbkrFromRegistry(now);
   collectIbkrDefaults(now);
   collectTelegramDefaults(now);
   collectHealthchecksDefaults(now);
@@ -120,6 +122,40 @@ function collectIbkrDefaults(now) {
       disconnectsToday: 0,
       updatedAt: now
     });
+  }
+}
+
+/**
+ * Poll adapter-registry for IBKR connection status.
+ * Updates state store with actual connection data from supervisors.
+ */
+function collectIbkrFromRegistry(now) {
+  try {
+    const status = adapterRegistry.getRegistryStatus();
+
+    if (!status.initialized || status.supervisors.length === 0) {
+      return; // Let collectIbkrDefaults handle the "not connected" state
+    }
+
+    // Find the first connected supervisor (or any supervisor for status)
+    const connectedSupervisor = status.supervisors.find(s => s.connected);
+    const anySupervisor = connectedSupervisor || status.supervisors[0];
+
+    if (anySupervisor) {
+      stateStore.update(NAMESPACES.IBKR, {
+        connected: anySupervisor.connected,
+        account: anySupervisor.accountId,
+        reconnecting: anySupervisor.reconnecting || false,
+        disconnectsToday: anySupervisor.disconnectsToday || 0,
+        latencyMs: 0,  // Not tracked by supervisor currently
+        marketDataType: 'N/A',
+        farms: [],
+        clockDrift: 0,
+        updatedAt: now
+      });
+    }
+  } catch (err) {
+    // Adapter registry may not be initialized yet - ignore silently
   }
 }
 

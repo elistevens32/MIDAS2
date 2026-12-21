@@ -1,0 +1,525 @@
+# Triage Registry: Connectivity
+# Failure modes related to IBKR Gateway socket, auth/session, connection lifecycle
+
+module: connectivity
+failure_modes:
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # HANDLED - Error codes with existing handling in message-classifier.js
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: CONN-001
+    tier: 1
+    scope: global
+    symptom: "Connectivity between IB and TWS has been lost (code 1100)"
+    detection: "message-classifier.js: MessageClass.CONNECTION_LOST, Action.RECONNECT"
+    ib_event: "EventName.error:1100"
+    response: |
+      Existing handling in connection-supervisor.js:
+      1. classifyFailure() returns FailureClass.RECOVERABLE
+      2. _scheduleReconnect() called with backoff
+      3. Reconnection attempt with exponential backoff up to 60s ceiling
+    cause_key: null
+    status: verified
+    last_tested: 2026-09-01
+    blocked_by: null
+    superseded_by: null
+    notes: "Core connection code, tested in phase-04 test suite"
+
+  - id: CONN-002
+    tier: 1
+    scope: global
+    symptom: "Connectivity restored - data lost (code 1101)"
+    detection: "message-classifier.js: MessageClass.CONNECTION_RESTORED"
+    ib_event: "EventName.error:1101"
+    response: |
+      Existing handling:
+      1. Logged as info
+      2. Triggers reconciliation of orders/positions
+    cause_key: null
+    status: tested
+    last_tested: 2026-09-01
+    blocked_by: null
+    superseded_by: null
+    notes: "Requires reconciliation after data loss"
+
+  - id: CONN-003
+    tier: 1
+    scope: global
+    symptom: "Connectivity restored - data maintained (code 1102)"
+    detection: "message-classifier.js: MessageClass.CONNECTION_RESTORED"
+    ib_event: "EventName.error:1102"
+    response: |
+      Existing handling:
+      1. Logged as info
+      2. Resume normal operation
+    cause_key: null
+    status: tested
+    last_tested: 2026-09-01
+    blocked_by: null
+    superseded_by: null
+    notes: "Best-case reconnection scenario"
+
+  - id: CONN-004
+    tier: 1
+    scope: global
+    symptom: "Client ID already in use (code 326)"
+    detection: "message-classifier.js: MessageClass.CLIENT_ID_CONFLICT"
+    ib_event: "EventName.error:326"
+    response: |
+      Existing handling in connection-supervisor.js:
+      1. _handleClientIdConflict() called
+      2. _tryFallbackClientId() attempts next ID in band
+      3. Reconnect with new client ID
+      4. Escalate after band exhausted
+    cause_key: null
+    status: verified
+    last_tested: 2026-09-01
+    blocked_by: null
+    superseded_by: null
+    notes: "Client ID bands defined in config/client-id-bands.js"
+
+  - id: CONN-005
+    tier: 2
+    scope: global
+    symptom: "Couldn't connect to TWS (code 502)"
+    detection: "message-classifier.js: MessageClass.CONNECTION_LOST"
+    ib_event: "EventName.error:502"
+    response: |
+      Existing handling:
+      1. classifyFailure() returns FailureClass.RECOVERABLE
+      2. Reconnect with backoff
+    cause_key: gateway_unavailable
+    status: tested
+    last_tested: 2026-09-01
+    blocked_by: null
+    superseded_by: null
+    notes: "Usually means Gateway is down or not accepting connections"
+
+  - id: CONN-006
+    tier: 1
+    scope: global
+    symptom: "Not connected (code 504)"
+    detection: "message-classifier.js: MessageClass.CONNECTION_LOST"
+    ib_event: "EventName.error:504"
+    response: |
+      Existing handling:
+      1. Reconnect attempt scheduled
+    cause_key: null
+    status: tested
+    last_tested: 2026-09-01
+    blocked_by: null
+    superseded_by: null
+    notes: ""
+
+  - id: CONN-007
+    tier: 3
+    scope: global
+    symptom: "Fatal error, disconnect (code 505)"
+    detection: "message-classifier.js: MessageClass.CRITICAL, Action.ALERT"
+    ib_event: "EventName.error:505"
+    response: |
+      Existing handling:
+      1. Alert triggered
+      2. Manual intervention required
+    cause_key: fatal_connection_error
+    status: response_drafted
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "Critical - requires investigation of root cause"
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # UNHANDLED - Error codes NOT in message-classifier.js, need cataloging
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: CONN-008
+    tier: 2
+    symptom: "TWS socket port has been reset and this connection is being dropped (code 1300)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "IBKR docs: System message. Socket reset by TWS. Should trigger reconnect."
+
+  - id: CONN-009
+    tier: 1
+    symptom: "Already Connected (code 501)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "IBKR docs: Client error. Should be ignored or logged as info."
+
+  - id: CONN-010
+    tier: 1
+    symptom: "TWS is out of date and must be upgraded (code 503)"
+    detection: "message-classifier.js: MessageClass.CONNECTION_LOST"
+    response: |
+      Currently treated as reconnectable, but upgrade is required.
+    status: cataloged
+    last_tested: null
+    notes: "Should be Tier 2 - alert required, reconnect won't help"
+
+  - id: CONN-011
+    tier: 2
+    symptom: "An operation was attempted on something that is not a socket (code 10038)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "IBKR docs: Client error. Internal library issue."
+
+  - id: CONN-012
+    tier: 2
+    symptom: "Gateway TCP connect succeeds but readiness gate times out"
+    detection: "ConnectionManager stays in HANDSHAKING after 30s with socket open"
+    response: |
+      Log: "Gateway dialog may be blocking API access"
+      Check AcceptNonBrokerageAccountWarning=yes
+    status: response_drafted
+    last_tested: null
+    notes: "See RUNBOOK entry: API connections refused while Gateway appears healthy"
+
+  - id: CONN-013
+    tier: 1
+    symptom: "Disconnect during daily restart window (23:45-23:50)"
+    detection: "clock.isInRestartWindow() && disconnected event"
+    response: |
+      1. Log as expected maintenance, not failure
+      2. Suppress disconnect alert
+      3. Set reconnection timer for window end + 2 minutes
+    status: response_drafted
+    last_tested: null
+    notes: "Requires clock integration with restart window config"
+
+  - id: CONN-014
+    tier: 2
+    symptom: "Gateway did not return after daily restart"
+    detection: "Health check fails after restart window ends"
+    response: |
+      1. Alert: "ALERT: Gateway did not return from restart"
+      2. Manual investigation required
+    status: response_drafted
+    last_tested: null
+    notes: "See RUNBOOK entry"
+
+  - id: CONN-015
+    tier: 2
+    symptom: "Sunday 2FA not completed - cold restart"
+    detection: "Sunday morning, disconnect during ColdRestartTime window"
+    response: |
+      1. Alert: "Awaiting 2FA - check phone"
+      2. Wait for manual 2FA completion
+    status: response_drafted
+    last_tested: null
+    notes: "See RUNBOOK entry"
+
+  - id: CONN-016
+    tier: 2
+    symptom: "Gateway crashed outside restart window"
+    detection: "Unexpected disconnect alert, not during 23:40-23:50 or Sunday morning"
+    response: |
+      1. Alert: "Gateway crash - unexpected disconnect"
+      2. Attempt reconnect
+      3. Manual restart if reconnect fails
+    status: response_drafted
+    last_tested: null
+    notes: "Auto-restart does NOT recover crashes"
+
+  - id: CONN-017
+    tier: 2
+    symptom: "IBC failed to log in"
+    detection: "Gateway appears to start but no API connections accepted"
+    response: |
+      1. Check IBC log: ~/ibc/logs/ibc-$(date +%Y%m%d).log
+      2. Look for "Login failed", "Session already exists", "Rate limit"
+    status: response_drafted
+    last_tested: null
+    notes: "See RUNBOOK entry"
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # FARM STATUS - Data farm connection states
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: CONN-018
+    tier: 1
+    symptom: "Market data farm is disconnected (code 2103)"
+    detection: "message-classifier.js: MessageClass.FARM_BROKEN"
+    response: |
+      Existing handling in FarmHealthTracker:
+      1. Update farm status
+      2. Log warning
+      3. Wait for reconnection
+    status: tested
+    last_tested: 2026-09-01
+    notes: ""
+
+  - id: CONN-019
+    tier: 1
+    symptom: "Market data farm connection is OK (code 2104)"
+    detection: "message-classifier.js: MessageClass.FARM_OK"
+    response: "Log info, update FarmHealthTracker"
+    status: verified
+    last_tested: 2026-09-01
+    notes: ""
+
+  - id: CONN-020
+    tier: 1
+    symptom: "Historical data farm is disconnected (code 2105)"
+    detection: "message-classifier.js: MessageClass.FARM_BROKEN"
+    response: "Log warning, update FarmHealthTracker"
+    status: tested
+    last_tested: 2026-09-01
+    notes: ""
+
+  - id: CONN-021
+    tier: 1
+    symptom: "Historical data farm is connected (code 2106)"
+    detection: "message-classifier.js: MessageClass.FARM_OK"
+    response: "Log info, update FarmHealthTracker"
+    status: verified
+    last_tested: 2026-09-01
+    notes: ""
+
+  - id: CONN-022
+    tier: 1
+    symptom: "Historical data farm inactive but available on demand (code 2107)"
+    detection: "message-classifier.js: MessageClass.FARM_BROKEN"
+    response: "Log warning - will reconnect when needed"
+    status: tested
+    last_tested: 2026-09-01
+    notes: ""
+
+  - id: CONN-023
+    tier: 1
+    symptom: "Market data farm inactive but available on demand (code 2108)"
+    detection: "message-classifier.js: MessageClass.FARM_BROKEN"
+    response: "Log warning - will reconnect when needed"
+    status: tested
+    last_tested: 2026-09-01
+    notes: ""
+
+  - id: CONN-024
+    tier: 1
+    symptom: "Connectivity between TWS and server is broken (code 2110)"
+    detection: "message-classifier.js: MessageClass.INFO"
+    response: "Log info - will be restored automatically per IBKR"
+    status: tested
+    last_tested: 2026-09-01
+    notes: ""
+
+  - id: CONN-025
+    tier: 1
+    symptom: "Market data farm is connecting (code 2119)"
+    detection: "message-classifier.js: MessageClass.INFO"
+    response: "Log info - transitional state"
+    status: tested
+    last_tested: 2026-09-01
+    notes: ""
+
+  - id: CONN-026
+    tier: 1
+    symptom: "Sec-def data farm connection is OK (code 2158)"
+    detection: "message-classifier.js: MessageClass.INFO"
+    response: "Log info"
+    status: tested
+    last_tested: 2026-09-01
+    notes: ""
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # SYSTEM WARNINGS - Account/subscription related
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: CONN-027
+    tier: 1
+    symptom: "New account data requested from TWS (code 2100)"
+    detection: "message-classifier.js: MessageClass.INFO"
+    response: "Log info"
+    status: tested
+    last_tested: 2026-09-01
+    notes: ""
+
+  - id: CONN-028
+    tier: 2
+    symptom: "Unable to subscribe to account (code 2101)"
+    detection: "message-classifier.js: MessageClass.WARNING"
+    response: "Log warning - may indicate config issue"
+    status: cataloged
+    last_tested: null
+    notes: "Could indicate multiple clients subscribed to different accounts"
+
+  - id: CONN-029
+    tier: 1
+    symptom: "Unable to modify account (code 2102)"
+    detection: "message-classifier.js: MessageClass.INFO"
+    response: "Log info"
+    status: tested
+    last_tested: 2026-09-01
+    notes: ""
+
+  - id: CONN-030
+    tier: 1
+    symptom: "Order Event Warning: Outside RTH ignored (code 2109)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "IBKR docs: Warning only, order still processes"
+
+  - id: CONN-031
+    tier: 1
+    symptom: "Etrade Only Not Supported Warning (code 2168)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "IBKR docs: Warning about unsupported attribute"
+
+  - id: CONN-032
+    tier: 1
+    symptom: "Firm Quote Only Not Supported Warning (code 2169)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "IBKR docs: Warning about unsupported attribute"
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # MODE CAUSES - Migrated from config/mode-causes.yaml (Phase 0.5)
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: CONN-033
+    tier: 2
+    scope: account
+    symptom: "IBKR connection lost for account"
+    detection: "ConnectionSupervisor detects disconnect for specific account"
+    response: |
+      1. Log connection lost with account ID
+      2. raiseModeCause('connection_lost', { resource: accountId })
+      3. Attempt reconnection with backoff
+    cause_key: connection_lost
+    ib_event: "EventName.disconnected"
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists at account scope - current code uses global"
+
+  - id: CONN-034
+    tier: 2
+    scope: account
+    symptom: "Failed to reconnect after connection loss"
+    detection: "Reconnection attempts exhausted for account"
+    response: |
+      1. Log reconnect failure
+      2. raiseModeCause('reconnect_failed', { resource: accountId })
+      3. Alert operator - manual intervention required
+    cause_key: reconnect_failed
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - reconnection tracking needed"
+
+  - id: CONN-035
+    tier: 1
+    scope: account
+    symptom: "TWS/Gateway restarted for account"
+    detection: "Connection restored after expected restart window"
+    response: |
+      1. Log gateway restart
+      2. Alert (informational)
+      3. Reconcile positions and orders
+    cause_key: gateway_restart
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - restart window awareness needed"
+
+  - id: CONN-036
+    tier: 2
+    scope: global
+    symptom: "System clock has drifted beyond acceptable threshold"
+    detection: "NTP check shows clock drift > configured threshold"
+    response: |
+      1. Log clock drift with delta
+      2. raiseModeCause('system_clock_drift')
+      3. Block trading until clock synchronized
+    cause_key: system_clock_drift
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - NTP monitoring needed"
+
+  - id: CONN-037
+    tier: 2
+    scope: global
+    symptom: "Critical database operation failed"
+    detection: "SQLite write failure on critical table"
+    response: |
+      1. CRITICAL: Halt all trading
+      2. raiseModeCause('database_error')
+      3. Alert operator immediately
+    cause_key: database_error
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - database error wrapper needed"
+
+  - id: CONN-038
+    tier: 1
+    scope: global
+    symptom: "Node.js event loop is blocked beyond threshold"
+    detection: "Event loop lag exceeds configured maximum"
+    response: |
+      1. Log event loop blocked with lag duration
+      2. Alert operator
+    cause_key: event_loop_blocked
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - event loop monitoring needed"
+
+  - id: CONN-039
+    tier: 2
+    scope: global
+    symptom: "Gateway dialog blocking API access at startup"
+    detection: "src/startup/orchestrator.js detects TCP connected but readiness gate timeout"
+    response: |
+      1. Log dialog blocked condition
+      2. raiseModeCause('startup_dialog_blocked')
+      3. Alert operator - check AcceptNonBrokerageAccountWarning
+    cause_key: startup_dialog_blocked
+    ib_event: null
+    status: cataloged
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "Detection exists in orchestrator.js - occurs when Gateway TCP connects but API never ready"
+
+  - id: CONN-040
+    tier: 2
+    scope: global
+    symptom: "Wind-down initiated by operator or system"
+    detection: "src/safety/wind-down.js initiate() called"
+    response: |
+      1. Log wind-down initiation
+      2. raiseModeCause('wind_down_active')
+      3. System enters wind_down mode - close all positions
+    cause_key: wind_down_active
+    ib_event: null
+    status: cataloged
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "Detection exists in wind-down.js - raised when wind-down is manually or automatically initiated"

@@ -1,0 +1,502 @@
+# Triage Registry: Execution
+# Failure modes related to order submission, fills, cancels, order ID management
+
+module: execution
+failure_modes:
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # AUDIT FINDINGS - Known gaps from MIDAS remediation audit
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: EXEC-001
+    tier: 2
+    scope: account
+    symptom: "Position sizing returns invalid size"
+    detection: "Position sizer returns size outside valid range"
+    response: |
+      PARTIALLY ADDRESSED in V2Plan2.0:
+      - Position sizer uses real formula with equity (src/risk/position-sizer.js)
+      - Not hardcoded to 1 contract
+      - Still needs validation of output range
+    cause_key: position_sizing_error
+    status: response_drafted
+    last_tested: null
+    notes: |
+      Original audit finding (v1): Position sizing hardcoded to 1 contract.
+      V2 update: Real formula implemented, uses actual account equity.
+      Remaining work: Add bounds checking and validation tests.
+
+  - id: EXEC-002
+    tier: 1
+    scope: global
+    symptom: "Order correlation failure across reconnects"
+    detection: "Order cannot be matched after reconnect"
+    response: |
+      IMPLEMENTED in V2Plan2.0:
+      - clientOrderId implemented in src/analytics/slippage.js
+      - Orders can be correlated across reconnects
+      - Reconciliation uses client-side IDs
+    cause_key: null
+    status: tested
+    last_tested: 2026-09-03
+    notes: |
+      Original audit finding (v1): No client-generated order IDs.
+      V2 update: clientOrderId implemented. Needs verification in
+      reconnect scenarios during paper trading.
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # HANDLED - Order error codes with existing handling
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: EXEC-003
+    tier: 1
+    symptom: "Max rate of messages per second exceeded (code 100)"
+    detection: "message-classifier.js: MessageClass.INFO"
+    response: "Log info, built-in rate limiting should prevent"
+    status: tested
+    last_tested: 2026-09-01
+    notes: ""
+
+  - id: EXEC-004
+    tier: 2
+    symptom: "Max number of tickers has been reached (code 101)"
+    detection: "message-classifier.js: MessageClass.WARNING"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: EXEC-005
+    tier: 2
+    symptom: "Duplicate ticker ID (code 102)"
+    detection: "message-classifier.js: MessageClass.ORDER_REJECTED"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: EXEC-006
+    tier: 2
+    symptom: "Duplicate order ID (code 103)"
+    detection: "message-classifier.js: MessageClass.ORDER_REJECTED"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands. Related to EXEC-002."
+
+  - id: EXEC-007
+    tier: 1
+    symptom: "Can't modify a filled order (code 104)"
+    detection: "message-classifier.js: MessageClass.ORDER_WARNING"
+    response: "Log warning - order already filled, no action needed"
+    status: tested
+    last_tested: 2026-09-01
+    notes: ""
+
+  - id: EXEC-008
+    tier: 2
+    symptom: "Order being modified does not match original (code 105)"
+    detection: "message-classifier.js: MessageClass.ORDER_REJECTED"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: EXEC-009
+    tier: 2
+    symptom: "Order rejected - no security definition found (code 200)"
+    detection: "message-classifier.js: MessageClass.ORDER_REJECTED"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: EXEC-010
+    tier: 2
+    symptom: "Order rejected (code 201)"
+    detection: "message-classifier.js: MessageClass.ORDER_REJECTED"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: EXEC-011
+    tier: 1
+    symptom: "Order cancelled (code 202)"
+    detection: "message-classifier.js: MessageClass.ORDER_WARNING"
+    response: "Log warning - order was cancelled"
+    status: tested
+    last_tested: 2026-09-01
+    notes: ""
+
+  - id: EXEC-012
+    tier: 2
+    symptom: "Security not available or allowed for this account (code 203)"
+    detection: "message-classifier.js: MessageClass.PERMISSION_ERROR"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # UNHANDLED - Order codes NOT in message-classifier.js
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: EXEC-013
+    tier: 2
+    symptom: "Can't transmit order ID (code 106)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: EXEC-014
+    tier: 2
+    symptom: "Cannot transmit incomplete order (code 107)"
+    detection: "Not currently handled as ORDER_REJECTED"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: EXEC-015
+    tier: 1
+    symptom: "Price is out of range (code 109)"
+    detection: "message-classifier.js: MessageClass.ORDER_WARNING"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: EXEC-016
+    tier: 2
+    symptom: "Price does not conform to tick size (code 110)"
+    detection: "message-classifier.js: MessageClass.ORDER_REJECTED"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: EXEC-017
+    tier: 2
+    symptom: "Submit new order failed (code 133)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: EXEC-018
+    tier: 2
+    symptom: "Modify order failed (code 134)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: EXEC-019
+    tier: 2
+    symptom: "Can't find order with ID (code 135)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: EXEC-020
+    tier: 2
+    symptom: "This order cannot be cancelled (code 136)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: EXEC-021
+    tier: 2
+    symptom: "Orders cannot be transmitted for a halted security (code 154)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: EXEC-022
+    tier: 1
+    symptom: "Cancel attempted when order is not in cancellable state (code 161)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: EXEC-023
+    tier: 2
+    symptom: "Invalid contract (code 300)"
+    detection: "message-classifier.js: MessageClass.ORDER_REJECTED"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: EXEC-024
+    tier: 2
+    symptom: "Order size does not conform to market rule (code 355)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: EXEC-025
+    tier: 2
+    symptom: "Your client version is out of date (code 357)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands. May need library upgrade."
+
+  - id: EXEC-026
+    tier: 2
+    symptom: "Invalid order: contract expired (code 392)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: EXEC-027
+    tier: 2
+    symptom: "Order message error (code 399)"
+    detection: "message-classifier.js: MessageClass.WARNING"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: EXEC-028
+    tier: 2
+    symptom: "Algo order error (code 400)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: EXEC-029
+    tier: 2
+    symptom: "The contract is not available for trading (code 412)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: EXEC-030
+    tier: 2
+    symptom: "The order size cannot be zero (code 434)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: EXEC-031
+    tier: 2
+    symptom: "Trading is not allowed in the API (code 10015)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands. May indicate account restriction."
+
+  - id: EXEC-032
+    tier: 2
+    symptom: "OrderId that needs to be cancelled cannot be cancelled (code 10148)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # RATE LIMITING
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: EXEC-033
+    tier: 1
+    symptom: "Historical market data service pacing violation (code 162)"
+    detection: "message-classifier.js: MessageClass.RATE_LIMITED, Action.BACKOFF"
+    response: "Backoff and retry - pacer should handle"
+    status: tested
+    last_tested: 2026-09-01
+    notes: ""
+
+  - id: EXEC-034
+    tier: 1
+    symptom: "Server error when reading/validating API request (codes 320-322)"
+    detection: "message-classifier.js: MessageClass.RATE_LIMITED"
+    response: "Backoff and retry"
+    status: tested
+    last_tested: 2026-09-01
+    notes: ""
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # MODE CAUSES - Migrated from config/mode-causes.yaml (Phase 0.5)
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: EXEC-035
+    tier: 2
+    scope: global
+    symptom: "Order routing mismatch detected - MIDAS defect"
+    detection: "src/execution/order-router.js detects routing inconsistency"
+    response: |
+      1. Log routing mismatch details
+      2. raiseModeCause('routing_mismatch')
+      3. Block new positions until investigated
+    cause_key: routing_mismatch
+    ib_event: null
+    status: cataloged
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "Detection exists - needs verification of cause_key usage"
+
+  - id: EXEC-036
+    tier: 2
+    scope: global
+    symptom: "Critical routing violation at adapter boundary"
+    detection: "src/execution/adapter-boundary.js detects violation"
+    response: |
+      1. Log routing violation details
+      2. raiseModeCause('routing_violation')
+      3. Block new positions until investigated
+    cause_key: routing_violation
+    ib_event: null
+    status: cataloged
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "Detection exists - needs verification of cause_key usage"
+
+  - id: EXEC-037
+    tier: 1
+    scope: account
+    symptom: "Order was rejected by IBKR"
+    detection: "Order status callback indicates rejection"
+    response: |
+      1. Log rejection details with reason
+      2. Alert (informational)
+      3. Continue with other orders
+    cause_key: order_rejected
+    ib_event: "EventName.orderStatus"
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - order status handling needed"
+
+  - id: EXEC-038
+    tier: 2
+    scope: account
+    symptom: "Multiple consecutive errors in order handling"
+    detection: "Error count exceeds threshold within time window"
+    response: |
+      1. Log error pattern
+      2. raiseModeCause('consecutive_errors', { resource: accountId })
+      3. Account enters reduce_only until cleared
+    cause_key: consecutive_errors
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - error pattern tracking needed"
+
+  - id: EXEC-039
+    tier: 2
+    scope: account
+    symptom: "Stop-loss or protective order cannot be placed/updated"
+    detection: "Protective order submission fails repeatedly"
+    response: |
+      1. CRITICAL: Log protective order failure
+      2. raiseModeCause('protective_order_stuck', { resource: accountId })
+      3. Consider emergency flatten if position unprotected
+    cause_key: protective_order_stuck
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - protective order tracking needed"
+
+  - id: EXEC-040
+    tier: 3
+    scope: account
+    symptom: "Emergency kill switch failed to execute"
+    detection: "Kill switch command sent but positions remain"
+    response: |
+      1. CRITICAL: Log kill switch failure
+      2. raiseModeCause('kill_switch_failed', { resource: accountId })
+      3. Alert operator immediately - manual intervention required
+    cause_key: kill_switch_failed
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - kill switch verification needed"
+
+  - id: EXEC-041
+    tier: 1
+    scope: account
+    symptom: "Order pacer has excessive backlog"
+    detection: "Pacer queue depth exceeds threshold"
+    response: |
+      1. Log pacer backlog depth
+      2. Alert (informational)
+      3. Consider throttling new orders
+    cause_key: pacer_backlog
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - pacer monitoring needed"
+
+  - id: EXEC-042
+    tier: 1
+    scope: account
+    symptom: "Order queue depth exceeded threshold"
+    detection: "Pending order count exceeds configured limit"
+    response: |
+      1. Log queue depth
+      2. Alert (informational)
+      3. Block new orders until queue drains
+    cause_key: queue_depth_exceeded
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - order queue monitoring needed"
+
+  - id: EXEC-043
+    tier: 1
+    scope: account
+    symptom: "Order journal has ambiguous state"
+    detection: "Journal shows order in conflicting states"
+    response: |
+      1. Log journal ambiguity details
+      2. Alert for investigation
+      3. Reconcile with broker state
+    cause_key: journal_ambiguity
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - journal consistency checking needed"

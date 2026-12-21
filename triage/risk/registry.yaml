@@ -1,0 +1,250 @@
+# Triage Registry: Risk
+# Failure modes related to trading mode enforcement, position sizing guards
+
+module: risk
+failure_modes:
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # AUDIT FINDINGS - Known gaps from MIDAS remediation audit
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: RISK-001
+    tier: 2
+    scope: global
+    symptom: "Mode cause state loss on restart"
+    detection: "Mode causes cleared unexpectedly"
+    response: |
+      FIXED in V2Plan2.0: Mode causes stored in SQLite (mode_causes table),
+      not Redis. Requires explicit clearModeCause() by operator.
+      See src/safety/trading-modes.js
+    cause_key: null
+    status: verified
+    last_tested: 2026-09-03
+    notes: |
+      V2Plan2.0 fix details:
+      - Mode causes persisted to SQLite via db.run()
+      - No TTL - causes persist until explicitly cleared
+      - Survives restarts
+      - Human-cleared only via clearModeCause(scope, key)
+
+      Original audit finding (v1): Redis halt flag could be cleared by
+      restart or TTL expiry. This is no longer applicable.
+
+  - id: RISK-002
+    tier: 3
+    symptom: "Emergency flatten stub (not implemented)"
+    detection: "Code inspection - flatten function is a stub/no-op"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: |
+      CRITICAL: The emergency flatten capability exists as a stub or is not
+      implemented. In a Tier 3 (catastrophic/unrecognized) failure, the system
+      cannot automatically flatten positions to limit risk.
+
+      This is Tier 3 because:
+      1. It's the safety net under everything else
+      2. When it's needed, it's too late for manual intervention
+      3. No fallback exists
+
+      Must be implemented and tested before live trading.
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # POSITION SIZING
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: RISK-003
+    tier: 2
+    symptom: "Position sizing exceeds account risk limits"
+    detection: "Position sizer returns size > configured max"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Requires position sizer implementation to be complete"
+
+  - id: RISK-004
+    tier: 2
+    symptom: "Buying power insufficient for calculated position size"
+    detection: "Account summary shows buying power < required margin"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Requires account summary polling to be implemented"
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # HALT SYSTEM
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: RISK-005
+    tier: 2
+    symptom: "Manual halt command fails to propagate"
+    detection: "Halt issued but trading continues"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Must verify halt propagates to all components"
+
+  - id: RISK-006
+    tier: 1
+    symptom: "Trading mode transition fails"
+    detection: "Mode change logged but gate status doesn't match"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: ""
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # CIRCUIT BREAKERS
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: RISK-007
+    tier: 2
+    symptom: "Daily loss limit exceeded"
+    detection: "P&L tracking shows daily loss > configured limit"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Requires P&L tracking implementation"
+
+  - id: RISK-008
+    tier: 2
+    symptom: "Max position count exceeded"
+    detection: "Position count > configured max concurrent positions"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: ""
+
+  - id: RISK-009
+    tier: 2
+    symptom: "Max daily trades exceeded"
+    detection: "Trade count > configured daily limit"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: ""
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # MODE CAUSES - Migrated from config/mode-causes.yaml (Phase 0.5)
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: RISK-010
+    tier: 2
+    scope: instance
+    symptom: "Circuit breaker tripped for strategy instance"
+    detection: "src/assay/circuit-breaker.js detects consecutive failures"
+    response: |
+      1. Log circuit breaker trip with instance ID
+      2. raiseModeCause('circuit_breaker_trip', { resource: instanceId })
+      3. Instance blocked from new positions until cleared
+    cause_key: circuit_breaker_trip
+    ib_event: null
+    status: cataloged
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: |
+      SCOPE BUG FIXED: Was being raised with global scope (default).
+      Now instance-scoped so one instance tripping doesn't stop others.
+
+  - id: RISK-011
+    tier: 2
+    scope: account
+    symptom: "Daily loss limit reached for account"
+    detection: "P&L tracker shows daily realized loss exceeds configured limit"
+    response: |
+      1. Log daily loss limit reached
+      2. raiseModeCause('daily_loss_limit', { resource: accountId })
+      3. Account enters wind_down mode
+    cause_key: daily_loss_limit
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - requires P&L tracking implementation"
+
+  - id: RISK-012
+    tier: 2
+    scope: account
+    symptom: "Buying power below threshold for account"
+    detection: "Account summary shows buying power < configured minimum"
+    response: |
+      1. Log buying power warning
+      2. raiseModeCause('buying_power_low', { resource: accountId })
+      3. Block new positions until buying power restored
+    cause_key: buying_power_low
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - requires account summary integration"
+
+  - id: RISK-013
+    tier: 3
+    scope: account
+    symptom: "Margin call received from broker"
+    detection: "IBKR margin call notification received"
+    response: |
+      1. CRITICAL: Immediate wind_down
+      2. raiseModeCause('margin_call', { resource: accountId })
+      3. Alert operator immediately
+    cause_key: margin_call
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - requires margin call event handling"
+
+  - id: RISK-014
+    tier: 2
+    scope: instance
+    symptom: "Strategy instance at maximum concurrent positions"
+    detection: "Position count for instance equals configured max"
+    response: |
+      1. Log max positions reached
+      2. raiseModeCause('max_positions_reached', { resource: instanceId })
+      3. Block new entries for this instance only
+    cause_key: max_positions_reached
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - position count tracking needed"
+
+  - id: RISK-015
+    tier: 2
+    scope: instance
+    symptom: "Strategy instance warmup not complete"
+    detection: "Instance started but warmup bars not received"
+    response: |
+      1. Log warmup incomplete
+      2. raiseModeCause('warmup_incomplete', { resource: instanceId })
+      3. Block evaluation until warmup complete
+    cause_key: warmup_incomplete
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - warmup tracking needed"
+
+  - id: RISK-016
+    tier: 1
+    scope: instance
+    symptom: "Strategy instance threw an unhandled error"
+    detection: "Unhandled exception in strategy evaluation"
+    response: |
+      1. Log error with stack trace
+      2. Alert operator
+      3. Continue with other instances
+    cause_key: instance_error
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - error boundary needed in evaluation loop"

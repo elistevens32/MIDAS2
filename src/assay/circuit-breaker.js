@@ -204,20 +204,18 @@ function getInstancePosition(instanceId) {
 }
 
 /**
- * Raise trading mode cause (stub - will be injected).
+ * Raise trading mode cause using triage enforcer.
  */
 function raiseTradingModeCause(instanceId, source) {
   try {
-    const tradingModes = require('../safety/trading-modes');
-    tradingModes.raiseCause({
-      causeKey: `circuit_breaker:${instanceId}`,
-      mode: 'reduce_only',
-      sourceModule: 'circuit-breaker',
-      detail: `Circuit breaker tripped for instance ${instanceId}`,
-      clearCondition: 'Circuit breaker reset'
+    const enforcer = require('../triage/enforcer');
+    enforcer.raiseModeCause('circuit_breaker_trip', {
+      resource: instanceId,
+      detail: `Circuit breaker tripped for instance ${instanceId}`
     });
   } catch (err) {
-    // Module may not be available
+    // Module may not be available during early startup
+    console.error('[CircuitBreaker] Failed to raise mode cause:', err.message);
   }
 }
 
@@ -297,14 +295,15 @@ function manualReset(instanceId) {
 
   // Clear any trading mode cause
   try {
-    const tradingModes = require('../safety/trading-modes');
-    tradingModes.clearCause({
-      causeKey: `circuit_breaker:${instanceId}`,
+    const enforcer = require('../triage/enforcer');
+    enforcer.clearModeCause('circuit_breaker_trip', {
+      resource: instanceId,
       clearedBy: 'manual_reset',
       reason: 'Circuit breaker manually reset'
     });
   } catch (err) {
-    // Module may not be available
+    // Module may not be available during early startup
+    console.error('[CircuitBreaker] Failed to clear mode cause:', err.message);
   }
 }
 

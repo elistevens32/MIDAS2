@@ -1,0 +1,103 @@
+# Triage Registry: Scheduler
+# Failure modes related to bar timing, session boundaries, market calendar
+
+module: scheduler
+failure_modes:
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # MODE CAUSES - Migrated from config/mode-causes.yaml (Phase 0.5)
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: SCHED-001
+    tier: 3
+    scope: global
+    symptom: "Scheduled maintenance period active"
+    detection: "Clock indicates current time within maintenance window"
+    response: |
+      1. Log maintenance window start
+      2. raiseModeCause('maintenance_window')
+      3. System enters wind_down - close positions gracefully
+    cause_key: maintenance_window
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - calendar integration needed"
+
+  - id: SCHED-002
+    tier: 3
+    scope: global
+    symptom: "Market close approaching, wind down all positions"
+    detection: "Clock indicates time within market close buffer"
+    response: |
+      1. Log market close pending
+      2. raiseModeCause('market_close_pending')
+      3. System enters wind_down - close positions before close
+    cause_key: market_close_pending
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - session boundary logic needed"
+
+  - id: SCHED-003
+    tier: 2
+    scope: account
+    symptom: "Session start deferred due to connection not ready"
+    detection: "src/trading/session-runner-registry.js detects connection not ready at market open"
+    response: |
+      1. Log deferred session start
+      2. raiseModeCause('session_deferred', { resource: accountId })
+      3. Register one-time listener for connection ready
+    cause_key: session_deferred
+    ib_event: null
+    status: cataloged
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "Detection exists in session-runner-registry.js"
+
+  - id: SCHED-004
+    tier: 3
+    scope: account
+    symptom: "Session never started after prolonged deferral (2+ hours)"
+    detection: "Deferred session timeout exceeded"
+    response: |
+      1. Log critical session failure
+      2. raiseModeCause('session_never_started', { resource: accountId })
+      3. Alert operator - manual intervention required
+    cause_key: session_never_started
+    ib_event: null
+    status: cataloged
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "Detection exists in session-runner-registry.js - 2 hour timeout"
+
+  - id: SCHED-005
+    tier: 2
+    scope: global
+    symptom: "Critical scheduled task missed by more than tolerance window"
+    detection: "recurring-tasks.js REDUCE_ONLY catch-up policy triggers"
+    response: |
+      1. Log missed task details (task ID, scheduled time, delay)
+      2. raiseModeCause('missed_critical_task', { resource: taskId })
+      3. Alert operator - critical timing violated
+    cause_key: missed_critical_task
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: |
+      SCOPE: global. Tasks with REDUCE_ONLY policy are critical timing checks
+      (e.g., credentialWindowEnd verifies connection after maintenance). If
+      the scheduler misses one, timing is unreliable everywhere — the
+      scheduler is the heartbeat. A system-wide failure must not be scoped
+      narrowly.
+
+      Detection point lands with scheduler integration. Module
+      src/scheduler/recurring-tasks.js has modeEscalationCallback but
+      uses a callback pattern. Must be wired to raiseModeCause.

@@ -21,7 +21,7 @@
 
 const db = require('../core/db');
 const clock = require('../core/clock');
-const tradingModes = require('../safety/trading-modes');
+const enforcer = require('../triage/enforcer');
 
 const MARKET_DATA_TYPES = {
   LIVE: 1,
@@ -115,13 +115,9 @@ function updateType(dataType) {
           ? 'Market data degraded to DELAYED-FROZEN'
           : `Market data type ${dataType} is not expected type ${expectedType}`;
 
-    // Escalate immediately
-    tradingModes.raiseCause({
-      causeKey: DELAYED_DATA_CAUSE_KEY,
-      mode: 'reduce_only',
-      sourceModule: 'market-data-type',
-      detail: reason,
-      clearCondition: `Market data type returns to ${MARKET_DATA_TYPE_NAMES[expectedType]}`
+    // Escalate immediately (scope/tier from registry MKTD-001)
+    enforcer.raiseModeCause(DELAYED_DATA_CAUSE_KEY, {
+      detail: reason
     });
 
     return {
@@ -134,8 +130,7 @@ function updateType(dataType) {
 
   // Clear escalation if type is now expected
   if (previousType !== null && previousType !== expectedType && dataType === expectedType) {
-    tradingModes.clearCause({
-      causeKey: DELAYED_DATA_CAUSE_KEY,
+    enforcer.clearModeCause(DELAYED_DATA_CAUSE_KEY, {
       clearedBy: 'system:market-data-type',
       reason: `Market data type returned to ${MARKET_DATA_TYPE_NAMES[expectedType]}`
     });

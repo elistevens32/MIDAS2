@@ -20,7 +20,7 @@ const db = require('../core/db');
 const clock = require('../core/clock');
 const adapterRegistry = require('../broker/adapter-registry');
 const accountRegistry = require('../core/account-registry');
-const tradingModes = require('../safety/trading-modes');
+const enforcer = require('../triage/enforcer');
 
 /**
  * Error thrown when routing fails.
@@ -346,15 +346,10 @@ function clearAllRouting() {
  * "A routing mismatch is a `global` mode cause. It indicates a MIDAS defect."
  */
 function raiseRoutingMismatch(instance, expectedAccountId, actualAccountId) {
-  const causeKey = `routing_mismatch:${instance.id}`;
-
   try {
-    tradingModes.raiseCause({
-      causeKey,
-      mode: 'reduce_only',
-      sourceModule: 'account-router',
-      clearCondition: 'Manual review and fix required',
-      scope: 'global', // Routing mismatch is a global cause
+    // Scope and tier come from registry entry EXEC-035
+    enforcer.raiseModeCause('routing_mismatch', {
+      resource: instance.id,
       detail: JSON.stringify({
         instanceId: instance.id,
         declaredAccountId: instance.accountId,

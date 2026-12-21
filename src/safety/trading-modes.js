@@ -253,206 +253,38 @@ function getCauses({ limit = 100, activeOnly = false } = {}) {
 }
 
 /**
- * Raise a cause that restricts trading.
+ * @deprecated Use enforcer.raiseModeCause() from src/triage/enforcer.js instead.
  *
- * Idempotent: raising the same cause twice does not create a duplicate.
- * Automated triggers can only increase restriction.
+ * MIGRATION: All mode causes must now be catalogued in the triage registry.
+ * Use: const enforcer = require('../triage/enforcer');
+ *      enforcer.raiseModeCause(causeKey, { resource, detail });
  *
- * Phase 4: Supports scope parameter to specify what the cause affects.
- * - global: Affects all accounts (default for backwards compatibility)
- * - account: Requires accountId - affects only that account
- * - symbol: Affects trading of a specific symbol across all accounts
- * - instance: Affects only a specific strategy instance
+ * The tier and scope now come FROM THE REGISTRY, not from the caller.
  *
- * @param {Object} params - Cause parameters
- * @param {string} params.causeKey - Unique identifier for idempotency
- * @param {string} params.mode - Target mode: 'reduce_only' or 'wind_down'
- * @param {string} params.sourceModule - Module that raised the cause
- * @param {string} params.detail - Human-readable description
- * @param {string} params.clearCondition - What must be true to clear this cause
- * @param {string} [params.scope='global'] - Scope: global/account/symbol/instance
- * @param {string} [params.accountId] - Required for account scope
- * @returns {Object} Result with wasRaised and cause details
+ * @throws {Error} Always throws - this function is deprecated
  */
-function raiseCause({ causeKey, mode, sourceModule, detail, clearCondition, scope = 'global', accountId = null }) {
-  if (!causeKey || typeof causeKey !== 'string') {
-    throw new Error('causeKey is required and must be a string');
-  }
-
-  if (!CAUSE_MODES.includes(mode)) {
-    throw new Error(`Invalid mode: ${mode}. Must be one of: ${CAUSE_MODES.join(', ')}`);
-  }
-
-  if (!sourceModule || typeof sourceModule !== 'string') {
-    throw new Error('sourceModule is required and must be a string');
-  }
-
-  if (!clearCondition || typeof clearCondition !== 'string') {
-    throw new Error('clearCondition is required and must be a string');
-  }
-
-  // Phase 4: Validate scope
-  if (!VALID_SCOPES.includes(scope)) {
-    throw new Error(`Invalid scope: ${scope}. Must be one of: ${VALID_SCOPES.join(', ')}`);
-  }
-
-  // Phase 4: Account scope requires accountId
-  if (scope === SCOPES.ACCOUNT && !accountId) {
-    throw new Error('accountId is required for account-scoped causes');
-  }
-
-  const now = clock.now();
-
-  // Check if this cause already exists and is active
-  const existing = db.queryOne(`
-    SELECT id, mode, cleared_at
-    FROM mode_causes
-    WHERE cause_key = ?
-  `, [causeKey]);
-
-  if (existing && existing.cleared_at === null) {
-    // Already active - idempotent, no-op
-    return {
-      wasRaised: false,
-      alreadyActive: true,
-      cause: {
-        id: existing.id,
-        causeKey,
-        mode: existing.mode,
-        scope
-      }
-    };
-  }
-
-  if (existing && existing.cleared_at !== null) {
-    // Was cleared, can't re-raise - need to use a new key or clear and re-raise
-    // For safety, we update the existing record to re-raise it
-    db.run(`
-      UPDATE mode_causes
-      SET mode = ?,
-          source_module = ?,
-          detail = ?,
-          clear_condition = ?,
-          scope = ?,
-          account_id = ?,
-          raised_at = ?,
-          cleared_at = NULL,
-          cleared_by = NULL,
-          clear_reason = NULL
-      WHERE cause_key = ?
-    `, [mode, sourceModule, detail || null, clearCondition, scope, accountId, now, causeKey]);
-
-    return {
-      wasRaised: true,
-      reactivated: true,
-      cause: {
-        id: existing.id,
-        causeKey,
-        mode,
-        scope,
-        accountId
-      }
-    };
-  }
-
-  // New cause
-  const result = db.run(`
-    INSERT INTO mode_causes (cause_key, mode, source_module, detail, clear_condition, scope, account_id, raised_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `, [causeKey, mode, sourceModule, detail || null, clearCondition, scope, accountId, now]);
-
-  return {
-    wasRaised: true,
-    cause: {
-      id: result.lastInsertRowid,
-      causeKey,
-      mode,
-      scope,
-      accountId
-    }
-  };
+function raiseCause({ causeKey }) {
+  throw new Error(
+    `DEPRECATED: raiseCause() has been removed. Use enforcer.raiseModeCause() instead.\n` +
+    `Attempted to raise cause: ${causeKey}\n` +
+    `See src/triage/enforcer.js for the new API.`
+  );
 }
 
 /**
- * Clear a cause, potentially reducing restriction.
+ * @deprecated Use enforcer.clearModeCause() from src/triage/enforcer.js instead.
  *
- * Clearing requires:
- * - A reason string (recorded in the event log)
- * - Cleared by identifier (who/what cleared it)
+ * MIGRATION: Use: const enforcer = require('../triage/enforcer');
+ *            enforcer.clearModeCause(causeKey, { resource, clearedBy, reason });
  *
- * @param {Object} params - Clear parameters
- * @param {string} params.causeKey - The cause to clear
- * @param {string} params.clearedBy - Who/what is clearing (e.g., 'operator:john', 'system:reconnect')
- * @param {string} params.reason - Why this is being cleared (required)
- * @returns {Object} Result with wasCleared and mode transition info
+ * @throws {Error} Always throws - this function is deprecated
  */
-function clearCause({ causeKey, clearedBy, reason }) {
-  if (!causeKey || typeof causeKey !== 'string') {
-    throw new Error('causeKey is required and must be a string');
-  }
-
-  if (!clearedBy || typeof clearedBy !== 'string') {
-    throw new Error('clearedBy is required and must be a string');
-  }
-
-  if (!reason || typeof reason !== 'string') {
-    throw new Error('reason is required and must be a string');
-  }
-
-  const modeBefore = getCurrentMode();
-
-  const existing = db.queryOne(`
-    SELECT id, mode, cleared_at
-    FROM mode_causes
-    WHERE cause_key = ?
-  `, [causeKey]);
-
-  if (!existing) {
-    return {
-      wasCleared: false,
-      notFound: true,
-      modeBefore,
-      modeAfter: modeBefore
-    };
-  }
-
-  if (existing.cleared_at !== null) {
-    return {
-      wasCleared: false,
-      alreadyCleared: true,
-      modeBefore,
-      modeAfter: modeBefore
-    };
-  }
-
-  const now = clock.now();
-
-  db.run(`
-    UPDATE mode_causes
-    SET cleared_at = ?,
-        cleared_by = ?,
-        clear_reason = ?
-    WHERE cause_key = ?
-  `, [now, clearedBy, reason, causeKey]);
-
-  const modeAfter = getCurrentMode();
-
-  // Log the mode transition event
-  logModeEvent({
-    type: 'cause_cleared',
-    causeKey,
-    clearedBy,
-    reason,
-    modeBefore,
-    modeAfter
-  });
-
-  return {
-    wasCleared: true,
-    modeBefore,
-    modeAfter,
-    restrictionDecreased: MODE_ORDER[modeAfter] < MODE_ORDER[modeBefore]
-  };
+function clearCause({ causeKey }) {
+  throw new Error(
+    `DEPRECATED: clearCause() has been removed. Use enforcer.clearModeCause() instead.\n` +
+    `Attempted to clear cause: ${causeKey}\n` +
+    `See src/triage/enforcer.js for the new API.`
+  );
 }
 
 /**

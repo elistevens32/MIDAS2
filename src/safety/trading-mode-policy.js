@@ -15,7 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const yaml = require('js-yaml');
-const tradingModes = require('./trading-modes');
+const enforcer = require('../triage/enforcer');
 
 // Valid responses for any detector
 const VALID_RESPONSES = Object.freeze(['alert', 'reduce_only', 'wind_down']);
@@ -138,20 +138,30 @@ function applyPolicy({ detectorId, detail, clearCondition }) {
   }
 
   // Raise a cause for reduce_only or wind_down
-  const result = tradingModes.raiseCause({
-    causeKey: `detector:${detectorId}`,
-    mode: response,
-    sourceModule: detectorId,
-    detail,
-    clearCondition
-  });
+  // The detectorId IS the cause_key (e.g., 'stale_market_data')
+  // Tier/scope come from the registry, not the policy
+  try {
+    const result = enforcer.raiseModeCause(detectorId, {
+      detail,
+      clearCondition
+    });
 
-  return {
-    response,
-    causeRaised: result.wasRaised,
-    cause: result.cause,
-    detectorId
-  };
+    return {
+      response,
+      causeRaised: result.wasRaised,
+      cause: result.cause,
+      detectorId
+    };
+  } catch (err) {
+    // If cause_key not in registry, log error but don't crash
+    console.error(`[TradingModePolicy] Failed to raise cause for ${detectorId}:`, err.message);
+    return {
+      response,
+      causeRaised: false,
+      error: err.message,
+      detectorId
+    };
+  }
 }
 
 /**

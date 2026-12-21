@@ -21,6 +21,14 @@ const { SessionRunner } = require('./session-runner');
 const { MarketDataGate } = require('./market-data-gate');
 const { SnapshotQuoteManager } = require('./snapshot-quote');
 
+// Triage enforcer for mode cause management
+let enforcer = null;
+try {
+  enforcer = require('../triage/enforcer');
+} catch (err) {
+  // Enforcer may not be available in tests
+}
+
 // Session runners keyed by account ID
 const sessionRunners = new Map();
 
@@ -111,12 +119,10 @@ function createSessionRunners(accounts, options = {}) {
  * @param {Object} options - Options for trading modes (if available)
  */
 async function handleSessionOpen(getAdapter, options = {}) {
-  const { tradingModes } = options;
-
   console.log(`[SessionRunnerRegistry] Session open - starting ${sessionRunners.size} runners`);
 
-  for (const [accountId, runner] of sessionRunners) {
-    await startRunnerFor(accountId, getAdapter, { tradingModes });
+  for (const [accountId] of sessionRunners) {
+    await startRunnerFor(accountId, getAdapter, options);
   }
 }
 
@@ -128,8 +134,6 @@ async function handleSessionOpen(getAdapter, options = {}) {
  * @param {Object} options - Options
  */
 async function startRunnerFor(accountId, getAdapter, options = {}) {
-  const { tradingModes } = options;
-
   const runner = sessionRunners.get(accountId);
   if (!runner) {
     console.error(`[SessionRunnerRegistry] No runner for ${accountId}`);
@@ -148,15 +152,16 @@ async function startRunnerFor(accountId, getAdapter, options = {}) {
   if (!adapter.isConnected || !adapter.isConnected()) {
     console.warn(`[SessionRunnerRegistry] ${accountId} not connected, deferring start`);
 
-    // Raise mode cause if trading modes available
-    if (tradingModes) {
-      tradingModes.raiseCause({
-        causeKey: `session_open_deferred:${accountId}`,
-        mode: 'reduce_only',
-        sourceModule: 'session-runner-registry',
-        detail: `Connection not ready at market open for ${accountId}`,
-        clearCondition: 'Connection reaches ready and session starts'
-      });
+    // Raise mode cause (scope/tier from registry SCHED-003)
+    if (enforcer) {
+      try {
+        enforcer.raiseModeCause('session_deferred', {
+          resource: accountId,
+          detail: `Connection not ready at market open for ${accountId}`
+        });
+      } catch (err) {
+        console.error(`[SessionRunnerRegistry] Failed to raise mode cause:`, err.message);
+      }
     }
 
     // Register deferred start (one-time)
@@ -165,12 +170,16 @@ async function startRunnerFor(accountId, getAdapter, options = {}) {
         console.log(`[SessionRunnerRegistry] ${accountId} now ready, starting deferred session`);
 
         // Clear mode cause
-        if (tradingModes) {
-          tradingModes.clearCause({
-            causeKey: `session_open_deferred:${accountId}`,
-            clearedBy: 'session-runner-registry',
-            reason: 'Connection reached ready'
-          });
+        if (enforcer) {
+          try {
+            enforcer.clearModeCause('session_deferred', {
+              resource: accountId,
+              clearedBy: 'session-runner-registry',
+              reason: 'Connection reached ready'
+            });
+          } catch (err) {
+            console.error(`[SessionRunnerRegistry] Failed to clear mode cause:`, err.message);
+          }
         }
 
         // Start the runner
@@ -189,14 +198,16 @@ async function startRunnerFor(accountId, getAdapter, options = {}) {
         if (deferredStarts.has(accountId)) {
           console.error(`[SessionRunnerRegistry] ALERT: ${accountId} still deferred after 2 hours`);
 
-          if (tradingModes) {
-            tradingModes.raiseCause({
-              causeKey: `session_open_deferred_alert:${accountId}`,
-              mode: 'halt',
-              sourceModule: 'session-runner-registry',
-              detail: `Account ${accountId} never connected after market open`,
-              clearCondition: 'Manual intervention'
-            });
+          // Escalate to session_never_started (scope/tier from registry SCHED-004)
+          if (enforcer) {
+            try {
+              enforcer.raiseModeCause('session_never_started', {
+                resource: accountId,
+                detail: `Account ${accountId} never connected after market open`
+              });
+            } catch (err) {
+              console.error(`[SessionRunnerRegistry] Failed to raise mode cause:`, err.message);
+            }
           }
         }
       }, DEFERRED_TIMEOUT_MS);

@@ -17,11 +17,12 @@
 
 const db = require('../core/db');
 const clock = require('../core/clock');
-const tradingModes = require('../safety/trading-modes');
+const enforcer = require('../triage/enforcer');
 
 // State keys for system_state table
 const ACCOUNT_STATE_KEY = 'account_state';
-const STALENESS_CAUSE_KEY = 'account_data_stale';
+// Cause key matches registry entry RECON-013
+const STALENESS_CAUSE_KEY = 'stale_account_data';
 
 // Default staleness threshold (60 seconds) - can be overridden by config
 let stalenessThresholdMs = 60000;
@@ -196,16 +197,13 @@ function checkStaleness() {
 
 /**
  * Raise a staleness cause to escalate to reduce_only mode.
+ * Scope and tier come from registry entry RECON-013.
  *
  * @param {string} reason - Why data is considered stale
  */
 function raiseStalenessCause(reason) {
-  tradingModes.raiseCause({
-    causeKey: STALENESS_CAUSE_KEY,
-    mode: 'reduce_only',
-    sourceModule: 'account-state',
-    detail: reason,
-    clearCondition: 'Fresh account data received from IBKR'
+  enforcer.raiseModeCause(STALENESS_CAUSE_KEY, {
+    detail: reason
   });
 }
 
@@ -213,8 +211,7 @@ function raiseStalenessCause(reason) {
  * Clear the staleness cause when fresh data arrives.
  */
 function clearStalenessCause() {
-  const { wasCleared } = tradingModes.clearCause({
-    causeKey: STALENESS_CAUSE_KEY,
+  const { wasCleared } = enforcer.clearModeCause(STALENESS_CAUSE_KEY, {
     clearedBy: 'system:account-state',
     reason: 'Fresh account data received'
   });

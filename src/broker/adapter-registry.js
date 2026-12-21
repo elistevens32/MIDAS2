@@ -227,7 +227,7 @@ function createAdapter(account) {
  */
 function createIBKRAdapter(account) {
   // Get or create the connection supervisor for this account
-  const ConnectionSupervisor = require('./connection-supervisor');
+  const { ConnectionSupervisor } = require('./connection-supervisor');
 
   let supervisor = supervisors.get(account.id);
   if (!supervisor) {
@@ -259,7 +259,7 @@ function createIBKRAdapter(account) {
      * Check if connected.
      */
     isConnected() {
-      return supervisor.isConnected();
+      return supervisor.isReady();
     },
 
     /**
@@ -383,8 +383,8 @@ function getRegistryStatus() {
     const supervisorStatus = supervisor.getStatus();
     status.supervisors.push({
       accountId,
-      connected: supervisorStatus.connected,
-      reconnecting: supervisorStatus.reconnecting,
+      connected: supervisorStatus.isReady,
+      reconnecting: supervisorStatus.reconnectAttempts > 0,
       disconnectsToday: supervisorStatus.disconnectsToday
     });
   }

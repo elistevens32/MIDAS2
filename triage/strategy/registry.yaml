@@ -1,0 +1,98 @@
+# Triage Registry: Strategy
+# Failure modes related to signal generation, TradingView/PineScript handoff, forward-test parity
+
+module: strategy
+failure_modes:
+
+  - id: STRAT-001
+    tier: 2
+    symptom: "Signal source returns invalid target value"
+    detection: "Signal target outside [-1.0, +1.0] range"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: STRAT-002
+    tier: 2
+    symptom: "Signal source throws exception"
+    detection: "Unhandled exception in signalSource.evaluate()"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: STRAT-003
+    tier: 2
+    symptom: "Context builder missing required data"
+    detection: "contextBuilder.build() returns incomplete context"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: STRAT-004
+    tier: 2
+    symptom: "Forward test diverges from backtest"
+    detection: "Signal differs from expected backtest signal for same bar"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands. Requires parity tracking."
+
+  - id: STRAT-005
+    tier: 1
+    symptom: "Pipeline evaluation timeout"
+    detection: "Pipeline evaluation exceeds configured timeout"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: STRAT-006
+    tier: 2
+    symptom: "Risk gate blocks unexpectedly"
+    detection: "riskGate.check() returns blocked without clear reason"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands."
+
+  - id: STRAT-007
+    tier: 2
+    symptom: "TradingView webhook payload invalid"
+    detection: "Webhook received but fails schema validation"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands. For future TradingView integration."
+
+  - id: STRAT-008
+    tier: 2
+    symptom: "TradingView webhook authentication failure"
+    detection: "Webhook missing or invalid auth token"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Response drafting blocked pending v2 execution path rebuild - do not proceed to Phase 2 for this entry until the rebuild lands. For future TradingView integration."
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # MODE CAUSES - Migrated from config/mode-causes.yaml (Phase 0.5)
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: STRAT-009
+    tier: 1
+    scope: account
+    symptom: "Strategy threw an unhandled error"
+    detection: "Unhandled exception in strategy execution"
+    response: |
+      1. Log error with stack trace
+      2. Alert (informational)
+      3. Continue with other strategies for this account
+    cause_key: strategy_error
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - error boundary needed in strategy execution loop"

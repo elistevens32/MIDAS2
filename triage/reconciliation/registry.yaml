@@ -1,0 +1,197 @@
+# Triage Registry: Reconciliation
+# Failure modes related to MIDAS's internal view vs. broker's actual view
+
+module: reconciliation
+failure_modes:
+
+  - id: RECON-001
+    tier: 2
+    symptom: "Position mismatch between MIDAS and broker"
+    detection: "Reconciliation task compares local position state to broker positions"
+    response: |
+      1. Halt new trading activity
+      2. Log detailed mismatch: symbol, local qty, broker qty
+      3. Alert with details
+      4. Manual resolution required
+    status: cataloged
+    last_tested: null
+    notes: "CRITICAL - must not trade if position state is unknown"
+
+  - id: RECON-002
+    tier: 2
+    symptom: "Order exists in broker but not in MIDAS"
+    detection: "reqOpenOrders returns order not in local tracking"
+    response: |
+      1. Log orphan order details
+      2. Determine if order should be cancelled or adopted
+      3. Alert for manual review
+    status: cataloged
+    last_tested: null
+    notes: "May happen after restart or reconnect"
+
+  - id: RECON-003
+    tier: 2
+    symptom: "Order exists in MIDAS but not in broker"
+    detection: "Local order tracking shows order broker doesn't know"
+    response: |
+      1. Log phantom order details
+      2. Mark order as unknown state
+      3. Alert for manual review
+    status: cataloged
+    last_tested: null
+    notes: "May indicate submission failure not properly tracked"
+
+  - id: RECON-004
+    tier: 2
+    symptom: "Fill not recorded in MIDAS"
+    detection: "Broker shows fill, MIDAS position doesn't reflect"
+    response: |
+      1. Log missed fill details
+      2. Update local state
+      3. Alert - indicates event handling gap
+    status: cataloged
+    last_tested: null
+    notes: "May indicate execDetails event was missed"
+
+  - id: RECON-005
+    tier: 1
+    symptom: "Order status mismatch"
+    detection: "Local order status differs from broker orderStatus"
+    response: |
+      1. Log status discrepancy
+      2. Update local to match broker
+    status: cataloged
+    last_tested: null
+    notes: "May be transient during order lifecycle"
+
+  - id: RECON-006
+    tier: 2
+    symptom: "Cash balance mismatch"
+    detection: "Local cash tracking differs from accountSummary"
+    response: |
+      1. Log discrepancy
+      2. Use broker value as source of truth
+      3. Investigate cause
+    status: cataloged
+    last_tested: null
+    notes: "May affect position sizing if significant"
+
+  - id: RECON-007
+    tier: 1
+    symptom: "nextValidId lower than expected after reconnect"
+    detection: "New nextValidId < last used order ID"
+    response: |
+      1. Log warning
+      2. Use max(received, last_used + 1)
+    status: cataloged
+    last_tested: null
+    notes: "IBKR may reset nextValidId on Gateway restart"
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # MODE CAUSES - Migrated from config/mode-causes.yaml (Phase 0.5)
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: RECON-008
+    tier: 2
+    scope: account
+    symptom: "Genuine reconciliation break - position mismatch that cannot be explained"
+    detection: "src/safety/break-classifier.js classifies break as genuine"
+    response: |
+      1. Log break details with position discrepancy
+      2. raiseModeCause('genuine_reconciliation_break', { resource: accountId })
+      3. Block new positions until resolved
+    cause_key: genuine_reconciliation_break
+    ib_event: null
+    status: cataloged
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: |
+      SCOPE BUG FIXED: Was being raised with global scope (default).
+      Now account-scoped so paper break doesn't stop live trading.
+      Detection exists in break-classifier.js - needs scope fix.
+
+  - id: RECON-009
+    tier: 1
+    scope: account
+    symptom: "Position mismatch likely due to timing (expected to resolve)"
+    detection: "Position differs but within expected timing window"
+    response: |
+      1. Log timing mismatch
+      2. Alert (informational)
+      3. Retry reconciliation after delay
+    cause_key: position_mismatch_timing
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - timing window logic needed"
+
+  - id: RECON-010
+    tier: 1
+    scope: account
+    symptom: "Cash balance mismatch detected"
+    detection: "Local cash differs from broker accountSummary"
+    response: |
+      1. Log cash discrepancy
+      2. Alert (informational)
+      3. Use broker value as truth
+    cause_key: cash_mismatch
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - cash tracking needed"
+
+  - id: RECON-011
+    tier: 2
+    scope: account
+    symptom: "Fill data does not match expected order"
+    detection: "Fill received but order details don't match"
+    response: |
+      1. Log fill mismatch details
+      2. raiseModeCause('fill_mismatch', { resource: accountId })
+      3. Alert for manual review
+    cause_key: fill_mismatch
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - fill validation needed"
+
+  - id: RECON-012
+    tier: 2
+    scope: account
+    symptom: "Position exists without corresponding strategy instance"
+    detection: "Broker position has no matching MIDAS instance"
+    response: |
+      1. Log naked position details
+      2. raiseModeCause('naked_position', { resource: accountId })
+      3. Alert for manual review
+    cause_key: naked_position
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - position ownership tracking needed"
+
+  - id: RECON-013
+    tier: 2
+    scope: account
+    symptom: "Account data from broker is stale"
+    detection: "src/broker/account-state.js detects data age exceeds threshold"
+    response: |
+      1. Log staleness details
+      2. raiseModeCause('stale_account_data', { resource: accountId })
+      3. Block new positions for this account until fresh data
+    cause_key: stale_account_data
+    ib_event: null
+    status: cataloged
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "Detection exists in account-state.js - cause_key was account_data_stale, renamed"

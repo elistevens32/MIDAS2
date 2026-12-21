@@ -71,6 +71,26 @@ class StrategyChart {
         timeVisible: true,
         secondsVisible: false,
       },
+      localization: {
+        // Format times in ET (US market hours)
+        timeFormatter: (timestamp) => {
+          const date = new Date(timestamp * 1000);
+          return date.toLocaleTimeString('en-US', {
+            timeZone: 'America/New_York',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false
+          });
+        },
+        dateFormatter: (timestamp) => {
+          const date = new Date(timestamp * 1000);
+          return date.toLocaleDateString('en-US', {
+            timeZone: 'America/New_York',
+            month: 'short',
+            day: 'numeric'
+          });
+        },
+      },
       handleScale: {
         axisPressedMouseMove: true,
       },
@@ -90,15 +110,19 @@ class StrategyChart {
       wickDownColor: '#ef5350',
     });
 
-    // Create volume series
+    // Create volume series with its own price scale
     this.volumeSeries = this.chart.addHistogramSeries({
       color: '#26a69a',
       priceFormat: {
         type: 'volume',
       },
-      priceScaleId: '',
+      priceScaleId: 'volume',  // Separate scale for volume
+    });
+
+    // Configure the volume price scale
+    this.chart.priceScale('volume').applyOptions({
       scaleMargins: {
-        top: 0.8,
+        top: 0.8,  // Volume takes bottom 20% of chart
         bottom: 0,
       },
     });

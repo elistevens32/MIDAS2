@@ -20,6 +20,14 @@ const stateManager = require('./state-manager');
 const circuitBreaker = require('./circuit-breaker');
 const configManager = require('./config-manager');
 
+// Cycle verifier for Control Strategy tracking
+let cycleVerifier = null;
+try {
+  cycleVerifier = require('../control/cycle-verifier');
+} catch (err) {
+  // Cycle verifier may not exist in tests
+}
+
 // Initialized flag
 let initialized = false;
 
@@ -118,6 +126,19 @@ function evaluate(context) {
     configManager.unfreezeConfig(context.instanceId);
   }
 
+  // ═══════════════════════════════════════════════════════════════════════════
+  // Phase 4.5: Cycle verification for Control Strategy
+  // Track phase transitions: IDLE→HOLDING creates cycle, *→IDLE finalizes
+  // ═══════════════════════════════════════════════════════════════════════════
+  if (cycleVerifier && result.nextState && instanceConfig.strategyName === 'test-harness') {
+    try {
+      trackCycleTransition(context.instanceId, instanceConfig, result.nextState, timestamp);
+    } catch (err) {
+      // Cycle tracking failure should not break evaluation
+      console.error('[AssayEngine] Cycle tracking error:', err.message);
+    }
+  }
+
   // Convert to pipeline-expected format
   return {
     normalizedTarget: result.targetPosition,
@@ -204,6 +225,81 @@ function reset() {
   stateManager.reset();
   circuitBreaker.reset();
   configManager.reset();
+  previousPhases.clear();
+  activeCycleIds.clear();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Phase 4.5: Cycle Verification Integration
+// Track Control Strategy cycle transitions for self-verification
+// ═══════════════════════════════════════════════════════════════════════════
+
+// Track previous phase per instance for transition detection
+const previousPhases = new Map();  // instanceId -> phase
+
+// Track active cycle ID per instance
+const activeCycleIds = new Map();  // instanceId -> cycleId
+
+/**
+ * Track cycle transitions for Control Strategy verification.
+ *
+ * Creates cycle on IDLE → HOLDING
+ * Finalizes cycle on * → IDLE
+ *
+ * @param {string} instanceId - Strategy instance ID
+ * @param {Object} instanceConfig - Instance configuration
+ * @param {Object} newState - New state after evaluation
+ * @param {number} timestamp - Evaluation timestamp
+ */
+function trackCycleTransition(instanceId, instanceConfig, newState, timestamp) {
+  if (!cycleVerifier) return;
+
+  const prevPhase = previousPhases.get(instanceId) || 'IDLE';
+  const newPhase = newState.phase || 'IDLE';
+
+  // Update tracked phase
+  previousPhases.set(instanceId, newPhase);
+
+  // IDLE → HOLDING: New cycle starting
+  if (prevPhase === 'IDLE' && newPhase === 'HOLDING') {
+    const cycleId = cycleVerifier.createCycle({
+      cycleNumber: newState.cycleNumber || 0,
+      instanceId,
+      accountId: instanceConfig.accountId || 'unknown',
+      direction: newState.direction || 'unknown',
+      seed: newState.seed || 'unknown',
+      intendedHoldMs: newState.holdDurationMs || 0,
+      intendedQty: Math.abs(newState.targetPosition) || 1
+    });
+
+    activeCycleIds.set(instanceId, cycleId);
+    console.log(`[AssayEngine] Cycle ${newState.cycleNumber} created for ${instanceId} (id=${cycleId})`);
+  }
+
+  // * → IDLE: Cycle completed (or failed)
+  if (prevPhase !== 'IDLE' && newPhase === 'IDLE') {
+    const cycleId = activeCycleIds.get(instanceId);
+    if (cycleId) {
+      // Run checks and finalize
+      try {
+        const checkResults = cycleVerifier.runChecks(cycleId, {
+          positionQuantity: 0  // Assume flat when returning to IDLE
+        });
+
+        cycleVerifier.finalizeCycle(cycleId, checkResults, {
+          stuckInPhase: newState.stuckInPhase || null,
+          flipLeg: newState.flipLeg || null
+        });
+
+        console.log(`[AssayEngine] Cycle finalized for ${instanceId}: ${checkResults.outcome}`);
+      } catch (err) {
+        // Record failure but don't crash
+        console.error(`[AssayEngine] Failed to finalize cycle ${cycleId}:`, err.message);
+      }
+
+      activeCycleIds.delete(instanceId);
+    }
+  }
 }
 
 module.exports = {

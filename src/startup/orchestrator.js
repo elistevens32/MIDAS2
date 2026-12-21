@@ -32,7 +32,7 @@ const { createIBKRProvider } = require('../broker/ibkr-session-provider');
 const { wireMarketDataHandlers } = require('./wire-event-handlers');
 const bell = require('../scheduler/bell');
 const { startScheduler, stopScheduler } = require('./start-scheduler');
-const tradingModes = require('../safety/trading-modes');
+const enforcer = require('../triage/enforcer');
 const clock = require('../core/clock');
 
 // Connection timeout
@@ -193,12 +193,10 @@ async function startup(options = {}) {
           expectedReturn: restartWindow.endsAt
         });
 
-        tradingModes.raiseCause({
-          causeKey: 'startup:gateway_restart',
-          mode: 'reduce_only',
-          sourceModule: 'orchestrator',
-          detail: `Gateway restart in progress (${restartWindow.type})`,
-          clearCondition: 'Gateway returns from restart'
+        // Use gateway_restart cause (CONN-035)
+        enforcer.raiseModeCause('gateway_restart', {
+          resource: 'startup',
+          detail: `Gateway restart in progress (${restartWindow.type})`
         });
       } else {
         // Check for dialog-blocked condition
@@ -220,12 +218,9 @@ async function startup(options = {}) {
             diagnostic: 'TCP connected but API readiness never received. Check AcceptNonBrokerageAccountWarning.'
           });
 
-          tradingModes.raiseCause({
-            causeKey: 'startup:dialog_blocked',
-            mode: 'reduce_only',
-            sourceModule: 'orchestrator',
-            detail: 'Gateway connected at TCP level but API not ready. Check AcceptNonBrokerageAccountWarning.',
-            clearCondition: 'Dismiss Gateway dialog and reconnect'
+          // Use startup_dialog_blocked cause (CONN-039)
+          enforcer.raiseModeCause('startup_dialog_blocked', {
+            detail: 'Gateway connected at TCP level but API not ready. Check AcceptNonBrokerageAccountWarning.'
           });
         } else {
           // Genuine connection failure
@@ -236,12 +231,10 @@ async function startup(options = {}) {
             diagnostic: 'No IBKR connections ready at startup'
           });
 
-          tradingModes.raiseCause({
-            causeKey: 'startup:no_connections',
-            mode: 'reduce_only',
-            sourceModule: 'orchestrator',
-            detail: 'No IBKR connections ready at startup',
-            clearCondition: 'At least one connection reaches ready'
+          // Use gateway_unavailable cause (CONN-005)
+          enforcer.raiseModeCause('gateway_unavailable', {
+            resource: 'startup',
+            detail: 'No IBKR connections ready at startup'
           });
         }
       }

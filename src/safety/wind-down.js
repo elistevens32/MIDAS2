@@ -19,7 +19,10 @@
 
 const db = require('../core/db');
 const clock = require('../core/clock');
-const tradingModes = require('./trading-modes');
+const enforcer = require('../triage/enforcer');
+
+// Cause key for wind-down mode (matches registry CONN-040)
+const WIND_DOWN_CAUSE_KEY = 'wind_down_active';
 
 // Default grace period in milliseconds (30 minutes)
 const DEFAULT_GRACE_PERIOD_MS = 30 * 60 * 1000;
@@ -137,13 +140,9 @@ function initiate({ initiatedBy, gracePeriodMs = DEFAULT_GRACE_PERIOD_MS }) {
   // Count current open positions
   const positionsAtStart = countOpenPositions();
 
-  // Raise wind_down mode cause
-  tradingModes.raiseCause({
-    causeKey: 'wind_down:active',
-    mode: 'wind_down',
-    sourceModule: 'wind-down',
-    detail: `Wind-down initiated by ${initiatedBy}`,
-    clearCondition: 'Wind-down cancelled or completed'
+  // Raise wind_down mode cause (scope/tier from registry CONN-040)
+  enforcer.raiseModeCause(WIND_DOWN_CAUSE_KEY, {
+    detail: `Wind-down initiated by ${initiatedBy}`
   });
 
   const state = {
@@ -216,8 +215,7 @@ function cancel({ cancelledBy, reason }) {
   const now = clock.now();
 
   // Clear the wind_down cause
-  tradingModes.clearCause({
-    causeKey: 'wind_down:active',
+  enforcer.clearModeCause(WIND_DOWN_CAUSE_KEY, {
     clearedBy: cancelledBy,
     reason
   });
@@ -361,8 +359,7 @@ function complete({ completedBy }) {
   const now = clock.now();
 
   // Clear the wind_down cause
-  tradingModes.clearCause({
-    causeKey: 'wind_down:active',
+  enforcer.clearModeCause(WIND_DOWN_CAUSE_KEY, {
     clearedBy: completedBy,
     reason: 'All positions closed'
   });

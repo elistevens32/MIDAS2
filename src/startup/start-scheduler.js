@@ -21,6 +21,7 @@ const bell = require('../scheduler/bell');
 const recurringTasks = require('../scheduler/recurring-tasks');
 const { createIBKRProvider } = require('../broker/ibkr-session-provider');
 const handlers = require('../scheduler/handlers');
+const sessionHandlers = require('../scheduler/handlers/session');
 const db = require('../core/db');
 const clock = require('../core/clock');
 const eventLog = require('../core/event-log');
@@ -176,7 +177,20 @@ async function startScheduler(options = {}) {
   const stats = getStats();
   console.log(`[STARTUP] Registered ${stats.tier1Count} TIER 1 handlers, ${stats.tier2Count} TIER 2 handlers`);
 
-  // 3. Set mode escalation callback for reduce_only policy
+  // 3. Register missed transition recovery handler
+  phaseEvents.on('phase:initial', async (context) => {
+    try {
+      await sessionHandlers.handleMissedTransition(context);
+    } catch (err) {
+      console.error('[STARTUP] Missed transition recovery failed:', err.message);
+      eventLog.logEvent('missed_transition_recovery_error', 'scheduler', {
+        error: err.message
+      });
+    }
+  });
+  console.log('[STARTUP] Missed transition recovery handler registered');
+
+  // 4. Set mode escalation callback for reduce_only policy
   recurringTasks.setModeEscalationCallback(async (cause) => {
     console.warn(`[SCHEDULER] Mode escalation: ${cause.reason}`);
 
@@ -194,10 +208,10 @@ async function startScheduler(options = {}) {
     // });
   });
 
-  // 4. Initialize next_run_at for tasks that don't have one
+  // 5. Initialize next_run_at for tasks that don't have one
   // (This is handled by recurring-tasks.js when evaluating)
 
-  // 5. Start the tick loop
+  // 6. Start the tick loop
   scheduler.start({
     onTick: async ({ timestamp, tickNumber }) => {
       // Evaluate phase

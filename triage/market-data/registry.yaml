@@ -1,0 +1,345 @@
+# Triage Registry: Market Data
+# Failure modes related to quote/price feed staleness, gaps, bad ticks
+
+module: market-data
+failure_modes:
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # HANDLED - Market data codes with existing handling
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: MKTD-001
+    tier: 2
+    scope: global
+    symptom: "Market data type is DELAYED, not LIVE"
+    detection: "market-data-gate.js checks marketDataType event"
+    ib_event: "EventName.marketDataType"
+    response: |
+      Current handling:
+      1. Gate blocks if type != 1 (LIVE)
+      2. Raises mode cause
+    cause_key: market_data_delayed
+    status: response_drafted
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "See MODULE_HOOKUP Phase 0.5.3 for fix - needs continuous check"
+
+  - id: MKTD-002
+    tier: 2
+    scope: symbol
+    symptom: "Incomplete snapshot quote (missing bid/ask/last)"
+    detection: "snapshot-quote.js hasAllPrices check"
+    ib_event: "EventName.tickPrice"
+    response: |
+      Current handling:
+      1. isValidForOrders() returns false
+      2. Names which tick is missing
+    cause_key: incomplete_quote
+    status: response_drafted
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "See MODULE_HOOKUP Phase 0.5.2 - bracket-pricer.js doesn't check hasAllPrices"
+
+  - id: MKTD-003
+    tier: 2
+    scope: symbol
+    symptom: "Bar subscription requested but never streaming"
+    detection: "session-runner.js - no first bar received within timeout"
+    ib_event: "EventName.realtimeBar"
+    response: ""
+    cause_key: bar_subscription_timeout
+    status: cataloged
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "See MODULE_HOOKUP Phase 0.5.4 - subscription confirmation not implemented"
+
+  - id: MKTD-004
+    tier: 2
+    scope: symbol
+    symptom: "Quote staleness exceeds threshold"
+    detection: "snapshot-quote.js age check in isValidForOrders()"
+    ib_event: "EventName.tickPrice"
+    response: |
+      Current handling:
+      1. Age checked against configured stale threshold
+      2. Returns invalid if too old
+    cause_key: stale_quote
+    status: response_drafted
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: ""
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # IBKR ERROR CODES - Market data related
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: MKTD-005
+    tier: 2
+    scope: symbol
+    symptom: "Not subscribed to requested market data (code 354)"
+    detection: "message-classifier.js: MessageClass.MARKET_CLOSED"
+    ib_event: "EventName.error:354"
+    response: ""
+    cause_key: market_data_not_subscribed
+    status: cataloged
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "May indicate permissions issue, not just market closed"
+
+  - id: MKTD-006
+    tier: 1
+    scope: symbol
+    symptom: "No historical data for this contract (code 366)"
+    detection: "message-classifier.js: MessageClass.MARKET_CLOSED"
+    ib_event: "EventName.error:366"
+    response: "Log - may be expected for new contracts"
+    cause_key: null
+    status: cataloged
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: ""
+
+  - id: MKTD-007
+    tier: 2
+    scope: symbol
+    symptom: "Part of requested market data is not subscribed (code 10090)"
+    ib_event: "EventName.error:10090"
+    detection: "message-classifier.js: MessageClass.PERMISSION_ERROR"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Indicates missing market data subscription for symbol"
+
+  - id: MKTD-008
+    tier: 2
+    symptom: "Requested market data is not subscribed, delayed data not enabled (code 10186)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "IBKR docs: Need to enable delayed data or subscribe to market data"
+
+  - id: MKTD-009
+    tier: 2
+    symptom: "No market data during competing session (code 10197)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "IBKR docs: Another session consuming market data lines"
+
+  - id: MKTD-010
+    tier: 2
+    symptom: "Bust event occurred, current subscription is deactivated (code 10225)"
+    detection: "Not currently handled - unknown code triggers ALERT"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "IBKR docs: Trade bust - need to resubscribe"
+
+  - id: MKTD-011
+    tier: 1
+    symptom: "HMDS query returned no data (code 166)"
+    detection: "message-classifier.js: MessageClass.RATE_LIMITED"
+    response: "Log warning - may be expected for thin markets"
+    status: tested
+    last_tested: 2026-09-01
+    notes: ""
+
+  - id: MKTD-012
+    tier: 1
+    symptom: "Cross Side Warning (code 2137)"
+    detection: "message-classifier.js: MessageClass.DATA_DELAYED"
+    response: "Log warning"
+    status: tested
+    last_tested: 2026-09-01
+    notes: ""
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # DATA QUALITY
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: MKTD-013
+    tier: 2
+    symptom: "Bad tick - price outside reasonable range"
+    detection: "Price differs from last by > configured threshold"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "Need tick validation logic"
+
+  - id: MKTD-014
+    tier: 2
+    symptom: "Bar gap - missing bars in sequence"
+    detection: "Bar timestamp gap > expected bar period"
+    response: ""
+    status: cataloged
+    last_tested: null
+    notes: "May need backfill trigger"
+
+  - id: MKTD-015
+    tier: 1
+    symptom: "Duplicate bar received"
+    detection: "Bar with same timestamp already processed"
+    response: "Ignore duplicate"
+    status: cataloged
+    last_tested: null
+    notes: ""
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # MODE CAUSES - Migrated from config/mode-causes.yaml (Phase 0.5)
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: MKTD-016
+    tier: 2
+    scope: global
+    symptom: "Market data feed is stale or unavailable"
+    detection: "All symbols showing stale data beyond threshold"
+    response: |
+      1. Log feed staleness
+      2. raiseModeCause('stale_market_data')
+      3. Block all new positions until fresh data
+    cause_key: stale_market_data
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: |
+      DIFFERENT from stale_quote (symbol-scoped). This is for feed-level
+      staleness affecting all symbols. No detection exists.
+
+  - id: MKTD-017
+    tier: 1
+    scope: global
+    symptom: "Gap detected in market data sequence"
+    detection: "Sequence gap in tick or bar data"
+    response: |
+      1. Log gap details
+      2. Alert (informational)
+      3. May trigger backfill
+    cause_key: market_data_gap
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - sequence tracking needed"
+
+  - id: MKTD-018
+    tier: 2
+    scope: symbol
+    symptom: "Bar data correction detected for symbol"
+    detection: "Historical bar differs from previously received bar"
+    response: |
+      1. Log correction details
+      2. raiseModeCause('bar_correction', { resource: symbol })
+      3. Block trading for affected symbol
+    cause_key: bar_correction
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - bar history comparison needed"
+
+  - id: MKTD-019
+    tier: 2
+    scope: symbol
+    symptom: "Split/dividend adjustment divergence detected"
+    detection: "Price adjustment doesn't match expected factor"
+    response: |
+      1. Log adjustment divergence
+      2. raiseModeCause('adjustment_divergence', { resource: symbol })
+      3. Block trading for affected symbol
+    cause_key: adjustment_divergence
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - corporate action tracking needed"
+
+  - id: MKTD-020
+    tier: 2
+    scope: symbol
+    symptom: "Symbol trading halted by exchange"
+    detection: "Trading halt notification received"
+    response: |
+      1. Log halt notification
+      2. raiseModeCause('symbol_halted', { resource: symbol })
+      3. Block trading for affected symbol
+    cause_key: symbol_halted
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "No detection exists - halt status tracking needed"
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # STALENESS/BACKFILL PLANNED - Detection points land with backfill/staleness integration
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  - id: MKTD-021
+    tier: 2
+    scope: symbol
+    symptom: "N backfill restarts within M minutes for one symbol"
+    detection: "restart-loop guard in backfill.js recordRestart()"
+    response: |
+      1. Log restart loop escalation with symbol
+      2. raiseModeCause('restart_loop', { resource: symbol })
+      3. Block new backfill requests for affected symbol
+    cause_key: restart_loop
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: |
+      Detection point lands with backfill integration. Guard prevents
+      hammering IBKR pacing limits on repeated restart.
+
+  - id: MKTD-022
+    tier: 2
+    scope: symbol
+    symptom: "N consecutive evaluations skipped for a symbol set"
+    detection: "staleness monitor in staleness.js checkMultiSymbolSync()"
+    response: |
+      1. Log skip count and missing symbols
+      2. raiseModeCause('consecutive_evaluation_skips', { resource: symbolSet })
+      3. Alert - evaluation pipeline not running for affected symbols
+    cause_key: consecutive_evaluation_skips
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: |
+      A silently degraded feed looks identical to a quiet market.
+      Detection lands with staleness integration.
+
+  - id: MKTD-023
+    tier: 2
+    scope: global
+    symptom: "No bars received across ALL symbols beyond threshold"
+    detection: "staleness monitor in staleness.js detectFeedDeath()"
+    response: |
+      1. Log feed death with stale symbol list
+      2. raiseModeCause('feed_death')
+      3. Critical alert - no market data arriving
+    cause_key: feed_death
+    ib_event: null
+    status: planned
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: |
+      Distinct from stale_quote (per-symbol) and market_data_delayed
+      (type degradation). Feed death is total.

@@ -1,0 +1,5 @@
+# Triage Registry: Tripwire
+# Failure modes related to Standing Constraint violations, invariant breaches
+
+module: tripwire
+failure_modes: []

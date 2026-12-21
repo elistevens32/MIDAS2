@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Session Handlers - Phase 1 TIER 1 + TIER 2 + Phase 3/4 Wiring
+ * Session Handlers - Phase 1 TIER 1 + TIER 2 + Phase 3/4/4.5 Wiring
  *
  * Handlers for session lifecycle: open, close, warnings, and pre-open checks.
  *
@@ -16,7 +16,12 @@
  * Phase 4 Addition:
  * - sessionOpen starts session runners (real-time 5-second bars)
  * - Uses session-runner-registry for per-account runner management
- * - MIDAS_NO_TRADE remains active (observation only)
+ *
+ * Phase 4.5 Addition:
+ * - ALL SEVEN pipeline stages wired with REAL implementations
+ * - MIDAS_NO_TRADE blocks at adapter boundary (no actual submission)
+ * - Real order manager journals and generates client order IDs
+ * - Safety: MIDAS_NO_TRADE rejects, journal cleanup, no orphaned reservations
  */
 
 const clock = require('../../core/clock');
@@ -25,6 +30,8 @@ const eventLog = require('../../core/event-log');
 const subscriptionManager = require('../../data/subscription-manager');
 const { wireMarketDataHandlers, isWired } = require('../../startup/wire-event-handlers');
 const sessionRunnerRegistry = require('../../trading/session-runner-registry');
+const pipelineFactory = require('../../startup/pipeline-factory');
+const orderManager = require('../../orders/order-manager');
 
 // Track which accounts have been initialized for subscriptions
 const initializedAccounts = new Set();
@@ -124,15 +131,34 @@ async function sessionOpen(context) {
   console.log(`[SESSION] Subscriptions complete - ${totalSubscriptions} new subscriptions across ${accounts.length} accounts`);
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // Phase 4: Start session runners for real-time 5-second bars
+  // Phase 4.5: Start session runners with REAL pipeline
+  // ALL SEVEN STAGES wired with real implementations.
+  // MIDAS_NO_TRADE blocks at adapter boundary - no actual orders submitted.
   // ═══════════════════════════════════════════════════════════════════════════
 
   try {
     // Create session runners if not already created
     if (!sessionRunnersCreated) {
+      // Get enabled strategy instances for pipeline creation
+      // Phase 4.5 Stage 1: Only harness-SPY should be enabled
+      const enabledInstances = db.query(`
+        SELECT id, account_id FROM strategy_instances WHERE enabled = 1
+      `);
+
+      // Create pipeline for the first enabled instance
+      // NOTE: For multi-instance support, this would need refactoring.
+      // Phase 4.5 Stage 1 assumes ONE enabled instance (harness-SPY).
+      let pipeline = null;
+      if (enabledInstances.length > 0) {
+        pipeline = pipelineFactory.createPipeline(enabledInstances[0].id);
+        console.log(`[SESSION] Created pipeline for instance: ${enabledInstances[0].id}`);
+      } else {
+        console.warn('[SESSION] No enabled instances - pipeline will be null');
+      }
+
       sessionRunnerRegistry.createSessionRunners(accounts, {
-        pipeline: null,      // Phase 4: No pipeline yet
-        orderManager: null   // Phase 4: No order manager yet
+        pipeline,           // REAL pipeline with all 7 stages
+        orderManager        // REAL order manager (blocked by MIDAS_NO_TRADE)
       });
       sessionRunnersCreated = true;
     }
@@ -385,9 +411,67 @@ async function sessionCloseWarning(context) {
   // Future: stop new entries, allow only exits
 }
 
+/**
+ * Handle missed transition recovery.
+ *
+ * Called on startup when phase:initial fires with missedTransition=true.
+ * If we missed the session open transition and are now in market hours,
+ * we need to start subscriptions and session runners.
+ *
+ * REQUIREMENTS:
+ * - Idempotent: Running twice has no side effects (check if already started)
+ * - Per-account scope: One account failing doesn't block others
+ * - Late-session boundary: Don't start if < 30 min to close (no new cycles)
+ *
+ * @param {Object} context - Phase initial context
+ * @param {boolean} context.missedTransition - Whether a transition was missed
+ * @param {string} context.phase - Current phase
+ * @param {Object} context.session - Session info with minutesToClose
+ * @param {number} context.timestamp - Current timestamp
+ */
+async function handleMissedTransition(context) {
+  const { missedTransition, phase, session, timestamp } = context;
+
+  // Only act if we missed a transition
+  if (!missedTransition) {
+    console.log('[SESSION] No missed transition - no recovery needed');
+    return;
+  }
+
+  // Only recover during market hours phases
+  const marketHoursPhases = ['openingDrive', 'regularHours', 'closing'];
+  if (!marketHoursPhases.includes(phase)) {
+    console.log(`[SESSION] Missed transition, but phase ${phase} is not market hours - no recovery`);
+    return;
+  }
+
+  // Late-session boundary: Don't start new cycles if < 30 min to close
+  const LATE_SESSION_THRESHOLD_MIN = 30;
+  if (session && session.minutesToClose < LATE_SESSION_THRESHOLD_MIN) {
+    console.warn(`[SESSION] Missed transition but only ${session.minutesToClose} min to close - skipping recovery`);
+    eventLog.logEvent('missed_transition_skipped', 'scheduler', {
+      phase,
+      reason: 'late_session',
+      minutesToClose: session.minutesToClose
+    });
+    return;
+  }
+
+  console.log('[SESSION] Missed transition recovery: Starting session open sequence');
+  eventLog.logEvent('missed_transition_recovery', 'scheduler', {
+    phase,
+    minutesToClose: session?.minutesToClose,
+    timestamp
+  });
+
+  // Call session open with idempotency (it checks initializedAccounts)
+  await sessionOpen({ timestamp });
+}
+
 module.exports = {
   sessionOpen,
   sessionClose,
   sessionCloseWarning,
-  preopenCheck
+  preopenCheck,
+  handleMissedTransition
 };

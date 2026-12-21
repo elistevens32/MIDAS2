@@ -19,7 +19,7 @@
 
 const db = require('../core/db');
 const clock = require('../core/clock');
-const tradingModes = require('../safety/trading-modes');
+const enforcer = require('../triage/enforcer');
 
 /**
  * Error thrown when routing assertion fails.
@@ -252,17 +252,12 @@ function handleFailure(error) {
  * Raise a global mode cause for routing violation.
  *
  * A routing violation is ALWAYS global because it indicates a MIDAS defect.
+ * Scope and tier come from registry entry EXEC-036.
  */
 function raiseGlobalCause(error) {
-  const causeKey = `routing_violation:${error.details.orderId || 'unknown'}`;
-
   try {
-    tradingModes.raiseCause({
-      causeKey,
-      mode: 'reduce_only', // Don't open new positions until fixed
-      sourceModule: 'routing-assertion',
-      clearCondition: 'Manual review required - routing violation detected',
-      scope: 'global',
+    enforcer.raiseModeCause('routing_violation', {
+      resource: error.details.orderId || 'unknown',
       detail: JSON.stringify(error.details)
     });
   } catch (causeError) {

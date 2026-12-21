@@ -1,0 +1,110 @@
+# Triage Registry: Persistence
+# Failure modes related to Redis state, SQLite, write failures, stale reads, restart recovery
+
+module: persistence
+failure_modes:
+
+  - id: PERS-001
+    tier: 2
+    symptom: "Redis connection lost"
+    detection: "Redis client emits error or disconnect event"
+    response: |
+      1. Halt trading (state unknown)
+      2. Attempt reconnect
+      3. If reconnect fails, alert and wait
+    status: cataloged
+    last_tested: null
+    notes: "State store depends on Redis for runtime state"
+
+  - id: PERS-002
+    tier: 2
+    symptom: "Redis write failure"
+    detection: "Redis SET/HSET returns error"
+    response: |
+      1. Log error with key and value
+      2. Retry once
+      3. If retry fails, halt and alert
+    status: cataloged
+    last_tested: null
+    notes: "Critical if writing halt state or position state"
+
+  - id: PERS-003
+    tier: 2
+    symptom: "Redis read returns stale data"
+    detection: "Read value older than expected TTL"
+    response: |
+      1. Log staleness
+      2. Refresh from source of truth
+    status: cataloged
+    last_tested: null
+    notes: "May indicate TTL misconfiguration"
+
+  - id: PERS-004
+    tier: 3
+    symptom: "SQLite database locked"
+    detection: "SQLITE_BUSY error on write"
+    response: |
+      1. Retry with backoff
+      2. If persistent, alert - may indicate runaway process
+    status: cataloged
+    last_tested: null
+    notes: "Should not happen in single-writer architecture"
+
+  - id: PERS-005
+    tier: 3
+    symptom: "SQLite database corrupted"
+    detection: "SQLITE_CORRUPT or integrity_check fails"
+    response: |
+      1. Full stop
+      2. Alert immediately
+      3. Manual recovery from backup
+    status: cataloged
+    last_tested: null
+    notes: "CRITICAL - requires manual intervention and data recovery"
+
+  - id: PERS-006
+    tier: 2
+    symptom: "Migration fails on startup"
+    detection: "Migration script throws error"
+    response: |
+      1. Fail startup fast
+      2. Log detailed error
+      3. Manual fix required
+    status: cataloged
+    last_tested: null
+    notes: ""
+
+  - id: PERS-007
+    tier: 2
+    symptom: "State recovery incomplete after restart"
+    detection: "Expected state not found in persistence layer"
+    response: |
+      1. Log missing state
+      2. Reconcile with broker
+      3. Alert if reconciliation fails
+    status: cataloged
+    last_tested: null
+    notes: ""
+
+  - id: PERS-008
+    tier: 1
+    symptom: "Journal write failure"
+    detection: "Decision journal INSERT fails"
+    response: |
+      1. Log error
+      2. Continue execution (journal is diagnostic, not critical path)
+    status: cataloged
+    last_tested: null
+    notes: "Journal failures should not block trading"
+
+  - id: PERS-009
+    tier: 2
+    symptom: "Bar storage write failure"
+    detection: "Bar INSERT fails"
+    response: |
+      1. Log error with bar details
+      2. Retry once
+      3. If persistent, alert - may indicate disk full
+    status: cataloged
+    last_tested: null
+    notes: "Lost bars affect strategy evaluation"
