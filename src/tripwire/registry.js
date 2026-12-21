@@ -18,6 +18,7 @@
  */
 
 const db = require('../core/db');
+const { accountForInstance } = require('../core/account-resolver');
 const clock = require('../core/clock');
 
 // Registered tripwire type handlers
@@ -89,11 +90,17 @@ function arm(tripwire) {
   }
 
   // Insert tripwire
+  const accountId = tripwire.accountId || accountForInstance(tripwire.instanceId);
+  if (!accountId) {
+    throw new Error(`Tripwire arm: no account_id for instance ${tripwire.instanceId}`);
+  }
+
   const result = db.run(`
     INSERT INTO tripwires (
-      position_id, instance_id, symbol, type, enforced_by, params, broker_order_id, armed_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      account_id, position_id, instance_id, symbol, type, enforced_by, params, broker_order_id, armed_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, [
+    accountId,
     tripwire.positionId,
     tripwire.instanceId,
     tripwire.symbol,

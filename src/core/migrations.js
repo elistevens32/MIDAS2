@@ -74,8 +74,32 @@ function getPendingMigrations(migrationsDir) {
     }));
 }
 
+/**
+ * Make simple one-line `ALTER TABLE t ADD COLUMN c ...;` statements idempotent.
+ *
+ * Only applies to migrations that carry the marker `-- @idempotent-add-column`.
+ * Lines adding a column that already exists are commented out, so the same
+ * migration works on a fresh database and on one built another way.
+ *
+ * @param {string} sql - UP section
+ * @param {string} content - Full migration file (for the marker)
+ * @returns {string} SQL to execute
+ */
+function applyIdempotentAddColumn(sql, content) {
+  if (!/--\s*@idempotent-add-column/.test(content)) return sql;
+
+  return sql.split('\n').map(line => {
+    const m = line.match(/^\s*ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+(\w+)\b[^;]*;\s*$/i);
+    if (!m) return line;
+    const [, table, column] = m;
+    const cols = db.query(`PRAGMA table_info(${table})`).map(c => c.name);
+    return cols.includes(column) ? `-- skipped (column exists): ${line.trim()}` : line;
+  }).join('\n');
+}
+
 function runMigrationUp(name, content) {
-  const { up } = parseMigration(content);
+  const parsed = parseMigration(content);
+  const up = parsed.up ? applyIdempotentAddColumn(parsed.up, content) : parsed.up;
   const checksum = calculateChecksum(content);
 
   if (!up) {
@@ -180,5 +204,6 @@ module.exports = {
   runMigrationUp,
   runMigrationDown,
   calculateChecksum,
+  applyIdempotentAddColumn,
   MIGRATIONS_TABLE
 };

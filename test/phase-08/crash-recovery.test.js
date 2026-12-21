@@ -239,7 +239,7 @@ test('getStatus returns comprehensive status', () => {
 
 test('completed journal entries are not detected as orphans', () => {
   // Create a completed entry
-  journal.journalBeforeSubmit({ clientOrderId: 'completed-1', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'completed-1', intent: {} });
   journal.confirmOutcome({ clientOrderId: 'completed-1', outcome: 'filled' });
 
   // Also seed a real orphan

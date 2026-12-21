@@ -19,6 +19,7 @@
 
 const db = require('../core/db');
 const clock = require('../core/clock');
+const { accountForInstance, accountForOrder } = require('../core/account-resolver');
 
 // Journal outcomes
 const OUTCOMES = Object.freeze({
@@ -49,7 +50,7 @@ const DEFAULT_RETENTION_DAYS = 90;
  * @param {Object} params.intent - Full order intent (action, quantity, type, etc.)
  * @returns {Object} Result with journal entry ID
  */
-function journalBeforeSubmit({ clientOrderId, intent }) {
+function journalBeforeSubmit({ clientOrderId, intent, accountId }) {
   if (!clientOrderId || typeof clientOrderId !== 'string') {
     throw new Error('clientOrderId is required');
   }
@@ -86,10 +87,15 @@ function journalBeforeSubmit({ clientOrderId, intent }) {
     };
   }
 
+  const resolvedAccountId = accountId || intent.accountId || accountForInstance(intent.instanceId);
+  if (!resolvedAccountId) {
+    throw new Error(`journalBeforeSubmit: accountId is required (clientOrderId=${clientOrderId})`);
+  }
+
   const result = db.run(`
-    INSERT INTO order_journal (client_order_id, intent, in_flight, submitted_at)
-    VALUES (?, ?, 1, ?)
-  `, [clientOrderId, intentJson, now]);
+    INSERT INTO order_journal (account_id, client_order_id, intent, in_flight, submitted_at)
+    VALUES (?, ?, ?, 1, ?)
+  `, [resolvedAccountId, clientOrderId, intentJson, now]);
 
   return {
     journalId: result.lastInsertRowid,
@@ -124,11 +130,16 @@ function confirmOutcome({ clientOrderId, outcome }) {
   );
 
   if (!existing) {
-    // Create entry if missing (for orders not journaled - e.g., imported)
+    // Create entry if missing (for orders not journaled - e.g., imported).
+    // The account comes from the order row; without one we cannot write.
+    const accountId = accountForOrder(clientOrderId);
+    if (!accountId) {
+      return { created: false, reason: 'unknown_account', inFlight: inFlight === 1 };
+    }
     db.run(`
-      INSERT INTO order_journal (client_order_id, intent, in_flight, submitted_at, confirmed_at, outcome)
-      VALUES (?, '{}', ?, ?, ?, ?)
-    `, [clientOrderId, inFlight, now, now, outcome]);
+      INSERT INTO order_journal (account_id, client_order_id, intent, in_flight, submitted_at, confirmed_at, outcome)
+      VALUES (?, ?, '{}', ?, ?, ?, ?)
+    `, [accountId, clientOrderId, inFlight, now, now, outcome]);
 
     return {
       created: true,

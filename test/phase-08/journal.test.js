@@ -49,7 +49,7 @@ function test(name, fn) {
 // ===========================================================================
 
 test('journalBeforeSubmit creates entry with in_flight=1', () => {
-  const result = journal.journalBeforeSubmit({
+  const result = journal.journalBeforeSubmit({ accountId: 'paper',
     clientOrderId: 'order-001',
     intent: {
       action: 'BUY',
@@ -72,7 +72,7 @@ test('journalBeforeSubmit stores intent as JSON', () => {
     symbol: 'SPY'
   };
 
-  journal.journalBeforeSubmit({
+  journal.journalBeforeSubmit({ accountId: 'paper',
     clientOrderId: 'order-002',
     intent
   });
@@ -84,12 +84,12 @@ test('journalBeforeSubmit stores intent as JSON', () => {
 test('journalBeforeSubmit is idempotent - same clientOrderId returns existing', () => {
   const intent = { action: 'BUY', quantity: 100 };
 
-  const result1 = journal.journalBeforeSubmit({
+  const result1 = journal.journalBeforeSubmit({ accountId: 'paper',
     clientOrderId: 'order-003',
     intent
   });
 
-  const result2 = journal.journalBeforeSubmit({
+  const result2 = journal.journalBeforeSubmit({ accountId: 'paper',
     clientOrderId: 'order-003',
     intent
   });
@@ -100,13 +100,13 @@ test('journalBeforeSubmit is idempotent - same clientOrderId returns existing', 
 
 test('journalBeforeSubmit requires clientOrderId', () => {
   assert.throws(() => {
-    journal.journalBeforeSubmit({ intent: {} });
+    journal.journalBeforeSubmit({ accountId: 'paper', intent: {} });
   }, /clientOrderId is required/);
 });
 
 test('journalBeforeSubmit requires intent', () => {
   assert.throws(() => {
-    journal.journalBeforeSubmit({ clientOrderId: 'test' });
+    journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'test' });
   }, /intent is required/);
 });
 
@@ -115,7 +115,7 @@ test('journalBeforeSubmit requires intent', () => {
 // ===========================================================================
 
 test('confirmOutcome updates entry with outcome', () => {
-  journal.journalBeforeSubmit({
+  journal.journalBeforeSubmit({ accountId: 'paper',
     clientOrderId: 'order-004',
     intent: { action: 'BUY' }
   });
@@ -131,7 +131,7 @@ test('confirmOutcome updates entry with outcome', () => {
 });
 
 test('confirmOutcome with terminal outcome sets in_flight=0', () => {
-  journal.journalBeforeSubmit({
+  journal.journalBeforeSubmit({ accountId: 'paper',
     clientOrderId: 'order-005',
     intent: { action: 'BUY' }
   });
@@ -155,7 +155,11 @@ test('confirmOutcome validates outcome values', () => {
   }, /Invalid outcome/);
 });
 
-test('confirmOutcome creates entry if missing', () => {
+test('confirmOutcome creates entry if missing (account taken from the order row)', () => {
+  db.run(`INSERT INTO strategy_instances (account_id, id, strategy_name, symbols, timeframes, category, params, enabled, created_at)
+          VALUES ('paper', 'orphan-inst', 's', '[]', '[]', 'dayTrade', '{}', 0, 1)`);
+  db.run(`INSERT INTO orders (account_id, id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, last_updated)
+          VALUES ('paper', 'order-orphan', 'order-orphan', 'orphan-inst', 'SPY', 756733, 'BUY', 1, 'MKT', 'DAY', 'submitted', 1)`);
   journal.confirmOutcome({
     clientOrderId: 'order-orphan',
     outcome: 'filled'
@@ -164,6 +168,16 @@ test('confirmOutcome creates entry if missing', () => {
   const entry = journal.getEntry('order-orphan');
   assert.ok(entry);
   assert.strictEqual(entry.outcome, 'filled');
+});
+
+test('confirmOutcome without journal entry or order row writes nothing', () => {
+  const result = journal.confirmOutcome({
+    clientOrderId: 'order-unknown',
+    outcome: 'filled'
+  });
+  assert.strictEqual(result.created, false);
+  assert.strictEqual(result.reason, 'unknown_account');
+  assert.strictEqual(journal.getEntry('order-unknown'), null);
 });
 
 // ===========================================================================
@@ -178,7 +192,7 @@ test('getEntry returns null for non-existent entry', () => {
 test('getEntry parses intent JSON', () => {
   const intent = { action: 'SELL', quantity: 50, symbol: 'QQQ' };
 
-  journal.journalBeforeSubmit({
+  journal.journalBeforeSubmit({ accountId: 'paper',
     clientOrderId: 'order-007',
     intent
   });
@@ -192,9 +206,9 @@ test('getEntry parses intent JSON', () => {
 // ===========================================================================
 
 test('getInFlight returns only in-flight entries', () => {
-  journal.journalBeforeSubmit({ clientOrderId: 'inflight-1', intent: {} });
-  journal.journalBeforeSubmit({ clientOrderId: 'inflight-2', intent: {} });
-  journal.journalBeforeSubmit({ clientOrderId: 'completed', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'inflight-1', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'inflight-2', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'completed', intent: {} });
 
   journal.confirmOutcome({ clientOrderId: 'completed', outcome: 'filled' });
 
@@ -206,9 +220,9 @@ test('getInFlight returns only in-flight entries', () => {
 });
 
 test('getInFlightCount returns correct count', () => {
-  journal.journalBeforeSubmit({ clientOrderId: 'count-1', intent: {} });
-  journal.journalBeforeSubmit({ clientOrderId: 'count-2', intent: {} });
-  journal.journalBeforeSubmit({ clientOrderId: 'count-3', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'count-1', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'count-2', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'count-3', intent: {} });
 
   assert.strictEqual(journal.getInFlightCount(), 3);
 
@@ -218,7 +232,7 @@ test('getInFlightCount returns correct count', () => {
 });
 
 test('isInFlight returns correct status', () => {
-  journal.journalBeforeSubmit({ clientOrderId: 'check-1', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'check-1', intent: {} });
 
   assert.strictEqual(journal.isInFlight('check-1'), true);
 
@@ -238,8 +252,8 @@ test('isInFlight returns false for non-existent entry', () => {
 test('replay: journaling same order twice has no effect', () => {
   const intent = { action: 'BUY', quantity: 100 };
 
-  journal.journalBeforeSubmit({ clientOrderId: 'replay-1', intent });
-  journal.journalBeforeSubmit({ clientOrderId: 'replay-1', intent });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'replay-1', intent });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'replay-1', intent });
 
   const entry = journal.getEntry('replay-1');
   assert.strictEqual(entry.inFlight, true);
@@ -248,7 +262,7 @@ test('replay: journaling same order twice has no effect', () => {
   journal.confirmOutcome({ clientOrderId: 'replay-1', outcome: 'filled' });
 
   // Try to re-journal - should return existing completed entry
-  const result = journal.journalBeforeSubmit({ clientOrderId: 'replay-1', intent });
+  const result = journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'replay-1', intent });
 
   assert.strictEqual(result.alreadyJournaled, true);
   assert.strictEqual(result.inFlight, false);
@@ -256,7 +270,7 @@ test('replay: journaling same order twice has no effect', () => {
 });
 
 test('replay: confirming same outcome twice is safe', () => {
-  journal.journalBeforeSubmit({ clientOrderId: 'replay-2', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'replay-2', intent: {} });
 
   journal.confirmOutcome({ clientOrderId: 'replay-2', outcome: 'submitted' });
   journal.confirmOutcome({ clientOrderId: 'replay-2', outcome: 'filled' });
@@ -272,7 +286,7 @@ test('replay: confirming same outcome twice is safe', () => {
 
 test('purgeOld removes old completed entries', () => {
   // Create old entry
-  journal.journalBeforeSubmit({ clientOrderId: 'old-1', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'old-1', intent: {} });
   journal.confirmOutcome({ clientOrderId: 'old-1', outcome: 'filled' });
 
   // Advance time past retention
@@ -286,7 +300,7 @@ test('purgeOld removes old completed entries', () => {
 
 test('purgeOld NEVER removes in-flight entries regardless of age', () => {
   // Create old in-flight entry
-  journal.journalBeforeSubmit({ clientOrderId: 'inflight-old', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'inflight-old', intent: {} });
 
   // Advance time way past retention
   clock.advanceTestTime(365 * 24 * 60 * 60 * 1000); // 1 year
@@ -301,7 +315,7 @@ test('purgeOld NEVER removes in-flight entries regardless of age', () => {
 });
 
 test('purgeOld preserves recent completed entries', () => {
-  journal.journalBeforeSubmit({ clientOrderId: 'recent-1', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'recent-1', intent: {} });
   journal.confirmOutcome({ clientOrderId: 'recent-1', outcome: 'filled' });
 
   // Small time advance
@@ -318,7 +332,7 @@ test('purgeOld preserves recent completed entries', () => {
 // ===========================================================================
 
 test('markUnknown marks in-flight entry as unknown', () => {
-  journal.journalBeforeSubmit({ clientOrderId: 'unknown-1', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'unknown-1', intent: {} });
 
   const result = journal.markUnknown({
     clientOrderId: 'unknown-1',
@@ -344,7 +358,7 @@ test('markUnknown does nothing for non-existent entry', () => {
 });
 
 test('markUnknown does nothing for already resolved entry', () => {
-  journal.journalBeforeSubmit({ clientOrderId: 'resolved-1', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'resolved-1', intent: {} });
   journal.confirmOutcome({ clientOrderId: 'resolved-1', outcome: 'filled' });
 
   const result = journal.markUnknown({
@@ -357,7 +371,7 @@ test('markUnknown does nothing for already resolved entry', () => {
 });
 
 test('resolveUnknown resolves ambiguous entry', () => {
-  journal.journalBeforeSubmit({ clientOrderId: 'resolve-1', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'resolve-1', intent: {} });
   journal.markUnknown({ clientOrderId: 'resolve-1', detail: 'Crash' });
 
   const result = journal.resolveUnknown({
@@ -389,10 +403,10 @@ test('resolveUnknown requires terminal outcome', () => {
 // ===========================================================================
 
 test('getStats returns correct statistics', () => {
-  journal.journalBeforeSubmit({ clientOrderId: 'stat-1', intent: {} });
-  journal.journalBeforeSubmit({ clientOrderId: 'stat-2', intent: {} });
-  journal.journalBeforeSubmit({ clientOrderId: 'stat-3', intent: {} });
-  journal.journalBeforeSubmit({ clientOrderId: 'stat-4', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'stat-1', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'stat-2', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'stat-3', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'stat-4', intent: {} });
 
   journal.confirmOutcome({ clientOrderId: 'stat-1', outcome: 'filled' });
   journal.confirmOutcome({ clientOrderId: 'stat-2', outcome: 'filled' });
@@ -414,11 +428,11 @@ test('getStats returns correct statistics', () => {
 // ===========================================================================
 
 test('getRecent returns entries in descending order', () => {
-  journal.journalBeforeSubmit({ clientOrderId: 'recent-a', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'recent-a', intent: {} });
   clock.advanceTestTime(1000);
-  journal.journalBeforeSubmit({ clientOrderId: 'recent-b', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'recent-b', intent: {} });
   clock.advanceTestTime(1000);
-  journal.journalBeforeSubmit({ clientOrderId: 'recent-c', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'recent-c', intent: {} });
 
   const recent = journal.getRecent({ limit: 10 });
 
@@ -428,8 +442,8 @@ test('getRecent returns entries in descending order', () => {
 });
 
 test('getRecent with inFlightOnly filters correctly', () => {
-  journal.journalBeforeSubmit({ clientOrderId: 'filter-1', intent: {} });
-  journal.journalBeforeSubmit({ clientOrderId: 'filter-2', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'filter-1', intent: {} });
+  journal.journalBeforeSubmit({ accountId: 'paper', clientOrderId: 'filter-2', intent: {} });
   journal.confirmOutcome({ clientOrderId: 'filter-1', outcome: 'filled' });
 
   const inFlightOnly = journal.getRecent({ inFlightOnly: true });
@@ -443,7 +457,7 @@ test('getRecent with inFlightOnly filters correctly', () => {
 // ===========================================================================
 
 test('journal entries persist across db reconnect', () => {
-  journal.journalBeforeSubmit({
+  journal.journalBeforeSubmit({ accountId: 'paper',
     clientOrderId: 'persist-1',
     intent: { action: 'BUY', quantity: 100 }
   });

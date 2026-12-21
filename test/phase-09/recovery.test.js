@@ -63,8 +63,8 @@ function setup() {
 
   // Insert test strategy instance
   db.run(`
-    INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, params, enabled, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO strategy_instances (account_id, id, strategy_name, symbols, timeframes, category, params, enabled, created_at)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['test-instance-1', 'hardcoded-test', 'AAPL', '1m', 'dayTrade', '{}', 1, clock.now()]);
 }
 
@@ -106,8 +106,8 @@ try {
 
   // Simulate: Journal entry written but broker never called
   db.run(`
-    INSERT INTO order_journal (client_order_id, intent, in_flight, submitted_at)
-    VALUES (?, ?, ?, ?)
+    INSERT INTO order_journal (account_id, client_order_id, intent, in_flight, submitted_at)
+    VALUES ('paper', ?, ?, ?, ?)
   `, ['MIDAS-entry-123', JSON.stringify({ action: 'BUY', quantity: 100 }), 1, now]);
 
   // Recovery: Find orphaned journal entries (in_flight=1, no confirmed_at, old submitted_at)
@@ -147,13 +147,13 @@ try {
 
   // Simulate: Journal written, order submitted to broker, but no ack received
   db.run(`
-    INSERT INTO order_journal (client_order_id, intent, in_flight, submitted_at)
-    VALUES (?, ?, ?, ?)
+    INSERT INTO order_journal (account_id, client_order_id, intent, in_flight, submitted_at)
+    VALUES ('paper', ?, ?, ?, ?)
   `, ['MIDAS-entry-456', JSON.stringify({ action: 'BUY', quantity: 100 }), 1, now]);
 
   db.run(`
-    INSERT INTO orders (id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, last_updated)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO orders (account_id, id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, last_updated)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['order-456', 'MIDAS-entry-456', 'test-instance-1', 'AAPL', 265598, 'BUY', 100, 'MKT', 'DAY', 'submitted', now]);
 
   // Recovery: Find submitted orders without ack
@@ -180,13 +180,13 @@ try {
 
   // Simulate: Order acknowledged by broker but crash before we processed ack
   db.run(`
-    INSERT INTO order_journal (client_order_id, intent, in_flight, submitted_at, confirmed_at, outcome)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO order_journal (account_id, client_order_id, intent, in_flight, submitted_at, confirmed_at, outcome)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?)
   `, ['MIDAS-entry-789', JSON.stringify({ action: 'BUY', quantity: 100 }), 1, now, now + 100, 'acknowledged']);
 
   db.run(`
-    INSERT INTO orders (id, client_order_id, perm_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, last_updated)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO orders (account_id, id, client_order_id, perm_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, last_updated)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['order-789', 'MIDAS-entry-789', 12345, 'test-instance-1', 'AAPL', 265598, 'BUY', 100, 'MKT', 'DAY', 'presubmitted', now]);
 
   // Recovery: Find orders with perm_id but still showing presubmitted
@@ -210,13 +210,13 @@ try {
 
   // Simulate: Order has partial fill, crash before full fill processed
   db.run(`
-    INSERT INTO orders (id, client_order_id, perm_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, filled_quantity, last_updated)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO orders (account_id, id, client_order_id, perm_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, filled_quantity, last_updated)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['order-partial', 'MIDAS-partial', 12346, 'test-instance-1', 'AAPL', 265598, 'BUY', 100, 'MKT', 'DAY', 'submitted', 50, now]);
 
   db.run(`
-    INSERT INTO fills (order_id, execution_id, quantity, price_cents, filled_at)
-    VALUES (?, ?, ?, ?, ?)
+    INSERT INTO fills (account_id, order_id, execution_id, quantity, price_cents, filled_at)
+    VALUES ('paper', ?, ?, ?, ?, ?)
   `, ['order-partial', 'exec-1', 50, 15000, now]);
 
   // Recovery: Find partially filled orders
@@ -246,13 +246,13 @@ try {
 
   // Simulate: Order fully filled but position not yet updated
   db.run(`
-    INSERT INTO orders (id, client_order_id, perm_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, filled_quantity, avg_fill_price_cents, last_updated)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO orders (account_id, id, client_order_id, perm_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, filled_quantity, avg_fill_price_cents, last_updated)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['order-filled', 'MIDAS-filled', 12347, 'test-instance-1', 'AAPL', 265598, 'BUY', 100, 'MKT', 'DAY', 'filled', 100, 15000, now]);
 
   db.run(`
-    INSERT INTO fills (order_id, execution_id, quantity, price_cents, filled_at)
-    VALUES (?, ?, ?, ?, ?)
+    INSERT INTO fills (account_id, order_id, execution_id, quantity, price_cents, filled_at)
+    VALUES ('paper', ?, ?, ?, ?, ?)
   `, ['order-filled', 'exec-2', 100, 15000, now]);
 
   // No position record yet - this is the inconsistency
@@ -290,8 +290,8 @@ try {
 
   // Simulate: Position exists but no tripwire armed
   db.run(`
-    INSERT INTO positions (instance_id, symbol, con_id, quantity, avg_entry_cents, opened_at)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO positions (account_id, instance_id, symbol, con_id, quantity, avg_entry_cents, opened_at)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?)
   `, ['test-instance-1', 'AAPL', 265598, 100, 15000, now]);
 
   // No tripwire record - this is the inconsistency
@@ -326,13 +326,13 @@ try {
 
   // Simulate: Position and tripwire exist, but decision log incomplete
   const posResult = db.run(`
-    INSERT INTO positions (instance_id, symbol, con_id, quantity, avg_entry_cents, opened_at)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO positions (account_id, instance_id, symbol, con_id, quantity, avg_entry_cents, opened_at)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?)
   `, ['test-instance-1', 'AAPL', 265598, 100, 15000, now]);
 
   db.run(`
-    INSERT INTO tripwires (position_id, instance_id, symbol, type, enforced_by, params, armed_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO tripwires (account_id, position_id, instance_id, symbol, type, enforced_by, params, armed_at)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?)
   `, [posResult.lastInsertRowid, 'test-instance-1', 'AAPL', 'stop', 'broker',
       JSON.stringify({ stopPriceCents: 14800, quantity: 100 }), now]);
 
@@ -358,14 +358,14 @@ try {
 
   // Simulate: Everything except final order state transition
   db.run(`
-    INSERT INTO orders (id, client_order_id, perm_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, filled_quantity, avg_fill_price_cents, last_updated)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO orders (account_id, id, client_order_id, perm_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, filled_quantity, avg_fill_price_cents, last_updated)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['order-almostdone', 'MIDAS-almostdone', 12348, 'test-instance-1', 'AAPL', 265598, 'BUY', 100, 'MKT', 'DAY', 'submitted', 100, 15000, now]);
 
   // Insert fill records showing the order is actually fully filled
   db.run(`
-    INSERT INTO fills (order_id, execution_id, quantity, price_cents, filled_at)
-    VALUES (?, ?, ?, ?, ?)
+    INSERT INTO fills (account_id, order_id, execution_id, quantity, price_cents, filled_at)
+    VALUES ('paper', ?, ?, ?, ?, ?)
   `, ['order-almostdone', 'exec-almostdone', 100, 15000, now]);
 
   // Order shows submitted but has all 100 shares filled in fills table
@@ -399,14 +399,14 @@ try {
 
   // Simulate: Entry filled, but stop/target orders not yet confirmed
   db.run(`
-    INSERT INTO orders (id, client_order_id, perm_id, instance_id, symbol, con_id, action, quantity, order_type, tif, parent_id, status, filled_quantity, last_updated)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO orders (account_id, id, client_order_id, perm_id, instance_id, symbol, con_id, action, quantity, order_type, tif, parent_id, status, filled_quantity, last_updated)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['order-entry', 'MIDAS-entry-bracket', 12349, 'test-instance-1', 'AAPL', 265598, 'BUY', 100, 'MKT', 'DAY', null, 'filled', 100, now]);
 
   // Stop order submitted but no perm_id yet
   db.run(`
-    INSERT INTO orders (id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, parent_id, status, last_updated)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO orders (account_id, id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, parent_id, status, last_updated)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['order-stop', 'MIDAS-stop-bracket', 'test-instance-1', 'AAPL', 265598, 'SELL', 100, 'STP', 'GTC', 'order-entry', 'submitted', now]);
 
   // Target order not even submitted yet

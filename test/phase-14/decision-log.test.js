@@ -57,28 +57,16 @@ function setup() {
   // Ensure migrations table exists
   migrations.ensureMigrationsTable();
 
-  // Run only the migrations we need
-  const neededMigrations = [
-    '001_initial_schema.sql',
-    '002_decision_log_phase9.sql',
-    '140_phase_14_decision_log.sql'
-  ];
-
-  for (const migrationName of neededMigrations) {
-    const migrationPath = path.join(migrationsDir, migrationName);
-    if (fs.existsSync(migrationPath)) {
-      const content = fs.readFileSync(migrationPath, 'utf8');
-      migrations.runMigrationUp(migrationName, content);
-    }
-  }
+  // Full schema (decision_log needs account_id from migration 201)
+  migrations.migrateUp(migrationsDir);
 
   // Add test data
   const now = Date.now();
 
   // Add strategy instance
   db.run(`
-    INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, params, enabled, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO strategy_instances (account_id, id, strategy_name, symbols, timeframes, category, params, enabled, created_at)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['instance-1', 'test-strategy', 'AAPL', '1m', 'dayTrade', '{}', 1, now]);
 
   clock.setTestTime(now);
@@ -313,25 +301,25 @@ try {
 
   // Add orders and fills for attribution
   db.run(`
-    INSERT INTO orders (id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, limit_price_cents, submitted_at, last_updated)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO orders (account_id, id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, limit_price_cents, submitted_at, last_updated)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['order-1', 'order-1', 'instance-1', 'AAPL', 123, 'BUY', 100, 'LMT', 'DAY', 'filled', 15000, now, now]);
 
   db.run(`
-    INSERT INTO orders (id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, limit_price_cents, submitted_at, last_updated)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO orders (account_id, id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, limit_price_cents, submitted_at, last_updated)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['order-2', 'order-2', 'instance-1', 'AAPL', 123, 'SELL', 100, 'LMT', 'DAY', 'filled', 15200, now + 1000, now + 1000]);
 
   // Entry fill
   db.run(`
-    INSERT INTO fills (order_id, execution_id, quantity, price_cents, commission_cents, side, filled_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO fills (account_id, order_id, execution_id, quantity, price_cents, commission_cents, side, filled_at)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?)
   `, ['order-1', 'exec-1', 100, 15000, 100, 'entry', now]);
 
   // Exit fill
   db.run(`
-    INSERT INTO fills (order_id, execution_id, quantity, price_cents, commission_cents, side, filled_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO fills (account_id, order_id, execution_id, quantity, price_cents, commission_cents, side, filled_at)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?)
   `, ['order-2', 'exec-2', 100, 15200, 100, 'exit', now + 1000]);
 
   const metrics = attribution.getForInstance('instance-1');
@@ -385,14 +373,14 @@ try {
 
   // Insert old decision
   db.run(`
-    INSERT INTO decision_log (tick_timestamp, evaluation_id, instance_id, con_id, symbol, outcome, stages, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO decision_log (account_id, tick_timestamp, evaluation_id, instance_id, con_id, symbol, outcome, stages, created_at)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?)
   `, [oldTime, 'eval-old', 'instance-1', 123, 'AAPL', 'no_signal', '{}', oldTime]);
 
   // Insert recent decision
   db.run(`
-    INSERT INTO decision_log (tick_timestamp, evaluation_id, instance_id, con_id, symbol, outcome, stages, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO decision_log (account_id, tick_timestamp, evaluation_id, instance_id, con_id, symbol, outcome, stages, created_at)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?)
   `, [now, 'eval-recent', 'instance-1', 123, 'AAPL', 'no_signal', '{}', now]);
 
   // Run rollup
@@ -509,8 +497,8 @@ try {
   const now = clock.now();
   for (let i = 0; i < instanceCount; i++) {
     db.run(`
-      INSERT OR IGNORE INTO strategy_instances (id, strategy_name, symbols, timeframes, category, params, enabled, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT OR IGNORE INTO strategy_instances (account_id, id, strategy_name, symbols, timeframes, category, params, enabled, created_at)
+      VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?)
     `, [`instance-${i}`, 'test-strategy', 'AAPL', '1m', 'dayTrade', '{}', 1, now]);
   }
 

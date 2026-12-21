@@ -229,7 +229,7 @@ try {
 
   // Register an expectation
   const now = clock.now();
-  expectations.register({
+  expectations.register({ accountId: 'paper',
     symbol: 'AAPL',
     conId: 265598,
     source: 'fill',
@@ -262,7 +262,7 @@ try {
 
   // Register expectation for 300 shares
   const now = clock.now();
-  expectations.register({
+  expectations.register({ accountId: 'paper',
     symbol: 'AAPL',
     conId: 265598,
     source: 'fill',
@@ -294,7 +294,7 @@ console.log('\nTest 9: Process break escalates genuine');
 setup();
 try {
   // No classifiers - break will be genuine
-  const result = breakClassifier.processBreak({
+  const result = breakClassifier.processBreak({ accountId: 'paper',
     type: 'position',
     localValue: 100,
     brokerValue: 200
@@ -310,7 +310,7 @@ try {
 console.log('\nTest 10: Break recorded in database');
 setup();
 try {
-  const result = breakClassifier.processBreak({
+  const result = breakClassifier.processBreak({ accountId: 'paper',
     type: 'position',
     symbol: 'AAPL',
     localValue: 100,
@@ -330,7 +330,7 @@ console.log('\nTest 11: Break aging');
 setup();
 try {
   // Record a break
-  const breakId = breakClassifier.recordBreak({
+  const breakId = breakClassifier.recordBreak({ accountId: 'paper',
     type: 'position',
     symbol: 'AAPL',
     localValue: 100,
@@ -339,7 +339,7 @@ try {
   });
 
   // Record again (same break)
-  breakClassifier.recordBreak({
+  breakClassifier.recordBreak({ accountId: 'paper',
     type: 'position',
     symbol: 'AAPL',
     localValue: 100,
@@ -357,7 +357,7 @@ try {
 console.log('\nTest 12: Aged timing break escalates');
 setup();
 try {
-  const breakId = breakClassifier.recordBreak({
+  const breakId = breakClassifier.recordBreak({ accountId: 'paper',
     type: 'position',
     symbol: 'AAPL',
     localValue: 100,
@@ -367,7 +367,7 @@ try {
 
   // Simulate aging
   for (let i = 0; i < 5; i++) {
-    breakClassifier.recordBreak({
+    breakClassifier.recordBreak({ accountId: 'paper',
       type: 'position',
       symbol: 'AAPL',
       localValue: 100,
@@ -393,7 +393,7 @@ try {
 console.log('\nTest 13: Resolve break');
 setup();
 try {
-  const breakId = breakClassifier.recordBreak({
+  const breakId = breakClassifier.recordBreak({ accountId: 'paper',
     type: 'position',
     symbol: 'AAPL',
     localValue: 100,
@@ -415,7 +415,7 @@ try {
 console.log('\nTest 14: Active breaks query');
 setup();
 try {
-  breakClassifier.recordBreak({
+  breakClassifier.recordBreak({ accountId: 'paper',
     type: 'position',
     symbol: 'AAPL',
     localValue: 100,

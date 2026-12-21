@@ -203,8 +203,9 @@ function recordBreak(breakData) {
   const existing = db.queryOne(`
     SELECT id, first_detected_at, cycle_count
     FROM reconciliation_breaks
-    WHERE type = ? AND symbol = ? AND resolved_at IS NULL
-  `, [breakData.type, breakData.symbol || null]);
+    WHERE type = ? AND symbol IS ? AND resolved_at IS NULL
+      AND (? IS NULL OR account_id = ?)
+  `, [breakData.type, breakData.symbol || null, breakData.accountId || null, breakData.accountId || null]);
 
   if (existing) {
     // Update existing break
@@ -216,10 +217,10 @@ function recordBreak(breakData) {
     `, [
       now,
       existing.cycle_count + 1,
-      JSON.stringify(breakData.brokerValue),
-      JSON.stringify(breakData.localValue),
-      breakData.envelopeMin,
-      breakData.envelopeMax,
+      JSON.stringify(breakData.brokerValue ?? null),
+      JSON.stringify(breakData.localValue ?? null),
+      breakData.envelopeMin ?? null,
+      breakData.envelopeMax ?? null,
       breakData.classification,
       existing.id
     ]);
@@ -227,22 +228,26 @@ function recordBreak(breakData) {
     return existing.id;
   }
 
-  // New break
+  // New break (account-scoped since migration 201)
+  if (!breakData.accountId) {
+    throw new Error('recordBreak: accountId is required');
+  }
   const result = db.run(`
     INSERT INTO reconciliation_breaks (
-      type, symbol, detected_at, first_detected_at, cycle_count,
+      account_id, type, symbol, detected_at, first_detected_at, cycle_count,
       broker_value, local_value, envelope_min, envelope_max, classification
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, [
+    breakData.accountId,
     breakData.type,
     breakData.symbol || null,
     now,
     now,
     1,
-    JSON.stringify(breakData.brokerValue),
-    JSON.stringify(breakData.localValue),
-    breakData.envelopeMin,
-    breakData.envelopeMax,
+    JSON.stringify(breakData.brokerValue ?? null),
+    JSON.stringify(breakData.localValue ?? null),
+    breakData.envelopeMin ?? null,
+    breakData.envelopeMax ?? null,
     breakData.classification
   ]);
 

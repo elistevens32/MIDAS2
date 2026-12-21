@@ -63,25 +63,25 @@ function setup() {
 
   // Insert test instances
   db.run(`
-    INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, params, enabled, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO strategy_instances (account_id, id, strategy_name, symbols, timeframes, category, params, enabled, created_at)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['instance-1', 'test-strategy', '["AAPL"]', '["1m"]', 'dayTrade', '{}', 1, clock.now()]);
 
   db.run(`
-    INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, params, enabled, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO strategy_instances (account_id, id, strategy_name, symbols, timeframes, category, params, enabled, created_at)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['instance-2', 'test-strategy', '["MSFT"]', '["1m"]', 'dayTrade', '{}', 1, clock.now()]);
 
   db.run(`
-    INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, params, enabled, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO strategy_instances (account_id, id, strategy_name, symbols, timeframes, category, params, enabled, created_at)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['existing-instance', 'test-strategy', '["SPY"]', '["1m"]', 'dayTrade', '{}', 1, clock.now()]);
 
   // Additional instances for other tests
   for (const id of ['inst-1', 'inst-2', 'inst-3', 'inst-4', 'instance-4']) {
     db.run(`
-      INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, params, enabled, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO strategy_instances (account_id, id, strategy_name, symbols, timeframes, category, params, enabled, created_at)
+      VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?)
     `, [id, 'test-strategy', '["TEST"]', '["1m"]', 'dayTrade', '{}', 1, clock.now()]);
   }
 
@@ -133,8 +133,8 @@ try {
 
   // Create one existing position
   db.run(`
-    INSERT INTO positions (instance_id, symbol, con_id, quantity, avg_entry_cents, opened_at)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO positions (account_id, instance_id, symbol, con_id, quantity, avg_entry_cents, opened_at)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?)
   `, ['existing-instance', 'SPY', 123, 100, 45000, clock.now()]);
 
   // Now we have 1 filled position, limit is 2
@@ -272,10 +272,10 @@ try {
   limits.configure({ maxConcurrentPositions: 3 });
 
   // Create 2 filled positions
-  db.run(`INSERT INTO positions (instance_id, symbol, con_id, quantity, avg_entry_cents, opened_at)
-          VALUES (?, ?, ?, ?, ?, ?)`, ['inst-1', 'SPY', 1, 100, 45000, clock.now()]);
-  db.run(`INSERT INTO positions (instance_id, symbol, con_id, quantity, avg_entry_cents, opened_at)
-          VALUES (?, ?, ?, ?, ?, ?)`, ['inst-2', 'QQQ', 2, 100, 35000, clock.now()]);
+  db.run(`INSERT INTO positions (account_id, instance_id, symbol, con_id, quantity, avg_entry_cents, opened_at)
+          VALUES ('paper', ?, ?, ?, ?, ?, ?)`, ['inst-1', 'SPY', 1, 100, 45000, clock.now()]);
+  db.run(`INSERT INTO positions (account_id, instance_id, symbol, con_id, quantity, avg_entry_cents, opened_at)
+          VALUES ('paper', ?, ?, ?, ?, ?, ?)`, ['inst-2', 'QQQ', 2, 100, 35000, clock.now()]);
 
   // Add 1 reservation
   exposureLedger.reserve({

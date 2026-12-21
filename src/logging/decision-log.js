@@ -24,6 +24,7 @@
 
 const db = require('../core/db');
 const clock = require('../core/clock');
+const { accountForInstance } = require('../core/account-resolver');
 const { stateStore, NAMESPACES } = require('../core/state-store');
 
 // No-signal reason codes
@@ -75,8 +76,14 @@ const OUTCOMES = Object.freeze({
 function log(decision) {
   const now = clock.now();
 
+  const accountId = decision.accountId || accountForInstance(decision.instanceId);
+  if (!accountId) {
+    throw new Error(`decision_log: no account_id for instance ${decision.instanceId}`);
+  }
+
   const result = db.run(`
     INSERT INTO decision_log (
+      account_id,
       tick_timestamp,
       evaluation_id,
       instance_id,
@@ -95,8 +102,9 @@ function log(decision) {
       error,
       duration_ms,
       created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, [
+    accountId,
     decision.barTimestamp || now,
     decision.evaluationId,
     decision.instanceId,

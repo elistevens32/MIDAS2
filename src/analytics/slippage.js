@@ -16,6 +16,7 @@
 
 const db = require('../core/db');
 const clock = require('../core/clock');
+const { accountForOrder } = require('../core/account-resolver');
 
 // In-memory tracking for orders in flight
 const tracking = new Map();
@@ -106,12 +107,18 @@ function calculateAndSave(clientOrderId) {
   const now = clock.now();
 
   // Save to database
+  const accountId = entry.accountId || accountForOrder(clientOrderId);
+  if (!accountId) {
+    return { calculated: false, reason: 'unknown_account' };
+  }
+
   db.run(`
     INSERT INTO slippage (
-      order_id, signal_price_cents, limit_price_cents, avg_fill_price_cents,
+      account_id, order_id, signal_price_cents, limit_price_cents, avg_fill_price_cents,
       slippage_cents, slippage_ticks, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `, [
+    accountId,
     clientOrderId,
     entry.decisionPriceCents,
     entry.submissionPriceCents || null,

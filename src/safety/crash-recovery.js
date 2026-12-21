@@ -231,9 +231,10 @@ function getOrphanStatus() {
  * @param {Object} params.intent - Order intent
  * @returns {Object} Result
  */
-function seedTestOrphan({ clientOrderId, intent }) {
+function seedTestOrphan({ clientOrderId, intent, accountId = 'paper' }) {
   // Create an in-flight journal entry
   return journal.journalBeforeSubmit({
+    accountId,
     clientOrderId,
     intent
   });

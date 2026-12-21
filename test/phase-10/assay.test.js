@@ -85,13 +85,13 @@ function setup() {
 
   // Insert test strategy instance
   db.run(`
-    INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, params, enabled, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO strategy_instances (account_id, id, strategy_name, symbols, timeframes, category, params, enabled, created_at)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['test-instance-1', 'test-strategy', '["AAPL"]', '["1m"]', 'dayTrade', '{"foo":"bar"}', 1, clock.now()]);
 
   db.run(`
-    INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, params, enabled, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO strategy_instances (account_id, id, strategy_name, symbols, timeframes, category, params, enabled, created_at)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['test-instance-2', 'throwing-strategy', '["MSFT"]', '["1m"]', 'dayTrade', '{}', 1, clock.now()]);
 }
 

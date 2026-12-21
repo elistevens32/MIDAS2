@@ -19,6 +19,7 @@
 
 const db = require('../core/db');
 const clock = require('../core/clock');
+const { accountForInstance } = require('../core/account-resolver');
 
 /**
  * Register an expected position change.
@@ -37,12 +38,18 @@ const clock = require('../core/clock');
 function register(expectation) {
   const now = clock.now();
 
+  const accountId = expectation.accountId || accountForInstance(expectation.instanceId);
+  if (!accountId) {
+    throw new Error('expectations.register: accountId is required');
+  }
+
   const result = db.run(`
     INSERT INTO expected_position_changes (
-      symbol, con_id, source, expected_quantity_delta, expected_cash_delta_cents,
+      account_id, symbol, con_id, source, expected_quantity_delta, expected_cash_delta_cents,
       expected_at, valid_from, valid_until, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, [
+    accountId,
     expectation.symbol,
     expectation.conId,
     expectation.source,

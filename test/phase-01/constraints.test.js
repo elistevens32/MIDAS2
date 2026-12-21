@@ -109,8 +109,8 @@ test('signals: rejects invalid direction', () => {
   );
 
   assertCheckConstraintRejects(
-    `INSERT INTO signals (id, instance_id, symbol, con_id, direction, target_position, price_at_signal_cents, bar_timestamp, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO signals (account_id, id, instance_id, symbol, con_id, direction, target_position, price_at_signal_cents, bar_timestamp, created_at)
+     VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ['sig1', 'sig_inst', 'AAPL', 12345, 'neutral', 1.0, 15000, Date.now(), Date.now()],
     'direction IN (long, short, flat)'
   );
@@ -125,8 +125,8 @@ test('orders: rejects invalid action', () => {
   );
 
   assertCheckConstraintRejects(
-    `INSERT INTO orders (id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, last_updated)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO orders (account_id, id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, last_updated)
+     VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ['ord1', 'client1', 'ord_inst', 'AAPL', 12345, 'HOLD', 100, 'LMT', 'DAY', 'pending', Date.now()],
     'action IN (BUY, SELL)'
   );
@@ -141,8 +141,8 @@ test('orders: rejects invalid status', () => {
   );
 
   assertCheckConstraintRejects(
-    `INSERT INTO orders (id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, last_updated)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO orders (account_id, id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, last_updated)
+     VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ['ord2', 'client2', 'ord_inst2', 'AAPL', 12345, 'BUY', 100, 'LMT', 'DAY', 'expired', Date.now()],
     'status IN (pending, submitted, ...)'
   );
@@ -168,8 +168,8 @@ test('mode_causes: rejects invalid mode', () => {
 
 test('tripwires: rejects invalid enforced_by', () => {
   assertCheckConstraintRejects(
-    `INSERT INTO tripwires (position_id, instance_id, symbol, type, enforced_by, params, armed_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO tripwires (account_id, position_id, instance_id, symbol, type, enforced_by, params, armed_at)
+     VALUES ('paper', ?, ?, ?, ?, ?, ?, ?)`,
     ['pos1', 'inst1', 'AAPL', 'stop', 'manual', '{}', Date.now()],
     'enforced_by IN (broker, midas)'
   );
@@ -202,8 +202,8 @@ test('rule_health: rejects invalid circuit_state', () => {
 
 test('reconciliation_breaks: rejects invalid classification', () => {
   assertCheckConstraintRejects(
-    `INSERT INTO reconciliation_breaks (type, detected_at, first_detected_at, broker_value, local_value, classification)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO reconciliation_breaks (account_id, type, detected_at, first_detected_at, broker_value, local_value, classification)
+     VALUES ('paper', ?, ?, ?, ?, ?, ?)`,
     ['position', Date.now(), Date.now(), '100', '90', 'unknown'],
     'classification IN (timing, expected, genuine)'
   );
@@ -211,8 +211,8 @@ test('reconciliation_breaks: rejects invalid classification', () => {
 
 test('expected_position_changes: rejects invalid source', () => {
   assertCheckConstraintRejects(
-    `INSERT INTO expected_position_changes (symbol, con_id, source, expected_quantity_delta, expected_at, valid_from, valid_until, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO expected_position_changes (account_id, symbol, con_id, source, expected_quantity_delta, expected_at, valid_from, valid_until, created_at)
+     VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?)`,
     ['AAPL', 12345, 'trade', 100, Date.now(), Date.now(), Date.now() + 3600000, Date.now()],
     'source IN (fill, split, dividend, assignment, manual)'
   );
@@ -232,8 +232,8 @@ test('position_history: rejects invalid event_type', () => {
   );
 
   assertCheckConstraintRejects(
-    `INSERT INTO position_history (position_id, event_type, quantity_delta, price_cents, created_at)
-     VALUES (?, ?, ?, ?, ?)`,
+    `INSERT INTO position_history (account_id, position_id, event_type, quantity_delta, price_cents, created_at)
+     VALUES ('paper', ?, ?, ?, ?, ?)`,
     [1, 'split', 100, 15000, Date.now()],
     'event_type IN (open, add, reduce, close, adjustment)'
   );

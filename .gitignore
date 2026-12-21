@@ -37,3 +37,7 @@ coverage/
 dist/
 build/
 data/*.db*
+
+# SQLite side files created by test runs
+*.db-shm
+*.db-wal

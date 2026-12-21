@@ -116,8 +116,9 @@ test('all migrations run UP cleanly', function() {
   db.initDb({ path: realTestDb });
 
   const result = migrations.migrateUp(REAL_MIGRATIONS_DIR);
-  // We have 12 migration files: 001, 002, 110, 130, 140, 160, 200, 201, 202, 203, 300, 301
-  assert.strictEqual(result.applied, 12);
+  // Every .sql file in migrations/ applies (count derived, not hard-coded)
+  const fileCount = fs.readdirSync(REAL_MIGRATIONS_DIR).filter(f => f.endsWith('.sql')).length;
+  assert.strictEqual(result.applied, fileCount);
 
   db.closeDb();
   fs.unlinkSync(realTestDb);
@@ -127,7 +128,7 @@ test('all migrations run UP cleanly', function() {
   db.initDb({ path: TEST_DB_PATH });
 });
 
-test('all migrations create 50 tables total', function() {
+test('all migrations create the expected trading tables', function() {
   db.closeDb();
   const realTestDb = path.join(TEST_DIR, 'table_count_test.db');
   if (fs.existsSync(realTestDb)) fs.unlinkSync(realTestDb);
@@ -138,9 +139,13 @@ test('all migrations create 50 tables total', function() {
   const tables = db.getTables();
   const schemaTables = tables.filter(t => t !== '_migrations');
 
-  // Total tables from all 12 migrations
-  // 001 (37) + 110 (5) + 130 (1) + 140 (4) + 160 (2) + 200 (1) + 201 (rebuilds) + 202 (seed) + 203 (0) + 300 (0, replaces) + 301 (0, alter)
-  assert.strictEqual(schemaTables.length, 50, `Expected 50 tables, got ${schemaTables.length}`);
+  // Table count grows with migrations; check the core tables instead of a fixed number
+  // (53 as of migration 332).
+  for (const t of ['accounts', 'strategy_instances', 'orders', 'fills', 'positions', 'order_journal',
+                   'decision_log', 'slippage', 'mode_causes', 'control_cycles', 'watchlist']) {
+    assert.ok(schemaTables.includes(t), `missing table ${t}`);
+  }
+  assert.ok(schemaTables.length >= 53, `Expected at least 53 tables, got ${schemaTables.length}`);
 
   db.closeDb();
   fs.unlinkSync(realTestDb);

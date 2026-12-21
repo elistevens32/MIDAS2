@@ -205,7 +205,7 @@ test('all partial indexes exist', () => {
     { table: 'positions', name: 'idx_positions_open' },
     { table: 'order_journal', name: 'idx_journal_inflight' },
     { table: 'expected_position_changes', name: 'idx_expected_unconsumed' },
-    { table: 'mode_causes', name: 'idx_halt_active' },
+    { table: 'mode_causes', name: 'idx_mode_causes_raised' },
     { table: 'tripwires', name: 'idx_tripwires_active' },
     { table: 'deferred_tasks', name: 'idx_deferred_pending' },
     { table: 'outbox', name: 'idx_outbox_pending' },
@@ -264,11 +264,12 @@ test('idx_expected_unconsumed: used for unconsumed expectations query', () => {
   );
 });
 
-test('idx_halt_active: used for active mode causes query', () => {
-  assertIndexUsed(
-    `SELECT * FROM mode_causes WHERE cleared_at IS NULL`,
-    'idx_halt_active'
-  );
+test('active mode causes query uses a partial index (migration 331 renamed idx_halt_active)', () => {
+  const plan = db.explainQueryPlan(`SELECT * FROM mode_causes WHERE cleared_at IS NULL`)
+    .map(r => r.detail).join(' ');
+  const used = ['idx_mode_causes_raised', 'idx_mode_causes_active', 'idx_mode_causes_account']
+    .some(name => plan.includes(name));
+  assert.ok(used, `Expected a mode_causes partial index, plan: ${plan}`);
 });
 
 test('idx_tripwires_active: used for active tripwires query', () => {

@@ -59,8 +59,8 @@ function setup() {
 
   // Insert test instances
   db.run(`
-    INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, params, enabled, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO strategy_instances (account_id, id, strategy_name, symbols, timeframes, category, params, enabled, created_at)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['instance-1', 'test-strategy', '["AAPL"]', '["1m"]', 'dayTrade', '{}', 1, clock.now()]);
 
   // Add order_modifications table if not exists
@@ -118,8 +118,8 @@ try {
 
   // Create a filled order
   db.run(`
-    INSERT INTO orders (id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, last_updated)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO orders (account_id, id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, last_updated)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['order-1', 'order-1', 'instance-1', 'AAPL', 123, 'BUY', 100, 'LMT', 'DAY', 'filled', now]);
 
   // Attempt transition out of filled
@@ -141,8 +141,8 @@ try {
   const now = clock.now();
 
   db.run(`
-    INSERT INTO orders (id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, last_updated)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO orders (account_id, id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, last_updated)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['order-2', 'order-2', 'instance-1', 'AAPL', 123, 'BUY', 100, 'LMT', 'DAY', 'submitted', now]);
 
   // Transition to same state
@@ -190,8 +190,8 @@ try {
 
   // Create an order with low decision price
   db.run(`
-    INSERT INTO orders (id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, limit_price_cents, decision_price_cents, last_updated)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO orders (account_id, id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, limit_price_cents, decision_price_cents, last_updated)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['order-chase', 'order-chase', 'instance-1', 'AAPL', 123, 'BUY', 100, 'LMT', 'DAY', 'submitted', 15000, 15000, now - 10000]);
 
   // Configure tight slippage cap (both absolute and percent)
@@ -220,8 +220,8 @@ try {
   const now = clock.now();
 
   db.run(`
-    INSERT INTO orders (id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, limit_price_cents, decision_price_cents, last_updated)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO orders (account_id, id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, limit_price_cents, decision_price_cents, last_updated)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['order-reprice', 'order-reprice', 'instance-1', 'AAPL', 123, 'BUY', 100, 'LMT', 'DAY', 'submitted', 15000, 15000, now - 10000]);
 
   chaser.configure({
@@ -257,8 +257,8 @@ try {
 
   // Create an order
   db.run(`
-    INSERT INTO orders (id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, last_updated)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO orders (account_id, id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, last_updated)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['order-partial', 'order-partial', 'instance-1', 'AAPL', 123, 'BUY', 100, 'LMT', 'DAY', 'submitted', now]);
 
   // First partial fill
@@ -298,8 +298,8 @@ try {
   const now = clock.now();
 
   db.run(`
-    INSERT INTO orders (id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, last_updated)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO orders (account_id, id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, last_updated)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['order-dedup', 'order-dedup', 'instance-1', 'AAPL', 123, 'BUY', 100, 'LMT', 'DAY', 'submitted', now]);
 
   // First execution
@@ -381,8 +381,8 @@ try {
   const now = clock.now();
 
   db.run(`
-    INSERT INTO orders (id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, limit_price_cents, last_updated)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO orders (account_id, id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, limit_price_cents, last_updated)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['order-mod', 'order-mod', 'instance-1', 'AAPL', 123, 'BUY', 100, 'LMT', 'DAY', 'submitted', 15000, now]);
 
   // First modification
@@ -417,8 +417,8 @@ try {
   const now = clock.now();
 
   db.run(`
-    INSERT INTO orders (id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, limit_price_cents, last_updated)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO orders (account_id, id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, limit_price_cents, last_updated)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['order-fill-mod', 'order-fill-mod', 'instance-1', 'AAPL', 123, 'BUY', 100, 'LMT', 'DAY', 'submitted', 15000, now]);
 
   // Request modification
@@ -457,13 +457,13 @@ try {
 
   // Create order and fill
   db.run(`
-    INSERT INTO orders (id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, last_updated)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO orders (account_id, id, client_order_id, instance_id, symbol, con_id, action, quantity, order_type, tif, status, last_updated)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, ['order-pnl', 'order-pnl', 'instance-1', 'AAPL', 123, 'BUY', 100, 'LMT', 'DAY', 'filled', now]);
 
   db.run(`
-    INSERT INTO fills (order_id, execution_id, quantity, price_cents, commission_cents, pnl_cents_provisional, filled_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO fills (account_id, order_id, execution_id, quantity, price_cents, commission_cents, pnl_cents_provisional, filled_at)
+    VALUES ('paper', ?, ?, ?, ?, ?, ?, ?)
   `, ['order-pnl', 'exec-pnl', 100, 15000, null, 1, now]); // commission null, provisional = 1
 
   // Check provisional

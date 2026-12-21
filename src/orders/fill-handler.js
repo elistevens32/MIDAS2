@@ -61,12 +61,17 @@ function handleExecution(execution) {
   // Record the fill
   db.run(`
     INSERT INTO fills (
-      order_id, execution_id, quantity, price_cents, commission_cents,
+      account_id, order_id, execution_id, instance_id, symbol, con_id,
+      quantity, price_cents, commission_cents,
       side, pnl_cents_provisional, filled_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, [
-    order.client_order_id,
+    order.account_id,
+    order.id,
     execution.execId,
+    order.instance_id,
+    order.symbol,
+    order.con_id,
     execution.shares,
     Math.round(execution.price * 100),
     null, // Commission arrives later
@@ -76,7 +81,7 @@ function handleExecution(execution) {
   ]);
 
   // Update cumulative fill info
-  const fillStats = calculateFillStats(order.client_order_id);
+  const fillStats = calculateFillStats(order.id);
 
   db.run(`
     UPDATE orders

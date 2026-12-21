@@ -244,7 +244,7 @@ try {
 console.log('\nTest 12: Run all checks');
 setup();
 try {
-  const result = reconciler.runAllChecks({
+  const result = reconciler.runAllChecks({ accountId: 'paper',
     positions: {
       brokerPositions: [{ conId: 265598, quantity: 100 }],
       localPositions: [{ con_id: 265598, symbol: 'AAPL', quantity: 100 }],
@@ -278,7 +278,7 @@ try {
 console.log('\nTest 13: Reconciliation recorded in database');
 setup();
 try {
-  reconciler.runAllChecks({
+  reconciler.runAllChecks({ accountId: 'paper',
     positions: {
       brokerPositions: [],
       localPositions: [],

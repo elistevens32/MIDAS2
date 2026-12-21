@@ -13,6 +13,7 @@
 
 const db = require('../core/db');
 const clock = require('../core/clock');
+const { accountForInstance } = require('../core/account-resolver');
 
 /**
  * Record a rule evaluation result.
@@ -123,14 +124,20 @@ function recordToEvaluations(data) {
  */
 function recordToBlocks(data) {
   // Main block record
+  const accountId = data.accountId || accountForInstance(data.instanceId);
+  if (!accountId) {
+    throw new Error(`rule_blocks: no account_id for instance ${data.instanceId}`);
+  }
+
   const blockResult = db.run(`
     INSERT INTO rule_blocks (
-      eval_id, signal_id, instance_id, symbol, direction,
+      account_id, eval_id, signal_id, instance_id, symbol, direction,
       normalized_target, timestamp, bar_open_time, price_at_block,
       vetoing_rules_json, passing_rules_json, skipped_rules_json,
       created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, [
+    accountId,
     data.evalId,
     data.signalId,
     data.instanceId,

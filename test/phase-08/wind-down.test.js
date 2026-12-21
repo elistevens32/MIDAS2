@@ -43,13 +43,13 @@ function cleanup() {
 // Helper to create a mock open position
 function createOpenPosition(instanceId = 'test-instance', symbol = 'SPY') {
   db.run(`
-    INSERT INTO strategy_instances (id, strategy_name, symbols, timeframes, category, params, created_at)
-    VALUES (?, 'test', '["SPY"]', '["1m"]', 'dayTrade', '{}', ?)
+    INSERT INTO strategy_instances (account_id, id, strategy_name, symbols, timeframes, category, params, created_at)
+    VALUES ('paper', ?, 'test', '["SPY"]', '["1m"]', 'dayTrade', '{}', ?)
   `, [instanceId, clock.now()]);
 
   db.run(`
-    INSERT INTO positions (instance_id, symbol, con_id, quantity, avg_entry_cents, opened_at)
-    VALUES (?, ?, 12345, 100, 45000, ?)
+    INSERT INTO positions (account_id, instance_id, symbol, con_id, quantity, avg_entry_cents, opened_at)
+    VALUES ('paper', ?, ?, 12345, 100, 45000, ?)
   `, [instanceId, symbol, clock.now()]);
 }
 
