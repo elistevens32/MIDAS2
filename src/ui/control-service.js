@@ -115,6 +115,10 @@ async function triggerKillSwitch({ source, user, reason }) {
     detail: { reason }
   });
 
+  // Make sure the kill switch acts on the real order path (idempotent)
+  const killSwitchWiring = require('../safety/kill-switch-wiring');
+  if (!killSwitchWiring.isWired()) killSwitchWiring.wire();
+
   // Trigger kill switch
   const triggerResult = killSwitch.trigger({
     triggeredBy: `${source}:${user}`,
@@ -130,7 +134,7 @@ async function triggerKillSwitch({ source, user, reason }) {
   }
 
   // Run to completion
-  const completionResult = await killSwitch.runToCompletion();
+  const completionResult = await killSwitch.runToCompletion({ wait: true });
 
   return {
     success: completionResult.success,

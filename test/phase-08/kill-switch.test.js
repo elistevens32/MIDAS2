@@ -523,17 +523,21 @@ test('runToCompletion returns on pending', async () => {
 // No Callbacks (Testing Mode)
 // ===========================================================================
 
-test('works without callbacks for testing', async () => {
-  // No init - no callbacks
+test('without callbacks it FAILS loudly instead of reporting success', async () => {
+  // No init - no callbacks. This used to end COMPLETED with every step
+  // recorded as success ("no_callback"), i.e. a false "all flat".
 
   killSwitch.trigger({ triggeredBy: 'test', reason: 'Test' });
 
-  await killSwitch.executeStep(); // Cancel children (no-op)
-  await killSwitch.executeStep(); // Await cancel (assumes confirmed)
-  await killSwitch.executeStep(); // Flatten (no-op)
-  await killSwitch.executeStep(); // Await flat (assumes flat)
+  await killSwitch.executeStep(); // Cancel children: error, not wired
+  await killSwitch.executeStep(); // Await cancel: error, not wired
+  await killSwitch.executeStep(); // Flatten: error, not wired
+  await killSwitch.executeStep(); // Await flat: FAILED, cannot confirm
 
-  assert.strictEqual(killSwitch.getState(), killSwitch.KILL_SWITCH_STATE.COMPLETED);
+  assert.strictEqual(killSwitch.getState(), killSwitch.KILL_SWITCH_STATE.FAILED);
+  const status = killSwitch.getStatus();
+  const results = status.stepResults || [];
+  assert.ok(results.every(r => r.outcome !== 'success'), 'a step without a callback recorded success');
 });
 
 // ===========================================================================

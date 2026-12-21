@@ -206,10 +206,12 @@ async function executeCancelChildren() {
         durationMs: clock.now() - stepStart
       });
     } else {
+      // Not wired: nothing was cancelled. Never record that as success.
       recordStepResult({
         step: 'cancel_children',
-        outcome: STEP_OUTCOME.SUCCESS,
-        detail: 'no_callback',
+        outcome: STEP_OUTCOME.ERROR,
+        detail: 'not_wired',
+        error: 'kill switch has no cancel callback - nothing was cancelled',
         durationMs: clock.now() - stepStart
       });
     }
@@ -302,11 +304,12 @@ async function executeAwaitCancelConfirm() {
         pending: status.pending || 0
       };
     } else {
-      // No callback - assume confirmed
+      // No callback - cannot confirm. Record the error, still try to flatten.
       recordStepResult({
         step: 'await_cancel_confirm',
-        outcome: STEP_OUTCOME.SUCCESS,
-        detail: 'no_callback',
+        outcome: STEP_OUTCOME.ERROR,
+        detail: 'not_wired',
+        error: 'kill switch has no cancel-status callback - cancels unconfirmed',
         durationMs: clock.now() - stepStart
       });
 
@@ -314,7 +317,7 @@ async function executeAwaitCancelConfirm() {
 
       return {
         step: 'await_cancel_confirm',
-        outcome: STEP_OUTCOME.SUCCESS,
+        outcome: STEP_OUTCOME.ERROR,
         nextState: state
       };
     }
@@ -354,10 +357,12 @@ async function executeFlatten() {
         durationMs: clock.now() - stepStart
       });
     } else {
+      // Not wired: no closing orders were sent. Never record that as success.
       recordStepResult({
         step: 'flatten',
-        outcome: STEP_OUTCOME.SUCCESS,
-        detail: 'no_callback',
+        outcome: STEP_OUTCOME.ERROR,
+        detail: 'not_wired',
+        error: 'kill switch has no flatten callback - no positions were closed',
         durationMs: clock.now() - stepStart
       });
     }
@@ -463,26 +468,27 @@ async function executeAwaitFlatConfirm() {
         remainingPositions: positions.length
       };
     } else {
-      // No callback - assume flat
+      // No way to see positions: we cannot claim to be flat. FAIL loudly.
       recordStepResult({
         step: 'await_flat_confirm',
-        outcome: STEP_OUTCOME.SUCCESS,
-        detail: 'no_callback',
+        outcome: STEP_OUTCOME.ERROR,
+        detail: 'not_wired',
+        error: 'kill switch has no positions callback - flat state unknown',
         durationMs: clock.now() - stepStart
       });
 
-      state = KILL_SWITCH_STATE.COMPLETED;
+      state = KILL_SWITCH_STATE.FAILED;
 
-      logEvent({
-        type: 'kill_switch_completed',
-        triggeredBy,
-        reason,
-        durationMs: clock.now() - activationTime
+      raiseAlert({
+        severity: 'critical',
+        alertKey: 'kill_switch:not_wired',
+        message: 'KILL SWITCH NOT WIRED: cannot confirm positions are flat. Check the broker manually NOW.'
       });
 
       return {
         step: 'await_flat_confirm',
-        outcome: STEP_OUTCOME.SUCCESS,
+        outcome: STEP_OUTCOME.ERROR,
+        error: 'not_wired',
         nextState: state
       };
     }
@@ -741,8 +747,8 @@ function getHistory({ limit = 10 } = {}) {
  *
  * @returns {Promise<Object>} Final result
  */
-async function runToCompletion() {
-  const maxIterations = 1000; // Safety limit
+async function runToCompletion({ wait = false } = {}) {
+  const maxIterations = 100000; // Safety limit
   let iterations = 0;
 
   while (iterations < maxIterations) {
@@ -780,9 +786,12 @@ async function runToCompletion() {
     // For pending states, we'd normally wait pollIntervalMs
     // In tests, this is mocked by advancing clock
     if (result.outcome === STEP_OUTCOME.PENDING) {
-      // In real usage, would await delay here
-      // For testing, caller advances clock
-      break;
+      if (!wait) {
+        // Tests drive the clock themselves and call again
+        break;
+      }
+      // Real usage: poll until confirmed or the step's own timeout fails it
+      await new Promise(resolve => setTimeout(resolve, config.pollIntervalMs));
     }
   }
 

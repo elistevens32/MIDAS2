@@ -98,6 +98,11 @@ class EventDispatcher {
     // Global event emitter (receives all events)
     this.globalEmitter = new EventEmitter();
     this.globalEmitter.setMaxListeners(100);
+    // IBKR 'error' events are ordinary traffic (2104/2106/2158 farm messages
+    // arrive on every connect). Node's EventEmitter THROWS when an 'error'
+    // event has no listener, so without this every IBKR message threw
+    // ERR_UNHANDLED_ERROR back into the IBKR client callback.
+    this.globalEmitter.on(EventType.ERROR, () => {});
 
     // Metrics
     this.eventCounts = new Map();
@@ -118,6 +123,7 @@ class EventDispatcher {
     if (!this.accountEmitters.has(accountId)) {
       const emitter = new EventEmitter();
       emitter.setMaxListeners(50);
+      emitter.on(EventType.ERROR, () => {}); // see constructor: never throw on IBKR errors
       this.accountEmitters.set(accountId, emitter);
     }
     return this.accountEmitters.get(accountId);

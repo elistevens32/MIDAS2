@@ -48,6 +48,9 @@ accounts:
     gatewayHost: "127.0.0.1"
     gatewayPort: 4001
     clientId: 2
-    enabled: true
+    # Disabled 2026-12-21 (overnight run): MIDAS trades paper only. The
+    # paper-only guard blocks live orders regardless; this keeps the live
+    # connection from being created at all. Re-enabling is Eli's decision.
+    enabled: false
     displayName: "Live Trading"
     accentColour: "#F44336"  # Red - real money

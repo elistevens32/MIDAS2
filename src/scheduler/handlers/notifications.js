@@ -55,17 +55,10 @@ async function outboxDrain(context) {
 
   for (const notification of pending) {
     try {
-      // Future: send via actual channel
-      // await sendNotification(notification.channel, notification.payload);
-
-      // Mark as sent
-      db.run(`
-        UPDATE notification_outbox
-        SET status = 'sent', sent_at = ?
-        WHERE id = ?
-      `, [timestamp, notification.id]);
-
-      sent++;
+      // No delivery channel is wired yet (Telegram is never initialised).
+      // This used to mark every notification 'sent' without sending it, so
+      // alerts looked delivered. Leave it pending and say so loudly instead.
+      throw new Error('no notification channel wired - notification NOT delivered');
 
     } catch (err) {
       // Handle failure with retry logic

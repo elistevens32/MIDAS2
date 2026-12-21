@@ -102,8 +102,27 @@ async function startup(options = {}) {
     // ═══════════════════════════════════════════════════════════
     // Config is already loaded by require() at module level
     // MIDAS_NO_TRADE must be true
-    if (process.env.MIDAS_NO_TRADE !== 'true') {
-      throw new Error('MIDAS_NO_TRADE must be true during MODULE_HOOKUP phase');
+    // Trading gate. MIDAS_NO_TRADE=true (the default) blocks every order at
+    // the adapter boundary. Paper trading is allowed ONLY when every enabled
+    // account passes the paper-only guard (DU account, paper port, type
+    // paper) and IBKR_LIVE_ENABLED is not true. Anything else refuses to start.
+    const tradingEnabled = String(process.env.MIDAS_NO_TRADE || '').toLowerCase() !== 'true';
+    if (tradingEnabled) {
+      const paperGuard = require('../broker/paper-guard');
+      const problems = [];
+      for (const account of accountRegistry.getEnabledAccounts()) {
+        const check = paperGuard.checkAccount(account);
+        if (!check.ok) problems.push(`${paperGuard.maskAccountId(account.id)}: ${check.reasons.join('; ')}`);
+      }
+      if (problems.length > 0) {
+        throw new Error(
+          'MIDAS_NO_TRADE is not true, but paper trading requires every enabled account to be a paper account. ' +
+          `Disable these accounts or set MIDAS_NO_TRADE=true: ${problems.join(' | ')}`
+        );
+      }
+      console.warn('[STARTUP] Step 1: PAPER TRADING ENABLED (MIDAS_NO_TRADE is not true; all enabled accounts are paper)');
+    } else {
+      console.log('[STARTUP] Step 1: Config validated (MIDAS_NO_TRADE=true, orders blocked)');
     }
     console.log('[STARTUP] Step 1: Config validated (MIDAS_NO_TRADE=true)');
 
@@ -138,6 +157,12 @@ async function startup(options = {}) {
         // Wire market data handlers for this account
         wireMarketDataHandlers(account.id);
 
+        // Order path: the gateway must exist BEFORE connect so it sees
+        // nextValidId and managedAccounts; order events are handled from the
+        // first message on.
+        require('../broker/order-gateway').getGateway(account.id);
+        require('../orders/order-manager').wireAccount(account.id);
+
         // Get adapter (creates supervisor on demand)
         const adapter = adapterRegistry.getAdapter(account.id);
 
@@ -158,6 +183,9 @@ async function startup(options = {}) {
     }
 
     console.log(`[STARTUP] Step 4: Started ${connectionPromises.length} connection supervisor(s)`);
+
+    // Kill switch acts on the real order path from now on
+    require('../safety/kill-switch-wiring').wire();
 
     // ═══════════════════════════════════════════════════════════
     // STEP 5: Wait for at least one connection ready (with timeout)
@@ -281,7 +309,9 @@ async function startup(options = {}) {
     // STEP 10: Trading Gate (NOT enabled in this phase)
     // ═══════════════════════════════════════════════════════════
     // Trading gate stays DOWN throughout MODULE_HOOKUP
-    console.log('[STARTUP] Step 10: Trading gate remains DOWN (MIDAS_NO_TRADE=true)');
+    console.log(tradingEnabled
+      ? '[STARTUP] Step 10: Trading gate UP for paper accounts (orders still checked at the adapter boundary)'
+      : '[STARTUP] Step 10: Trading gate remains DOWN (MIDAS_NO_TRADE=true)');
 
     // ═══════════════════════════════════════════════════════════
     // STARTUP COMPLETE
