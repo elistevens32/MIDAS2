@@ -56,10 +56,23 @@ async function runTests() {
   console.log('═══════════════════════════════════════════════════════════════\n');
 
   // Initialize database
-  const dbPath = path.join(process.cwd(), 'data', 'midas.db');
+  // Self-contained: a temporary database built from the migrations. This
+  // test used to open data/midas.db (the operator's REAL database) and write
+  // orders, journal rows and cycles into it.
+  const fs = require('fs');
+  const os = require('os');
+  const migrations = require('../../src/core/migrations');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'midas-045-'));
+  const dbPath = path.join(tmpDir, 'midas.db');
   if (!db.isInitialized()) {
     db.initDb({ path: dbPath });
   }
+  migrations.migrateUp(path.join(__dirname, '../../migrations'));
+  db.run(`INSERT OR IGNORE INTO strategy_instances
+            (id, strategy_name, version, category, account_id, symbols, timeframes, params, enabled, promotable, circuit_state, warmup_ready, created_at)
+          SELECT 'harness-SPY', strategy_name, version, category, account_id, symbols, timeframes, params, 1, 0, 'closed', 1, created_at
+          FROM strategy_instances WHERE id = 'test-harness-SPY-paper'`);
+  process.on('exit', () => { try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (e) { /* ignore */ } });
 
   // Enable test mode by setting a test time
   // IMPORTANT: Set to market hours (14:30-21:00 UTC) for test-harness to generate signals

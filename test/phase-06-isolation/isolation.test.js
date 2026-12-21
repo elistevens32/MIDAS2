@@ -115,7 +115,8 @@ function setup() {
 
     CREATE TABLE mode_causes (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      cause_key TEXT NOT NULL UNIQUE,
+      cause_key TEXT NOT NULL,
+      resource TEXT,
       mode TEXT NOT NULL,
       scope TEXT DEFAULT 'global',
       account_id TEXT,
