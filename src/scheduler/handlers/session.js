@@ -218,7 +218,7 @@ function prepareTradingForAccount(accountId) {
     accountSummary.start(accountId, getApi);
     const readiness = gw.readiness();
     eventLog.logEvent('order_path_readiness', 'scheduler', { accountId, ...readiness });
-    console.log(`[SESSION] Order path for ${accountId}: ${readiness.ready ? 'READY' : 'NOT READY - ' + readiness.reason}`);
+    console.log(`[SESSION] Order path for ${require('../../broker/paper-guard').maskAccountId(accountId)}: ${readiness.ready ? 'READY' : 'NOT READY - ' + readiness.reason}`);
   } catch (err) {
     console.error(`[SESSION] Failed to prepare trading for ${accountId}: ${err.message}`);
   }

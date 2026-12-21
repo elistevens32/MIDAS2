@@ -384,6 +384,7 @@ Commands:
   stage1      Configure production settings, enable, monitor (default 60 min)
   assign-account [id]  Put the Control instance on the enabled paper (DU)
               account (paper-only guard enforced). Run once before smoke.
+  enable      Enable the instance without waiting (do this before starting MIDAS)
   status      Show current harness status
   stop        Disable the harness instance
 
@@ -435,6 +436,13 @@ async function main() {
         console.log(`Control instance ${r.instanceId} now on the paper account (was '${r.previous}').`);
         break;
       }
+
+      case 'enable':
+        // Enable only (no waiting). MIDAS picks the instance up at session
+        // open / startup, so enable it BEFORE starting MIDAS.
+        harnessCli.enable();
+        recordControlAction('enable', 'harness', 'disabled', 'enabled', 'Manual enable');
+        break;
 
       case 'status':
         showStatus();

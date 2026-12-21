@@ -124,7 +124,6 @@ async function startup(options = {}) {
     } else {
       console.log('[STARTUP] Step 1: Config validated (MIDAS_NO_TRADE=true, orders blocked)');
     }
-    console.log('[STARTUP] Step 1: Config validated (MIDAS_NO_TRADE=true)');
 
     // ═══════════════════════════════════════════════════════════
     // STEP 2-3: Database and State Store
