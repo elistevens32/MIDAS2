@@ -100,9 +100,9 @@ This constraint is enforced by `test/constraints/multi-event-readiness.test.js`.
 ### Phase Status
 | Phase | Status | Notes |
 |-------|--------|-------|
-| Phase 0 | BLOCKED | Script exists; requires IBKR Gateway to verify |
-| Phase 1 | BLOCKED | Cannot verify without IBKR Gateway |
-| Phase 2 | **PARTIAL** | State machine passes (38/38). `control_cycle_events` table violates plan. |
+| Phase 0 | BLOCKED | Script exists; requires IBKR Gateway to verify. Steps in `docs/GATEWAY_CHECKLIST.md`. |
+| Phase 1 | **WIRED, needs Gateway** | Overnight 2026-12-21: order manager wired per account, adapter places/cancels orders, session runner gets its account's pipeline. Proven against a mock gateway (`test/phase-overnight/`); real check in `docs/GATEWAY_CHECKLIST.md`. |
+| Phase 2 | **PARTIAL** | State machine passes (38/38). Overnight: `control_cycle_events` FK fixed (migration 333; every control_cycles insert used to fail), cycle tracking, circuit breaker and restart handling added. |
 | Phase 2.5 | **COMPLETE** | Parallel path removed; all exit criteria verified |
 | Phase 3 | IN PROGRESS | UI integration (Agent B, ctrl-03-ui branch) |
 | Phase 4 | UNBLOCKED | Ready for integration testing |
@@ -180,9 +180,9 @@ The pipeline exists. Nothing runs it.
 - [x] `openOrder` connected from event dispatcher to order manager
 
 **Exit Criteria:**
-- [ ] Session runner starts without error with IBKR Gateway
-- [ ] Bar subscription active, evaluations logged to decision_log
-- [ ] Order status updates flow to order manager (verified with test order)
+- [ ] Session runner starts without error with IBKR Gateway — **needs Gateway** (mock passes)
+- [ ] Bar subscription active, evaluations logged to decision_log — **needs Gateway** (mock passes: all seven stages logged)
+- [ ] Order status updates flow to order manager (verified with test order) — **needs Gateway** (mock passes; order manager now subscribes to the dispatcher itself)
 
 ---
 
@@ -460,6 +460,16 @@ The following items were cut from the Control Strategy because they are general 
 ---
 
 ## SUCCESS CRITERIA
+
+> **Overnight 2026-12-21 (branch `overnight/2026-12-21-9q2lqs`).** Nothing
+> below is ticked, because each item is defined against IBKR. Against a mock
+> IB Gateway (`test/phase-overnight/control-e2e.test.js`, `control-gaps.test.js`)
+> these now pass: cycles complete with every check green (1), a 0.05% stop
+> records `stopped_out` and a rejected entry records `entry_failed` (2), one
+> entry order per cycle and no second order while one is working (5), and the
+> account ends flat with nothing working at the close (6, local side only).
+> That proves the wiring, not IBKR. Items 1, 2, 5 and 6 need one run against
+> IB Gateway paper: `docs/GATEWAY_CHECKLIST.md`. 3, 4, 7 and 8 were not worked on.
 
 1. [ ] The smoke test passes — one cycle, no exception, twelve checks green
 2. [ ] The tight-stop scenario records `stopped_out` on every cycle, never `entry_failed`

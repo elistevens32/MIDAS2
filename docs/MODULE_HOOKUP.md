@@ -1,5 +1,15 @@
 # MODULE HOOKUP - Phased Development Plan
 
+> **Status 2026-12-21 (overnight run, branch `overnight/2026-12-21-9q2lqs`).**
+> The order path is now wired end to end: per-account order gateway behind
+> `MIDAS_NO_TRADE` and a paper-only guard (`src/broker/order-gateway.js`,
+> `src/broker/paper-guard.js`), order manager subscribed to IBKR events,
+> brackets with correct transmit flags, kill switch and end-of-day flatten
+> through the order path. Proven against a mock IB Gateway
+> (`test/phase-overnight/`), not against IBKR. Everything that needs the real
+> Gateway, including 5.7, is in `docs/GATEWAY_CHECKLIST.md`.
+
+
 **Version:** 1.9
 **Created:** 2026-09-01
 **Updated:** 2026-09-02
@@ -39,7 +49,7 @@ If a phase appears to require order submission, **STOP and report** — that is 
 
 **Every phase** in this plan includes this exit criterion:
 
-- [ ] **No-trade guard test passes** — `npm test test/constraints/no-trade-guard.test.js`
+- [ ] **No-trade guard test passes** — `test/constraints/no-trade-guard.test.js` does not exist in the repo. The same checks are in `test/phase-overnight/order-gateway.test.js` (MIDAS_NO_TRADE section).
 
 This is a PERMANENT test in the suite, not a manual SQL query. It verifies the system invariant: "no order is submitted while MIDAS_NO_TRADE is true." See "Permanent Invariant Test" section below.
 
@@ -1990,15 +2000,15 @@ signalPipeline.init({
 
 ### 4.5.4 Exit Criteria
 
-- [ ] All seven stages wired with REAL implementations. No substitutes.
-- [ ] `decision_log` shows a complete chain through order construction
-- [ ] The real order manager journals, generates a client order ID, and builds the bracket
-- [ ] The adapter rejects submission, logged with `MIDAS_NO_TRADE` as reason
-- [ ] Zero rows in `orders` with a broker order ID
-- [ ] Journal rows do NOT remain `in_flight` after rejection
-- [ ] Zero orphaned exposure reservations after 10 rejected signals
+- [x] All seven stages wired with REAL implementations. No substitutes. (`test/phase-overnight/control-e2e.test.js`; overnight 2026-12-21)
+- [x] `decision_log` shows a complete chain through order construction (`test/phase-overnight/control-e2e.test.js`)
+- [x] The real order manager journals, generates a client order ID, and builds the bracket (`test/phase-overnight/order-gateway.test.js`, `test/phase-overnight/control-e2e.test.js`)
+- [x] The adapter rejects submission, logged with `MIDAS_NO_TRADE` as reason (`test/phase-overnight/order-gateway.test.js`)
+- [x] Zero rows in `orders` with a broker order ID (`test/phase-overnight/order-gateway.test.js`)
+- [x] Journal rows do NOT remain `in_flight` after rejection (`test/phase-overnight/order-gateway.test.js`)
+- [ ] Zero orphaned exposure reservations after 10 rejected signals — checked for one rejection only; the pipeline does not create reservations yet
 - [ ] The evaluation loop continues normally after rejection — 12 consecutive bars
-- [ ] **No-trade guard test passes** — `npm test test/constraints/no-trade-guard.test.js`
+- [ ] **No-trade guard test passes** — `test/constraints/no-trade-guard.test.js` does not exist in the repo. The same checks are in `test/phase-overnight/order-gateway.test.js` (MIDAS_NO_TRADE section).
 
 ---
 
@@ -2696,6 +2706,8 @@ Phase 5: Startup Orchestrator
 ├── 5.5 Feature parity audit (ibkr-connection vs supervisor)      [AUDIT]
 ├── 5.6 Delete ibkr-connection.js                                 [DELETE FILE]
 ├── 5.7 End-to-end test (both accounts independent)               [TEST]
+│   └── Overnight 2026-12-21: live account disabled; run with the paper
+│       account per docs/GATEWAY_CHECKLIST.md (needs Gateway)
 └── 5.8 Verify zero orders in orders table                        [SAFETY]
 
 Phase 5.6: Runbook Entries (2h)

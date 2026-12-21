@@ -1,5 +1,13 @@
 # CONTROL_STRATEGY_PLAN.md — Pre-Development Gaps
 
+> **Status 2026-12-21 (overnight run, branch `overnight/2026-12-21-9q2lqs`):**
+> a box is ticked only where a test passes. Tests run against a mock IB
+> Gateway (`test/mocks/mock-ib-gateway.js`), so they prove MIDAS's wiring,
+> not IBKR's behaviour. Real-Gateway checks are in `docs/GATEWAY_CHECKLIST.md`.
+> Still open: Telegram delivery, the diagnostic page, broker reconciliation
+> before a new cycle, holidays and early closes.
+
+
 **For:** Claude Code
 **Target:** `CONTROL_STRATEGY_PLAN.md`
 
@@ -30,9 +38,9 @@ const holdDuration = 30000 + Math.floor(prng.next() * 30000);
 Same seed still reproduces the identical sequence, but each cycle draws a different value.
 
 **Add to exit criteria:**
-- [ ] Hold durations vary across cycles — verified over 20 cycles, not all identical
-- [ ] The same seed reproduces the same *sequence* of durations
-- [ ] The per-cycle derivation is recorded so any cycle's duration can be recomputed
+- [x] Hold durations vary across cycles — verified over 20 cycles, not all identical (`test/phase-overnight/control-gaps.test.js`, Bug 1)
+- [x] The same seed reproduces the same *sequence* of durations (`test/phase-overnight/control-gaps.test.js`, Bug 1)
+- [x] The per-cycle derivation is recorded so any cycle's duration can be recomputed (`test/phase-overnight/control-gaps.test.js`: every cycle's `intended_hold_ms` recomputed from its seed)
 
 ---
 
@@ -86,10 +94,10 @@ if (s.phase === 'CLOSING') {
 **Also:** the flip's second leg currently reuses `s.holdDurationMs` from the first leg. Re-derive it so both legs are independently randomised.
 
 **Add to exit criteria:**
-- [ ] A flip completes both legs; the pass-through-zero window does not abandon it
-- [ ] A flip records as a **single cycle with two positions**, with the schema representing both legs
-- [ ] Both legs have independently derived hold durations
-- [ ] Ten flips complete correctly across a session
+- [x] A flip completes both legs; the pass-through-zero window does not abandon it (`test/phase-overnight/control-gaps.test.js`, `test/phase-overnight/control-e2e.test.js`)
+- [x] A flip records as a **single cycle with two positions**, with the schema representing both legs (`flip_leg`, 4 tripwires per flip cycle; `test/phase-overnight/control-gaps.test.js`)
+- [x] Both legs have independently derived hold durations (`test/phase-overnight/control-gaps.test.js`)
+- [x] Ten flips complete correctly across a session (`test/phase-overnight/control-gaps.test.js`, against the mock gateway — needs Gateway for the real check)
 
 ---
 
@@ -133,10 +141,10 @@ if (s.phase === 'HOLDING' && context.position.quantity === 0) {
 This requires `entryFilled` in state, set when the position first becomes non-zero.
 
 **Add to exit criteria:**
-- [ ] `entry_failed` is a distinct outcome in `control_cycles`
-- [ ] An entry still working does not end the cycle — verified by delaying a fill
-- [ ] A rejected entry records `entry_failed`, not `stopped_out`
-- [ ] `pendingQuantity` is used; it is not ignored
+- [x] `entry_failed` is a distinct outcome in `control_cycles` (`test/phase-overnight/control-gaps.test.js`)
+- [x] An entry still working does not end the cycle — verified by delaying a fill (`test/phase-overnight/control-gaps.test.js`, mock fill delayed 2 bars)
+- [x] A rejected entry records `entry_failed`, not `stopped_out` (`test/phase-overnight/control-gaps.test.js`)
+- [x] `pendingQuantity` is used; it is not ignored (`test/phase-overnight/control-gaps.test.js`: pending quantity seen in context while the entry was working)
 
 ---
 
@@ -175,10 +183,10 @@ Add `phaseEnteredAt` to state, set on every transition.
 Default timeout: 120 seconds. Config, not hardcoded.
 
 **Add to exit criteria:**
-- [ ] Each state has a timeout; exceeding it records `timeout` and halts the harness
-- [ ] `failure_stage` records which phase hung
-- [ ] A Telegram alert fires on timeout
-- [ ] The harness does not continue cycling after a timeout
+- [x] Each state has a timeout; exceeding it records `timeout` and halts the harness (`test/phase-overnight/control-gaps.test.js`, close that never fills)
+- [x] `failure_stage` records which phase hung (`stuck_in_phase`; `test/phase-overnight/control-gaps.test.js`)
+- [ ] A Telegram alert fires on timeout — **not done.** The alert is raised, but Telegram is never initialised at startup (`src/notifications/index.js` `init()` has no caller), so nothing is delivered. Needs a bot token and a decision from Eli.
+- [x] The harness does not continue cycling after a timeout (`test/phase-overnight/control-gaps.test.js`)
 
 ---
 
@@ -213,11 +221,11 @@ if (s.phase === 'IDLE' && context.session.phase !== 'regularHours') {
 Defaults: stop opening 10 minutes before the close, force-close at 5 minutes.
 
 **Add to exit criteria:**
-- [ ] No cycle opens within N minutes of the session close
-- [ ] An open position force-closes before the bell
-- [ ] `session_end` is a distinct outcome
-- [ ] The harness does not open outside regular hours
-- [ ] **The harness ends a session flat** — verified at the close
+- [x] No cycle opens within N minutes of the session close (`test/phase-overnight/control-e2e.test.js`, 15 min)
+- [x] An open position force-closes before the bell (`test/phase-overnight/control-e2e.test.js`)
+- [x] `session_end` is a distinct outcome (`test/phase-overnight/control-e2e.test.js` allows only `completed`/`session_end`)
+- [x] The harness does not open outside regular hours (`test/phase-overnight/control-gaps.test.js`, pre-market; New York time, DST-aware. Holidays and early closes are **not** handled)
+- [x] **The harness ends a session flat** — verified at the close (`test/phase-overnight/control-e2e.test.js`, plus `end_of_day_flatten` through the order path). Against the mock only — needs Gateway.
 
 ---
 
@@ -230,9 +238,9 @@ The plan says a failed check does not stop the harness — correct for intermitt
 **Distinguish it from the timeout stop** — this is "the pipeline is broken," that is "one cycle hung."
 
 **Add to exit criteria:**
-- [ ] N consecutive failures stops the harness with an alert
-- [ ] The threshold is config
-- [ ] The stop reason is recorded and shown on the diagnostic page
+- [x] N consecutive failures stops the harness with an alert (`test/phase-overnight/control-gaps.test.js`; alert raised, but see the Telegram note above — not delivered)
+- [x] The threshold is config (`params.maxConsecutiveFailures`, default 3)
+- [ ] The stop reason is recorded and shown on the diagnostic page — **half done.** Recorded (`stuckInPhase: 'circuit_breaker'` and an event; `test/phase-overnight/control-gaps.test.js`). The diagnostic page was not checked.
 
 ---
 
@@ -243,9 +251,9 @@ If MIDAS restarts while a cycle is HOLDING, the strategy state persists and the 
 **Fix:** on startup, any cycle not in IDLE is closed out as `outcome: 'interrupted'`, the harness starts fresh from IDLE, and — **critically** — any open position is verified against the broker before a new cycle opens.
 
 **Add to exit criteria:**
-- [ ] A restart mid-cycle records `interrupted` and resumes from IDLE
-- [ ] No new cycle opens until reconciliation confirms the position state
-- [ ] `interrupted` is distinct from `failed` in the outcome counts
+- [x] A restart mid-cycle records `interrupted` and resumes from IDLE (`src/control/harness-recovery.js`; `test/phase-overnight/control-gaps.test.js`). If MIDAS still holds a position or working order, the harness parks in STUCK (`restart_unreconciled`) instead of resuming.
+- [ ] No new cycle opens until reconciliation confirms the position state — **partly.** It checks MIDAS's own records and parks if anything is open. The broker reconciler is not wired yet, so this is not confirmed against IBKR. Needs Gateway.
+- [x] `interrupted` is distinct from `failed` in the outcome counts (`test/phase-overnight/control-gaps.test.js`)
 
 ---
 
