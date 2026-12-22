@@ -37,7 +37,7 @@ Decisions recorded 2026-12-21 with Eli.
 ## Work, in order
 
 ### 1. Infrastructure that must land first
-0. **MIDAS crashes when Gateway disconnects (found 2026-12-21 20:47).** On
+0. **DONE 2026-12-21 (commits 86f4c9e, a34c34a): reconnect crash fixed and verified on the real Gateway.** Check the overnight log (`~/midas-2026-12-21.log`) for the Gateway auto-restart and reconnect. Original note: **MIDAS crashes when Gateway disconnects (found 2026-12-21 20:47).** On
    disconnect, `ConnectionSupervisor._scheduleReconnect`
    (`src/broker/connection-supervisor.js:626`) asks for
    `disconnected -> reconnecting`, but `VALID_TRANSITIONS` in
