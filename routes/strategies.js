@@ -219,7 +219,7 @@ router.post('/api/:accountType/:instanceId/pause', (req, res) => {
     }
 
     // Get instance
-    const instance = db.queryFirst(`
+    const instance = db.queryOne(`
       SELECT * FROM strategy_instances WHERE id = ?
     `, [instanceId]);
 
@@ -291,7 +291,7 @@ router.post('/api/:accountType/:instanceId/start', (req, res) => {
     }
 
     // Get instance
-    const instance = db.queryFirst(`
+    const instance = db.queryOne(`
       SELECT * FROM strategy_instances WHERE id = ?
     `, [instanceId]);
 
@@ -375,7 +375,7 @@ router.post('/api/:accountType/:instanceId/flatten', (req, res) => {
     }
 
     // Get instance
-    const instance = db.queryFirst(`
+    const instance = db.queryOne(`
       SELECT * FROM strategy_instances WHERE id = ?
     `, [instanceId]);
 
@@ -384,7 +384,7 @@ router.post('/api/:accountType/:instanceId/flatten', (req, res) => {
     }
 
     // Check for open position
-    const position = db.queryFirst(`
+    const position = db.queryOne(`
       SELECT * FROM positions
       WHERE instance_id = ?
         AND quantity != 0
@@ -449,7 +449,7 @@ router.get('/api/:accountType/:instanceId/stats', (req, res) => {
     const { accountType, instanceId } = req.params;
 
     // Get instance
-    const instance = db.queryFirst(`
+    const instance = db.queryOne(`
       SELECT * FROM strategy_instances WHERE id = ?
     `, [instanceId]);
 
@@ -460,7 +460,7 @@ router.get('/api/:accountType/:instanceId/stats', (req, res) => {
     // Get current position
     let position = null;
     try {
-      position = db.queryFirst(`
+      position = db.queryOne(`
         SELECT * FROM positions
         WHERE instance_id = ?
       `, [instanceId]);

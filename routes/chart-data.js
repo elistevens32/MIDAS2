@@ -403,7 +403,7 @@ router.get('/decision/:id', (req, res) => {
 
     if (type === 'fill') {
       // Get fill details
-      const fill = db.queryFirst(`
+      const fill = db.queryOne(`
         SELECT
           f.*,
           o.stop_price_cents,
@@ -419,7 +419,7 @@ router.get('/decision/:id', (req, res) => {
       }
 
       // Get related decision log entry if available
-      const decision = db.queryFirst(`
+      const decision = db.queryOne(`
         SELECT *
         FROM decision_log
         WHERE instance_id = ?
@@ -442,7 +442,7 @@ router.get('/decision/:id', (req, res) => {
       });
     } else if (type === 'signal') {
       // Get rule block details
-      const block = db.queryFirst(`
+      const block = db.queryOne(`
         SELECT *
         FROM rule_blocks
         WHERE id = ?

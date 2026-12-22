@@ -62,7 +62,7 @@ router.get('/', (req, res) => {
 
     // Get total count
     const countQuery = `SELECT COUNT(*) as total FROM notification_log WHERE ${whereClause}`;
-    const { total } = db.queryFirst(countQuery, params);
+    const { total } = db.queryOne(countQuery, params);
 
     // Get alerts
     const alertsQuery = `
@@ -111,7 +111,7 @@ router.get('/', (req, res) => {
 router.get('/unread', (req, res) => {
   try {
     // Get unread count
-    const countResult = db.queryFirst(`
+    const countResult = db.queryOne(`
       SELECT COUNT(*) as count
       FROM notification_log
       WHERE read_at IS NULL
@@ -224,28 +224,28 @@ router.get('/stats', (req, res) => {
     `, [last24h]);
 
     // Unread count
-    const unreadResult = db.queryFirst(`
+    const unreadResult = db.queryOne(`
       SELECT COUNT(*) as count
       FROM notification_log
       WHERE read_at IS NULL AND sent_at IS NOT NULL
     `);
 
     // Total sent last 24h
-    const sentResult = db.queryFirst(`
+    const sentResult = db.queryOne(`
       SELECT COUNT(*) as count
       FROM notification_log
       WHERE sent_at IS NOT NULL AND created_at >= ?
     `, [last24h]);
 
     // Total suppressed last 24h
-    const suppressedResult = db.queryFirst(`
+    const suppressedResult = db.queryOne(`
       SELECT SUM(suppressed_count) as total
       FROM notification_log
       WHERE created_at >= ?
     `, [last24h]);
 
     // Delivery rate (last 7 days)
-    const deliveryStats = db.queryFirst(`
+    const deliveryStats = db.queryOne(`
       SELECT
         COUNT(CASE WHEN delivered_at IS NOT NULL THEN 1 END) as delivered,
         COUNT(CASE WHEN sent_at IS NOT NULL THEN 1 END) as sent
