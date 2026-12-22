@@ -1302,8 +1302,8 @@ function isWired(accountId) {
  * Cancel every working order on an account.
  * @returns {Object} { requested: string[] }
  */
-function cancelAllWorking(accountId, reason) {
-  const working = getWorkingOrders({ accountId });
+function cancelAllWorking(accountId, reason, { instanceId } = {}) {
+  const working = getWorkingOrders({ accountId, instanceId });
   const requested = requestCancel(accountId, working, reason);
   return { requested, workingBefore: working.length };
 }
@@ -1325,14 +1325,17 @@ function cancelAllWorking(accountId, reason) {
  * @returns {Promise<Object>} { success, cancelled, closeOrders, remainingWorking, remainingPositions, error }
  */
 async function flattenAccount(accountId, options = {}) {
-  const { reason = 'flatten', cancelWaitMs = 10000, fillWaitMs = 15000, pollMs = 250 } = options;
-  const summary = { accountId, reason, success: false, cancelled: [], closeOrders: [], error: null };
+  // instanceId: flatten only that instance's orders and positions on the account
+  const { reason = 'flatten', cancelWaitMs = 10000, fillWaitMs = 15000, pollMs = 250, instanceId } = options;
+  const summary = { accountId, instanceId: instanceId || null, reason, success: false, cancelled: [], closeOrders: [], error: null };
+  const openPositions = () => positionTracker.getAllPositions({ accountId })
+    .filter(p => !instanceId || p.instanceId === instanceId);
 
   try {
-    summary.cancelled = cancelAllWorking(accountId, reason).requested;
-    await waitFor(() => getWorkingOrders({ accountId }).length === 0, cancelWaitMs, pollMs);
+    summary.cancelled = cancelAllWorking(accountId, reason, { instanceId }).requested;
+    await waitFor(() => getWorkingOrders({ accountId, instanceId }).length === 0, cancelWaitMs, pollMs);
 
-    const stillWorking = getWorkingOrders({ accountId });
+    const stillWorking = getWorkingOrders({ accountId, instanceId });
     if (stillWorking.length > 0) {
       summary.remainingWorking = stillWorking.map(o => o.client_order_id);
       summary.error = `${stillWorking.length} order(s) still working after cancel wait`;
@@ -1340,7 +1343,7 @@ async function flattenAccount(accountId, options = {}) {
       return summary;
     }
 
-    summary.closeOrders = closeAllPositions(accountId, reason);
+    summary.closeOrders = closeAllPositions(accountId, reason, { instanceId });
     for (const r of summary.closeOrders) {
       if (!r.submitted) {
         summary.error = `close for ${r.symbol} not sent: ${r.reason}${r.error ? ' (' + r.error + ')' : ''}`;
@@ -1351,8 +1354,8 @@ async function flattenAccount(accountId, options = {}) {
       return summary;
     }
 
-    await waitFor(() => positionTracker.getAllPositions({ accountId }).length === 0, fillWaitMs, pollMs);
-    const remaining = positionTracker.getAllPositions({ accountId });
+    await waitFor(() => openPositions().length === 0, fillWaitMs, pollMs);
+    const remaining = openPositions();
     if (remaining.length > 0) {
       summary.remainingPositions = remaining.map(p => ({ symbol: p.symbol, quantity: p.quantity, instanceId: p.instanceId }));
       summary.error = `${remaining.length} position(s) still open after close wait`;
@@ -1385,10 +1388,11 @@ function lastPriceCents(conId) {
   return clock.now() - openMs <= 15 * 60 * 1000 ? row.close_cents : null;
 }
 
-function closeAllPositions(accountId, reason = 'close_all') {
+function closeAllPositions(accountId, reason = 'close_all', { instanceId } = {}) {
   const orderBuilder = require('./order-builder');
   const results = [];
   for (const pos of positionTracker.getAllPositions({ accountId })) {
+    if (instanceId && pos.instanceId !== instanceId) continue;
     const close = {
       clientOrderId: orderBuilder.generateClientOrderId('flat'),
       symbol: pos.symbol,
