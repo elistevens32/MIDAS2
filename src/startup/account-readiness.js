@@ -183,12 +183,26 @@ async function recoverAccount(accountId, ib, { trigger = 'startup', timeoutMs = 
 }
 
 /**
+ * Break classifiers for reconciliation. None were registered before Hookup
+ * H1.6, so every difference was genuine. 'expected' claims a difference that
+ * a fill MIDAS just booked explains (safety/expectations). Switch:
+ * hookup.h1_expectations.
+ */
+function ensureClassifiers() {
+  if (!isOn('expectations')) return;
+  const breakClassifier = require('../safety/break-classifier');
+  if (breakClassifier.getClassifiers().some(c => c.name === 'expected')) return;
+  breakClassifier.registerClassifier(require('../safety/classifiers/expected'));
+}
+
+/**
  * Everything that must pass before an account may open positions:
  * crash recovery (if switched on), then reconciliation.
  *
  * @returns {Promise<Object>} { passed, recovery, reconciliation }
  */
 async function prepareAccount(accountId, ib, { trigger = 'startup', timeoutMs } = {}) {
+  ensureClassifiers();
   let recovery = null;
   if (isOn('crash_recovery')) {
     recovery = await recoverAccount(accountId, ib, { trigger, timeoutMs });
@@ -200,6 +214,7 @@ async function prepareAccount(accountId, ib, { trigger = 'startup', timeoutMs } 
 
 module.exports = {
   prepareAccount,
+  ensureClassifiers,
   recoverAccount,
   resolveEntry,
   fetchExecutions,

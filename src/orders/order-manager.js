@@ -36,6 +36,8 @@ const positionTracker = require('../positions/tracker');
 const { accountForInstance } = require('../core/account-resolver');
 const orderGateway = require('../broker/order-gateway');
 const { dispatcher, EventType } = require('../broker/event-dispatcher');
+const hookup = require('../core/hookup');
+const expectations = require('../safety/expectations');
 
 // IBKR status -> orders.status (CHECK constraint values)
 const STATUS_MAP = Object.freeze({
@@ -533,6 +535,19 @@ function handleExecDetails(accountId, e) {
 
     return { filled, status, position: pos.position, event: pos.event };
   });
+
+  // Reconciliation must not report a position change MIDAS caused as a break
+  // (Hookup H1.6): the expected classifier consumes this within 30 s.
+  if (hookup.isEnabled('h1') && hookup.isEnabled('h1_expectations')) {
+    try {
+      expectations.registerFillExpectation({
+        accountId, instanceId: order.instance_id, symbol: order.symbol, conId: order.con_id,
+        action, quantity: shares, priceCents
+      });
+    } catch (err) {
+      console.error(`[OrderManager] fill expectation not registered for ${x.execId}: ${err.message}`);
+    }
+  }
 
   if (result.status === 'filled') {
     journal.confirmOutcome({ clientOrderId: order.client_order_id, outcome: 'filled' });
