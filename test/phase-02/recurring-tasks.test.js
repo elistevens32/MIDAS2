@@ -34,6 +34,9 @@ function setupTestDb() {
   // Run migrations
   const migrations = require('../../src/core/migrations');
   migrations.migrateUp(MIGRATIONS_DIR);
+  // These tests drive the scheduler on its own; drop tasks seeded by
+  // migrations (380: decision_log_rollup).
+  db.run('DELETE FROM scheduled_tasks');
 }
 
 function teardownTestDb() {

@@ -17,6 +17,7 @@ const path = require('path');
 const db = require('../../src/core/db');
 const migrations = require('../../src/core/migrations');
 const orderManager = require('../../src/orders/order-manager');
+const clock = require('../../src/core/clock');
 
 const ACCOUNT = 'DUR448597';
 const INSTANCE = 'test-harness-SPY-paper';
@@ -41,6 +42,7 @@ function setup() {
 }
 
 function teardown() {
+  clock.resetToLive();
   try { db.closeDb && db.closeDb(); } catch (e) { /* ignore */ }
   try { db.resetDb && db.resetDb(); } catch (e) { /* ignore */ }
   if (dbPath) {
@@ -95,6 +97,7 @@ function submitOrder({ symbol = 'SPY', action, quantity, decisionPriceCents, isE
 function fill(order, shares, price) {
   const execId = `0000e0d5.${(++execSeq).toString(16)}.01.01`;
   t0 += 1000;
+  clock.setTestTime(t0);
   orderManager.handleExecDetails(ACCOUNT, {
     contract: { conId: order.con_id, symbol: order.symbol },
     execution: {
@@ -119,4 +122,8 @@ function cycle({ symbol = 'SPY', direction, qty, entry, exit, entryParts = [qty]
   return fills;
 }
 
-module.exports = { setup, teardown, submitOrder, fill, cycle, ibkrCommission, ACCOUNT, INSTANCE, CON_IDS };
+/** Move the fixture clock (fills are stamped with clock.now()). */
+function setTime(ms) { t0 = ms; clock.setTestTime(ms); }
+function getTime() { return t0; }
+
+module.exports = { setTime, getTime, setup, teardown, submitOrder, fill, cycle, ibkrCommission, ACCOUNT, INSTANCE, CON_IDS };

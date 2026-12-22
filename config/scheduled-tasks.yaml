@@ -244,7 +244,7 @@ tasks:
     enabled: true
 
   # ─────────────────────────────────────────────────────────────────────────────
-  # DATA MAINTENANCE (5 tasks)
+  # DATA MAINTENANCE (6 tasks)
   # ─────────────────────────────────────────────────────────────────────────────
 
   - id: calendar_fetch
@@ -273,6 +273,13 @@ tasks:
     description: Purge completed journal entries older than retention
     schedule: "0 7 * * 0"
     catch_up_policy: skip
+    enabled: true
+
+  - id: decision_log_rollup
+    name: decision_log_rollup
+    description: Summarise decision-log rows past 30 days into attribution_rollup (H6.2)
+    schedule: "20 6 * * *"
+    catch_up_policy: run_late
     enabled: true
 
   - id: notification_log_cleanup

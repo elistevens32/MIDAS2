@@ -75,16 +75,16 @@ try {
     fail(`TIER 1 has ${stats.tier1Count} handlers, expected 10 (end_of_day_flatten added)`);
   }
 
-  if (stats.tier2Count === 22) {
-    pass('TIER 2 has 22 handlers');
+  if (stats.tier2Count === 23) {
+    pass('TIER 2 has 23 handlers (decision_log_rollup added in H6.2)');
   } else {
-    fail(`TIER 2 has ${stats.tier2Count} handlers, expected 22`);
+    fail(`TIER 2 has ${stats.tier2Count} handlers, expected 23`);
   }
 
-  if (stats.totalCount === 32) {
-    pass('Total handlers: 32');
+  if (stats.totalCount === 33) {
+    pass('Total handlers: 33');
   } else {
-    fail(`Total handlers: ${stats.totalCount}, expected 32`);
+    fail(`Total handlers: ${stats.totalCount}, expected 33`);
   }
 
 } catch (err) {
@@ -120,6 +120,7 @@ try {
     'daily_summary',
     'weekly_report',
     'autonomy_metrics',
+    'decision_log_rollup',
     'outbox_drain',
     'escalation_check'
   ];
