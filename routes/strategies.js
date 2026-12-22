@@ -19,6 +19,7 @@ const db = require('../src/core/db');
 const accountRegistry = require('../src/core/account-registry');
 const adapterRegistry = require('../src/broker/adapter-registry');
 const attribution = require('../src/logging/attribution');
+const decisionQuery = require('../src/logging/query');
 const hookup = require('../src/core/hookup');
 
 /**
@@ -542,6 +543,94 @@ router.get('/api/:accountType/:instanceId/stats', (req, res) => {
     });
   } catch (err) {
     console.error('[Strategies] Stats error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// H6.3: decision log and attribution queries (logging/query.js)
+// All bounded by query.MAX_RESULTS. 503 when hookup.h6 is off.
+// ═══════════════════════════════════════════════════════════════════════════
+
+function requireH6(req, res, next) {
+  if (!hookup.isEnabled('h6')) return res.status(503).json({ error: 'hookup.h6 is off' });
+  next();
+}
+
+function intParam(v) {
+  const n = parseInt(v, 10);
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
+}
+
+/**
+ * GET /strategies/api/:accountType/:instanceId/decisions?outcome=&since=&until=&limit=&offset=
+ */
+router.get('/api/:accountType/:instanceId/decisions', requireH6, (req, res) => {
+  try {
+    const { instanceId } = req.params;
+    res.json(decisionQuery.queryDecisions({
+      instanceId,
+      outcome: req.query.outcome || undefined,
+      since: intParam(req.query.since),
+      until: intParam(req.query.until),
+      limit: intParam(req.query.limit) || 100,
+      offset: intParam(req.query.offset) || 0
+    }));
+  } catch (err) {
+    console.error('[Strategies] Decisions error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * GET /strategies/api/:accountType/:instanceId/diagnostics?since=&until=
+ * Outcome counts and the no-signal breakdown.
+ */
+router.get('/api/:accountType/:instanceId/diagnostics', requireH6, (req, res) => {
+  try {
+    const opts = { instanceId: req.params.instanceId, since: intParam(req.query.since), until: intParam(req.query.until) };
+    res.json({
+      instanceId: req.params.instanceId,
+      outcomes: decisionQuery.getOutcomeBreakdown(opts),
+      noSignal: decisionQuery.getNoSignalBreakdown(opts)
+    });
+  } catch (err) {
+    console.error('[Strategies] Diagnostics error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * GET /strategies/api/:accountType/:instanceId/trades?since=&until=&limit=
+ * Closed round trips (newest first) and the instance's attribution summary.
+ */
+router.get('/api/:accountType/:instanceId/trades', requireH6, (req, res) => {
+  try {
+    const { instanceId } = req.params;
+    const opts = { since: intParam(req.query.since), until: intParam(req.query.until) };
+    res.json({
+      instanceId,
+      attribution: decisionQuery.queryAttribution({ instanceId, ...opts }),
+      trades: decisionQuery.queryTrades(instanceId, { ...opts, limit: intParam(req.query.limit) })
+    });
+  } catch (err) {
+    console.error('[Strategies] Trades error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * GET /strategies/api/:accountType/:instanceId/chain/:chainId
+ * Decision -> orders -> fills for one evaluation (chain id or evaluation id).
+ */
+router.get('/api/:accountType/:instanceId/chain/:chainId', requireH6, (req, res) => {
+  try {
+    const chain = decisionQuery.getTradeChain(req.params.chainId);
+    const foreign = chain.decisions.some(d => d.instance_id !== req.params.instanceId);
+    if (chain.decisions.length === 0 || foreign) return res.status(404).json({ error: 'Chain not found for this instance' });
+    res.json(chain);
+  } catch (err) {
+    console.error('[Strategies] Chain error:', err);
     res.status(500).json({ error: err.message });
   }
 });

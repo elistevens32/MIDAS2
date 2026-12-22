@@ -72,7 +72,10 @@ function ibkrCommission(shares) {
  * Submit one MKT order for the instance and return its row.
  */
 function submitOrder({ symbol = 'SPY', action, quantity, decisionPriceCents, isEntry = true, instanceId = INSTANCE }) {
-  const clientOrderId = `H6-${action}-${symbol}-${++execSeq}`;
+  // Same id shape as order-builder (the cycle verifier looks for MIDAS-entry-*)
+  const clientOrderId = `MIDAS-${isEntry ? 'entry' : 'exit'}-${t0}-h6${++execSeq}`;
+  t0 += 1;
+  clock.setTestTime(t0);
   const r = orderManager.submit([{
     clientOrderId,
     symbol,

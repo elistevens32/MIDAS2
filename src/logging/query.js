@@ -110,18 +110,32 @@ function queryDecisions(options = {}) {
  * @returns {Object} Full chain with all related records
  */
 function getTradeChain(chainId) {
-  // Get all decisions in the chain
-  const decisions = decisionLog.getChain(chainId);
-
-  // Get related orders
-  const orders = db.query(`
-    SELECT * FROM orders
-    WHERE chain_id = ?
+  // The pipeline records order_ids on each decision but does not set
+  // chain_id yet, so a chain is found by chain_id or by evaluation_id.
+  const decisions = db.query(`
+    SELECT * FROM decision_log
+    WHERE chain_id = ? OR evaluation_id = ?
     ORDER BY created_at ASC
-  `, [chainId]);
+  `, [chainId, chainId]).map(parseDecisionRow);
+
+  // Orders named by the decisions, plus their bracket children.
+  const named = new Set();
+  for (const d of decisions) {
+    for (const id of (Array.isArray(d.orderIds) ? d.orderIds : [])) named.add(id);
+  }
+  let orders = [];
+  if (named.size > 0) {
+    const ids = [...named];
+    const ph = ids.map(() => '?').join(',');
+    orders = db.query(`
+      SELECT * FROM orders
+      WHERE client_order_id IN (${ph}) OR parent_id IN (${ph})
+      ORDER BY COALESCE(created_at, last_updated) ASC
+    `, [...ids, ...ids]);
+  }
 
   // Get related fills
-  const orderIds = orders.map(o => o.client_order_id);
+  const orderIds = orders.map(o => o.id);
   let fills = [];
   if (orderIds.length > 0) {
     const placeholders = orderIds.map(() => '?').join(',');
@@ -129,7 +143,7 @@ function getTradeChain(chainId) {
       SELECT * FROM fills
       WHERE order_id IN (${placeholders})
       ORDER BY filled_at ASC
-    `, orderIds);
+    `, orderIds).slice(0, MAX_RESULTS.FILLS);
   }
 
   // Get related signals
@@ -188,7 +202,7 @@ function buildTimeline(decisions, signals, orders, fills) {
   for (const o of orders) {
     events.push({
       type: 'order',
-      timestamp: o.created_at,
+      timestamp: o.created_at || o.last_updated,
       status: o.status,
       id: o.client_order_id
     });
@@ -264,8 +278,11 @@ function queryTurnover(instanceId, options = {}) {
 function getNoSignalBreakdown(options = {}) {
   const { instanceId, since, until } = options;
 
+  // The pipeline writes the strategy's reason into stages.signal.reason,
+  // not no_signal_reason; use whichever is present.
   let sql = `
-    SELECT no_signal_reason, COUNT(*) as count
+    SELECT COALESCE(no_signal_reason, json_extract(stages, '$.signal.reason')) AS no_signal_reason,
+           COUNT(*) as count
     FROM decision_log
     WHERE outcome = 'no_signal'
   `;
@@ -286,7 +303,7 @@ function getNoSignalBreakdown(options = {}) {
     params.push(until);
   }
 
-  sql += ' GROUP BY no_signal_reason ORDER BY count DESC';
+  sql += ' GROUP BY 1 ORDER BY count DESC';
 
   const rows = db.query(sql, params);
 
@@ -296,6 +313,44 @@ function getNoSignalBreakdown(options = {}) {
       return acc;
     }, {}),
     total: rows.reduce((sum, row) => sum + row.count, 0)
+  };
+}
+
+/**
+ * Count decisions by outcome (orders_submitted, no_signal, blocked_by_risk_gate, ...).
+ *
+ * @param {Object} options - { instanceId, since, until }
+ * @returns {{ breakdown: Object, total: number }}
+ */
+function getOutcomeBreakdown(options = {}) {
+  const { instanceId, since, until } = options;
+  let sql = 'SELECT outcome, COUNT(*) AS count FROM decision_log WHERE 1=1';
+  const params = [];
+  if (instanceId) { sql += ' AND instance_id = ?'; params.push(instanceId); }
+  if (since) { sql += ' AND created_at >= ?'; params.push(since); }
+  if (until) { sql += ' AND created_at <= ?'; params.push(until); }
+  sql += ' GROUP BY outcome ORDER BY count DESC';
+  const rows = db.query(sql, params);
+  return {
+    breakdown: rows.reduce((acc, r) => { acc[r.outcome] = r.count; return acc; }, {}),
+    total: rows.reduce((sum, r) => sum + r.count, 0)
+  };
+}
+
+/**
+ * Closed round trips for an instance, newest first, capped at MAX_RESULTS.TRADES.
+ *
+ * @param {string} instanceId
+ * @param {Object} options - { since, until, limit }
+ * @returns {{ results: Array, totalCount: number, truncated: boolean }}
+ */
+function queryTrades(instanceId, options = {}) {
+  const limit = Math.min(options.limit || MAX_RESULTS.TRADES, MAX_RESULTS.TRADES);
+  const trades = attribution.getTrades(instanceId, options).reverse();
+  return {
+    results: trades.slice(0, limit),
+    totalCount: trades.length,
+    truncated: trades.length > limit
   };
 }
 
@@ -325,8 +380,10 @@ module.exports = {
   queryDecisions,
   getTradeChain,
   getNoSignalBreakdown,
+  getOutcomeBreakdown,
 
   // Attribution queries
+  queryTrades,
   queryAttribution,
   queryMargin,
   queryTurnover

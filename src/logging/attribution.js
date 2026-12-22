@@ -282,6 +282,68 @@ function getRuleAttribution(instanceId) {
 }
 
 /**
+ * Cross-check Control harness cycles against attribution (H6 exit check).
+ *
+ * The cycle verifier records, per cycle, gross realized P&L from the position
+ * tracker and the commission on the cycle's fills. Attribution computes the
+ * same round trip independently from fills. For each cycle with an entry
+ * order, the round trip whose entry fills belong to that order is compared.
+ *
+ * @param {string} instanceId
+ * @param {Object} [options] - { since } on control_cycles.created_at
+ * @returns {{ instanceId, checked, matched, mismatched, unmatched, cycles: Array }}
+ */
+function reconcileControlCycles(instanceId, options = {}) {
+  const trades = getTrades(instanceId);
+  const byEntryFill = new Map();
+  for (const t of trades) for (const id of t.entryFillIds) byEntryFill.set(id, t);
+
+  const cycles = db.query(`
+    SELECT id, cycle_number, run_id, direction, outcome, entry_order_id,
+           recorded_pnl_cents, commission_cents, created_at
+    FROM control_cycles
+    WHERE instance_id = ? AND created_at >= ? AND entry_order_id IS NOT NULL
+    ORDER BY id
+  `, [instanceId, options.since || 0]);
+
+  const out = [];
+  for (const c of cycles) {
+    const fills = db.query(`
+      SELECT f.execution_id FROM fills f JOIN orders o ON o.id = f.order_id
+      WHERE o.client_order_id = ? AND (f.busted_at IS NULL OR f.busted_at = 0)
+    `, [c.entry_order_id]);
+    const trade = fills.map(f => byEntryFill.get(f.execution_id)).find(Boolean) || null;
+    const row = {
+      cycleId: c.id,
+      cycleNumber: c.cycle_number,
+      runId: c.run_id,
+      direction: c.direction,
+      outcome: c.outcome,
+      recordedGrossCents: c.recorded_pnl_cents,
+      recordedCommissionCents: c.commission_cents,
+      attributionGrossCents: trade ? trade.grossPnLCents : null,
+      attributionCommissionCents: trade ? trade.commissionCents : null,
+      attributionNetCents: trade ? trade.netPnLCents : null,
+      status: 'unmatched'
+    };
+    if (trade) {
+      row.status = trade.grossPnLCents === c.recorded_pnl_cents &&
+        trade.commissionCents === c.commission_cents ? 'match' : 'mismatch';
+    }
+    out.push(row);
+  }
+
+  return {
+    instanceId,
+    checked: out.length,
+    matched: out.filter(r => r.status === 'match').length,
+    mismatched: out.filter(r => r.status === 'mismatch').length,
+    unmatched: out.filter(r => r.status === 'unmatched').length,
+    cycles: out
+  };
+}
+
+/**
  * Get attribution metrics for all instances.
  *
  * @param {Object} options - Query options
@@ -525,6 +587,9 @@ module.exports = {
   getAll,
   getMargin,
   getTurnover,
+
+  // Control harness cross-check
+  reconcileControlCycles,
 
   // Rules (H3 instance-drawdown reads this as context.instance.attribution)
   getDrawdown,
