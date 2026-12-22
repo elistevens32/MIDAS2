@@ -27,6 +27,7 @@
 const clock = require('../../core/clock');
 const db = require('../../core/db');
 const eventLog = require('../../core/event-log');
+const systemKv = require('../../core/system-kv');
 const subscriptionManager = require('../../data/subscription-manager');
 const { wireMarketDataHandlers, isWired } = require('../../startup/wire-event-handlers');
 const sessionRunnerRegistry = require('../../trading/session-runner-registry');
@@ -66,14 +67,7 @@ async function sessionOpen(context) {
   });
 
   // Update system state
-  db.run(`
-    INSERT OR REPLACE INTO system_state (key, value, updated_at)
-    VALUES (?, ?, ?)
-  `, [
-    'session_status',
-    JSON.stringify({ status: 'open', openedAt: timestamp }),
-    timestamp
-  ]);
+  systemKv.set('session_status', { status: 'open', openedAt: timestamp }, timestamp);
 
   // Get enabled accounts
   const accounts = db.query('SELECT id FROM accounts WHERE enabled = 1 AND id != ?', ['MIGRATION_PLACEHOLDER']);
@@ -350,14 +344,7 @@ async function sessionClose(context) {
   });
 
   // Update system state
-  db.run(`
-    INSERT OR REPLACE INTO system_state (key, value, updated_at)
-    VALUES (?, ?, ?)
-  `, [
-    'session_status',
-    JSON.stringify({ status: 'closed', closedAt: timestamp }),
-    timestamp
-  ]);
+  systemKv.set('session_status', { status: 'closed', closedAt: timestamp }, timestamp);
 
   // ═══════════════════════════════════════════════════════════════════════════
   // Phase 4: Stop session runners
@@ -409,18 +396,8 @@ async function preopenCheck(context) {
   };
 
   // Check connection status
-  const connState = db.queryOne(
-    'SELECT value FROM system_state WHERE key = ?',
-    ['connection_status']
-  );
-  if (connState) {
-    try {
-      const parsed = JSON.parse(connState.value);
-      checks.connectionReady = parsed.status === 'connected' || parsed.status === 'ready';
-    } catch (e) {
-      // Leave as false
-    }
-  }
+  const connState = systemKv.get('connection_status');
+  checks.connectionReady = !!connState && (connState.status === 'connected' || connState.status === 'ready');
 
   // Check if any accounts are enabled
   const accounts = db.query('SELECT COUNT(*) as count FROM accounts WHERE enabled = 1');
@@ -443,14 +420,7 @@ async function preopenCheck(context) {
   });
 
   // Update system state
-  db.run(`
-    INSERT OR REPLACE INTO system_state (key, value, updated_at)
-    VALUES (?, ?, ?)
-  `, [
-    'preopen_check',
-    JSON.stringify({ ...checks, ready }),
-    timestamp
-  ]);
+  systemKv.set('preopen_check', { ...checks, ready }, timestamp);
 
   if (!ready) {
     console.warn('[PREOPEN] System is NOT ready for market open');
@@ -475,17 +445,33 @@ async function sessionCloseWarning(context) {
   });
 
   // Update system state
-  db.run(`
-    INSERT OR REPLACE INTO system_state (key, value, updated_at)
-    VALUES (?, ?, ?)
-  `, [
-    'session_close_warning',
-    JSON.stringify({ warned: true, warnedAt: timestamp }),
-    timestamp
-  ]);
+  systemKv.set('session_close_warning', { warned: true, warnedAt: timestamp }, timestamp);
 
   // Future: notify session runners to begin wind-down
   // Future: stop new entries, allow only exits
+}
+
+const { PHASES: BELL_PHASES } = require('../bell');
+
+// Phases during which the session is open (from Bell).
+const MARKET_HOURS_PHASES = [
+  BELL_PHASES.OPENING_DRIVE,
+  BELL_PHASES.MIDDAY,
+  BELL_PHASES.POWER_HOUR,
+  BELL_PHASES.CLOSE
+];
+
+/**
+ * Minutes from `timestamp` to the session close, or null if unknown.
+ * Accepts Bell's session ({ open, close }) or an explicit minutesToClose.
+ */
+function minutesToCloseOf(session, timestamp) {
+  if (!session) return null;
+  if (typeof session.minutesToClose === 'number') return session.minutesToClose;
+  if (typeof session.close === 'number' && typeof timestamp === 'number') {
+    return Math.floor((session.close - timestamp) / 60000);
+  }
+  return null;
 }
 
 /**
@@ -515,21 +501,25 @@ async function handleMissedTransition(context) {
     return;
   }
 
-  // Only recover during market hours phases
-  const marketHoursPhases = ['openingDrive', 'regularHours', 'closing'];
-  if (!marketHoursPhases.includes(phase)) {
+  // Only recover during market hours: Bell's in-session phases
+  // (src/scheduler/bell.js PHASES). Until 2026-12-22 this listed
+  // 'regularHours'/'closing', which Bell never emits, so a restart after
+  // openingDrive never caught up (Hookup Plan H0.3).
+  if (!MARKET_HOURS_PHASES.includes(phase)) {
     console.log(`[SESSION] Missed transition, but phase ${phase} is not market hours - no recovery`);
     return;
   }
 
-  // Late-session boundary: Don't start new cycles if < 30 min to close
+  // Late-session boundary: Don't start new cycles if < 30 min to close.
+  // Bell's session carries open/close times, not minutesToClose: derive it.
   const LATE_SESSION_THRESHOLD_MIN = 30;
-  if (session && session.minutesToClose < LATE_SESSION_THRESHOLD_MIN) {
-    console.warn(`[SESSION] Missed transition but only ${session.minutesToClose} min to close - skipping recovery`);
+  const minutesToClose = minutesToCloseOf(session, timestamp);
+  if (minutesToClose !== null && minutesToClose < LATE_SESSION_THRESHOLD_MIN) {
+    console.warn(`[SESSION] Missed transition but only ${minutesToClose} min to close - skipping recovery`);
     eventLog.logEvent('missed_transition_skipped', 'scheduler', {
       phase,
       reason: 'late_session',
-      minutesToClose: session.minutesToClose
+      minutesToClose
     });
     return;
   }
@@ -537,12 +527,13 @@ async function handleMissedTransition(context) {
   console.log('[SESSION] Missed transition recovery: Starting session open sequence');
   eventLog.logEvent('missed_transition_recovery', 'scheduler', {
     phase,
-    minutesToClose: session?.minutesToClose,
+    minutesToClose,
     timestamp
   });
 
-  // Call session open with idempotency (it checks initializedAccounts)
-  await sessionOpen({ timestamp });
+  // Call session open with idempotency (it checks initializedAccounts).
+  // Through module.exports so tests can observe the call.
+  await module.exports.sessionOpen({ timestamp });
 }
 
 module.exports = {
@@ -552,5 +543,7 @@ module.exports = {
   sessionClose,
   sessionCloseWarning,
   preopenCheck,
-  handleMissedTransition
+  handleMissedTransition,
+  MARKET_HOURS_PHASES,
+  minutesToCloseOf
 };

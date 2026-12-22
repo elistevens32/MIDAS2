@@ -4,9 +4,9 @@
  * Phase 1: TIER 2 Handlers Test
  *
  * Verifies:
- * - All 22 TIER 2 handlers load and register
+ * - All 23 TIER 2 handlers load and register
  * - All TIER 2 handlers execute without error
- * - Combined total is 32 handlers (10 TIER 1 + 22 TIER 2)
+ * - Combined total is 33 handlers (10 TIER 1 + 23 TIER 2)
  *
  * SAFETY: These tests do NOT submit orders. MIDAS_NO_TRADE remains active.
  */
@@ -75,16 +75,16 @@ try {
     fail(`TIER 1 has ${stats.tier1Count} handlers, expected 10 (end_of_day_flatten added)`);
   }
 
-  if (stats.tier2Count === 23) {
-    pass('TIER 2 has 23 handlers (decision_log_rollup added in H6.2)');
+  if (stats.tier2Count === 24) {
+    pass('TIER 2 has 24 handlers');
   } else {
-    fail(`TIER 2 has ${stats.tier2Count} handlers, expected 23`);
+    fail(`TIER 2 has ${stats.tier2Count} handlers, expected 24 (connection_daily_reset H0.4, decision_log_rollup H6.2)`);
   }
 
-  if (stats.totalCount === 33) {
-    pass('Total handlers: 33');
+  if (stats.totalCount === 34) {
+    pass('Total handlers: 34');
   } else {
-    fail(`Total handlers: ${stats.totalCount}, expected 33`);
+    fail(`Total handlers: ${stats.totalCount}, expected 34`);
   }
 
 } catch (err) {
@@ -102,6 +102,7 @@ try {
   const expectedTier2 = [
     'credential_window',
     'credential_window_end',
+    'connection_daily_reset',
     'session_close_warning',
     'post_session_reconcile',
     'reconcile_orders',
@@ -134,7 +135,7 @@ try {
   }
 
   if (allPresent) {
-    pass('All 22 TIER 2 handlers are functions');
+    pass('All 23 TIER 2 handlers are functions');
   }
 
 } catch (err) {

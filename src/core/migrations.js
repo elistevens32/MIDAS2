@@ -18,15 +18,8 @@ function ensureMigrationsTable() {
   `);
 }
 
-function calculateChecksum(content) {
-  let hash = 0;
-  for (let i = 0; i < content.length; i++) {
-    const char = content.charCodeAt(i);
-    hash = ((hash << 5) - hash) + char;
-    hash = hash & hash;
-  }
-  return Math.abs(hash).toString(16);
-}
+// One checksum implementation, shared with the startup schema check.
+const { calculateChecksum } = require('./migration-check');
 
 function parseMigration(content) {
   const upMatch = content.match(/--\s*UP\s*\n([\s\S]*?)(?=--\s*DOWN|$)/i);

@@ -16,7 +16,9 @@ const migrations = require('../../src/core/migrations');
 const accountRegistry = require('../../src/core/account-registry');
 const harnessCli = require('../../src/control/harness-cli');
 
-const INSTANCE = 'test-harness-SPY-paper';
+const INSTANCE = 'harness-SPY';
+// Migration 337 puts harness-SPY on the paper account from migration 335.
+const SEEDED_ACCOUNT = 'DUR448597';
 
 function freshDb() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'midas-hsetup-'));
@@ -41,7 +43,7 @@ test('assign-account picks the single enabled paper account', () => {
   addAccount('U0000022', 'live', 4001);
   const r = harnessCli.assignAccount();
   assert.strictEqual(r.accountId, 'DU0000011');
-  assert.strictEqual(r.previous, 'paper');
+  assert.strictEqual(r.previous, SEEDED_ACCOUNT);
   const row = db.queryOne('SELECT account_id FROM strategy_instances WHERE id = ?', [INSTANCE]);
   assert.strictEqual(row.account_id, 'DU0000011');
 });
@@ -52,7 +54,7 @@ test('assign-account refuses a live account', () => {
   addAccount('U0000022', 'live', 4001);
   assert.throws(() => harnessCli.assignAccount('U0000022'), /refusing/);
   const row = db.queryOne('SELECT account_id FROM strategy_instances WHERE id = ?', [INSTANCE]);
-  assert.strictEqual(row.account_id, 'paper');
+  assert.strictEqual(row.account_id, SEEDED_ACCOUNT, 'unchanged');
 });
 
 test('assign-account refuses a paper account on a live port', () => {

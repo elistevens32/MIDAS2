@@ -131,7 +131,14 @@ async function startup(options = {}) {
     // Database is initialized by app.js before Express starts
     // State store is already a singleton - just verify it's available
     stateStore.set(NAMESPACES.GATEWAY, 'startup_phase', 'initializing');
-    console.log('[STARTUP] Step 2-3: Database and state store ready');
+
+    // Schema check (Hookup Plan H0.5): a pending migration, or an applied one
+    // whose file changed, raises schema_not_current (reduce_only: no new
+    // entries) until a later startup finds the schema current.
+    const schema = require('../core/migration-check').enforceAtStartup();
+    console.log(schema.ok
+      ? `[STARTUP] Step 2-3: Database and state store ready (schema current: ${schema.files} migrations)`
+      : '[STARTUP] Step 2-3: Database and state store ready, but the SCHEMA IS NOT CURRENT (entries blocked)');
 
     // ═══════════════════════════════════════════════════════════
     // STEP 4: Start ConnectionSupervisors (non-blocking)
@@ -169,6 +176,10 @@ async function startup(options = {}) {
 
         // Get adapter (creates supervisor on demand)
         const adapter = adapterRegistry.getAdapter(account.id);
+
+        // IBKR 1100/1101/1102 and reconnects: trading mode, re-subscribe,
+        // reconcile (Hookup Plan H0.2)
+        require('../broker/connectivity-events').wireConnectivityEvents(account.id, adapter.supervisor);
 
         // Connect (non-blocking - supervisor handles reconnection)
         const connectPromise = adapter.connect().catch(err => {
@@ -325,12 +336,21 @@ async function startup(options = {}) {
       : '[STARTUP] Step 9: No account ready yet; each reconciles with IBKR when it connects');
 
     // ═══════════════════════════════════════════════════════════
-    // STEP 10: Trading Gate (NOT enabled in this phase)
+    // STEP 10: Trading Gate
     // ═══════════════════════════════════════════════════════════
-    // Trading gate stays DOWN throughout MODULE_HOOKUP
-    console.log(tradingEnabled
-      ? '[STARTUP] Step 10: Trading gate UP for paper accounts (orders still checked at the adapter boundary)'
-      : '[STARTUP] Step 10: Trading gate remains DOWN (MIDAS_NO_TRADE=true)');
+    // MIDAS_NO_TRADE=true blocks every order at the adapter boundary. Beyond
+    // that, active mode causes (schema check, reconciliation, connectivity)
+    // block new entries at the risk gate; report them here.
+    const entryCheck = require('../safety/trading-modes').isActionAllowed('open');
+    if (!tradingEnabled) {
+      console.log('[STARTUP] Step 10: Trading gate remains DOWN (MIDAS_NO_TRADE=true)');
+    } else if (!schema.ok) {
+      console.error(`[STARTUP] Step 10: Trading gate DOWN for entries: database schema not current (mode ${entryCheck.mode})`);
+    } else if (!entryCheck.allowed) {
+      console.warn(`[STARTUP] Step 10: Trading gate DOWN for entries: mode ${entryCheck.mode} (${entryCheck.reason}); exits allowed`);
+    } else {
+      console.log('[STARTUP] Step 10: Trading gate UP for paper accounts (orders still checked at the adapter boundary)');
+    }
 
     // ═══════════════════════════════════════════════════════════
     // STARTUP COMPLETE

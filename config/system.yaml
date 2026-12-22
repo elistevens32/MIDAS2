@@ -41,6 +41,8 @@ durability:
 # Hookup Plan V2 (docs/HOOKUP_PLAN_V2.md): one switch per phase, so a
 # misbehaving hookup can be cut out without a code change. Restart to apply.
 hookup:
+  # H0: act on IBKR 1100/1101/1102 (reduce_only, re-subscribe, reconcile)
+  h0: true
   # H6: attribution on the strategies page, nightly decision-log rollup,
   # leak detection around Control harness runs, close-position button
   h6: true

@@ -109,6 +109,13 @@ tasks:
   # SESSION LIFECYCLE (6 tasks)
   # ─────────────────────────────────────────────────────────────────────────────
 
+  - id: connection_daily_reset
+    name: connection_daily_reset
+    description: Reset per-day connection counters (disconnects today, error 326 count) before the session
+    schedule: "open-60m"
+    catch_up_policy: run_late
+    enabled: true
+
   - id: preopen_check
     name: preopen_check
     description: Pre-open readiness check - verify connections, warm caches

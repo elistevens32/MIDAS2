@@ -111,6 +111,7 @@
       "type": "object",
       "description": "Hookup Plan V2 switches, one per phase (docs/HOOKUP_PLAN_V2.md)",
       "properties": {
+        "h0": { "type": "boolean", "default": true, "description": "H0: act on IBKR connectivity messages 1100/1101/1102" },
         "h6": { "type": "boolean", "default": true, "description": "H6: attribution, rollup, harness leak detection, close-position button" }
       }
     },

@@ -40,6 +40,9 @@ async function tickAt(ms) {
 describe('H6.2 decision-log rollup', () => {
   before(() => {
     fx.setup();
+    // Only the rollup task: others seeded by migrations (336
+    // connection_daily_reset) need a market-session provider.
+    db.run("DELETE FROM scheduled_tasks WHERE id != 'decision_log_rollup'");
     recurringTasks.clearHandlers();
     for (const [name, h] of Object.entries(handlers)) recurringTasks.registerHandler(name, h);
   });

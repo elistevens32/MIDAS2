@@ -12,33 +12,34 @@ failure_modes:
     tier: 1
     scope: global
     symptom: "Connectivity between IB and TWS has been lost (code 1100)"
-    detection: "message-classifier.js: MessageClass.CONNECTION_LOST, Action.RECONNECT"
+    detection: "message-classifier.js: MessageClass.CONNECTION_LOST, Action.REDUCE_ONLY"
     ib_event: "EventName.error:1100"
     response: |
-      Existing handling in connection-supervisor.js:
-      1. classifyFailure() returns FailureClass.RECOVERABLE
-      2. _scheduleReconnect() called with backoff
-      3. Reconnection attempt with exponential backoff up to 60s ceiling
+      Hookup Plan H0.2 (src/broker/connectivity-events.js):
+      1. Supervisor emits 'ibkrConnectivity' (the API socket stays up; no reconnect)
+      2. raiseModeCause('connection_lost', { resource: accountId }) -> reduce_only (CONN-033)
+      3. Cleared by 1102, or by 1101 after re-subscribe + reconciliation (CONN-002/003)
     cause_key: null
-    status: verified
-    last_tested: 2026-09-01
+    status: tested
+    last_tested: 2026-12-22
     blocked_by: null
     superseded_by: null
-    notes: "Core connection code, tested in phase-04 test suite"
+    notes: "Mode cause is CONN-033 connection_lost. Integration test: test/phase-04/connectivity-events.test.js"
 
   - id: CONN-002
     tier: 1
     scope: global
     symptom: "Connectivity restored - data lost (code 1101)"
-    detection: "message-classifier.js: MessageClass.CONNECTION_RESTORED"
+    detection: "message-classifier.js: MessageClass.CONNECTION_RESTORED, Action.RESUBSCRIBE"
     ib_event: "EventName.error:1101"
     response: |
-      Existing handling:
-      1. Logged as info
-      2. Triggers reconciliation of orders/positions
+      Hookup Plan H0.2 (src/broker/connectivity-events.js):
+      1. subscriptionManager.reestablishAll()
+      2. startup-reconciliation.reconcileAccount(trigger 'connectivity_restored')
+      3. If reconciliation ran, clear connection_lost (a genuine break raises its own cause)
     cause_key: null
     status: tested
-    last_tested: 2026-09-01
+    last_tested: 2026-12-22
     blocked_by: null
     superseded_by: null
     notes: "Requires reconciliation after data loss"
@@ -47,15 +48,14 @@ failure_modes:
     tier: 1
     scope: global
     symptom: "Connectivity restored - data maintained (code 1102)"
-    detection: "message-classifier.js: MessageClass.CONNECTION_RESTORED"
+    detection: "message-classifier.js: MessageClass.CONNECTION_RESTORED, Action.RESUME"
     ib_event: "EventName.error:1102"
     response: |
-      Existing handling:
-      1. Logged as info
-      2. Resume normal operation
+      Hookup Plan H0.2 (src/broker/connectivity-events.js):
+      1. Clear connection_lost; resume normal operation
     cause_key: null
     status: tested
-    last_tested: 2026-09-01
+    last_tested: 2026-12-22
     blocked_by: null
     superseded_by: null
     notes: "Best-case reconnection scenario"
@@ -393,18 +393,18 @@ failure_modes:
     tier: 2
     scope: account
     symptom: "IBKR connection lost for account"
-    detection: "ConnectionSupervisor detects disconnect for specific account"
+    detection: "IBKR 1100 on the account's supervisor (src/broker/connectivity-events.js)"
     response: |
       1. Log connection lost with account ID
       2. raiseModeCause('connection_lost', { resource: accountId })
-      3. Attempt reconnection with backoff
+      3. Cleared on 1102, on 1101 after re-subscribe + reconciliation, or on API socket reconnect
     cause_key: connection_lost
-    ib_event: "EventName.disconnected"
-    status: planned
-    last_tested: null
+    ib_event: "EventName.error:1100"
+    status: tested
+    last_tested: 2026-12-22
     blocked_by: null
     superseded_by: null
-    notes: "No detection exists at account scope - current code uses global"
+    notes: "Raised on 1100 (H0.2). A socket disconnect is still handled by the supervisor reconnect loop, not this cause."
 
   - id: CONN-034
     tier: 2

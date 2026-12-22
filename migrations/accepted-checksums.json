@@ -1,0 +1,22 @@
+{
+  "301_notification_log_read_at.sql": {
+    "recorded": "manual",
+    "file": "49d7bffc",
+    "reason": "Applied 2026-09-01 16:21 UTC by hand (checksum recorded as \"manual\"). Checked 2026-12-22: read_at column and idx_notification_unread exist."
+  },
+  "304_register_test_harness_instance.sql": {
+    "recorded": "manual",
+    "file": "5dcb12b7",
+    "reason": "Applied 2026-09-03 15:57 UTC by hand (checksum recorded as \"manual\"). The real DB has harness-SPY/QQQ/IWM/TLT instead of test-harness-SPY-paper; reconciled by migration 337 (H0.7). The paper account it inserts was later disabled/replaced (334, 335)."
+  },
+  "305_add_run_id_to_control_cycles.sql": {
+    "recorded": "manual",
+    "file": "dd9aecc",
+    "reason": "Applied 2026-09-03 15:57 UTC by hand (checksum recorded as \"manual\"). Checked 2026-12-22: control_cycles.run_id exists; idx_cycles_run_id does not (performance only)."
+  },
+  "330_add_watchlist.sql": {
+    "recorded": "642d2ea4",
+    "file": "2a8efc8b",
+    "reason": "Applied 2026-09-03 15:57 UTC from a text that differs from the committed file (not recoverable). Checked 2026-12-22: watchlist table and its three indexes exist."
+  }
+}

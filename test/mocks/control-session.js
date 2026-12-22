@@ -26,7 +26,7 @@ const { SessionRunner } = require('../../src/trading/session-runner');
 const { MockIBGateway } = require('./mock-ib-gateway');
 
 const ACCOUNT = 'DU0000003';
-const INSTANCE = 'test-harness-SPY-paper';
+const INSTANCE = 'harness-SPY';
 const SPY = 756733;
 let nextStartOrderId = 7000; // each (re)start uses fresh ids, as a new Gateway session would
 

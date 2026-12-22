@@ -7,7 +7,7 @@
  * Handlers are implemented in tiers for safe rollout.
  *
  * TIER 1: Prove the wiring works (9 handlers)
- * TIER 2: Remaining handlers (22 handlers)
+ * TIER 2: Remaining handlers (23 handlers)
  */
 
 const connection = require('./connection');
@@ -54,6 +54,7 @@ const tier2 = {
   // Connection handlers (additions)
   'credential_window': connection.credentialWindow,
   'credential_window_end': connection.credentialWindowEnd,
+  'connection_daily_reset': connection.resetDailyCounters,
 
   // Session handlers (additions)
   'session_close_warning': session.sessionCloseWarning,

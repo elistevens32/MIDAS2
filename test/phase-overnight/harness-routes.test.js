@@ -19,7 +19,7 @@ const migrations = require('../../src/core/migrations');
 const accountRegistry = require('../../src/core/account-registry');
 const harnessCli = require('../../src/control/harness-cli');
 
-const INSTANCE = 'test-harness-SPY-paper';
+const INSTANCE = 'harness-SPY';
 let server;
 let base;
 

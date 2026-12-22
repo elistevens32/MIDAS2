@@ -538,6 +538,22 @@ class ConnectionSupervisor extends EventEmitter {
       });
     }
 
+    // IBKR <-> Gateway link status (1100 lost, 1101 restored with data lost,
+    // 1102 restored with data kept). The API socket is still up; the response
+    // (trading mode, re-subscribe, reconcile) is in connectivity-events.js.
+    const message = classify(code, String(error));
+    if (message.class === MessageClass.CONNECTION_LOST && code === 1100 ||
+        message.class === MessageClass.CONNECTION_RESTORED) {
+      this.emit('ibkrConnectivity', {
+        accountId: this.accountId,
+        code,
+        lost: code === 1100,
+        dataLost: code === 1101,
+        action: message.action,
+        message: String(error)
+      });
+    }
+
     // Classify the error
     const inCredentialWindow = this._isInCredentialWindow();
     const failure = classifyFailure(code, String(error), { inCredentialWindow });
@@ -701,7 +717,9 @@ class ConnectionSupervisor extends EventEmitter {
    */
   _cancelReconnect() {
     if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
+      // reconnectTimer is the resource-registry NAME, not a Node timer handle;
+      // the global clearTimeout(name) silently did nothing (fixed 2026-12-22).
+      resourceRegistry.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
   }
@@ -736,7 +754,8 @@ class ConnectionSupervisor extends EventEmitter {
    */
   _stopHeartbeat() {
     if (this.heartbeatTimer) {
-      clearInterval(this.heartbeatTimer);
+      // heartbeatTimer is the resource-registry NAME (see _cancelReconnect).
+      resourceRegistry.clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
     }
   }
