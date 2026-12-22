@@ -32,11 +32,10 @@ eventLoop:
   # How often to measure event loop delay (milliseconds)
   measurementIntervalMs: 1000
 
-durability:
-  # Maximum items before triggering a flush
-  batchSize: 100
-  # Maximum time between flushes (milliseconds)
-  flushIntervalMs: 5000
+# durability (write-behind batching) was retired in Hookup Plan H1.9: SQLite in
+# WAL mode takes a single insert in ~0.014 ms on this Mac (5000 inserts, worst
+# 0.8 ms) against a load of about one write per second. src/core/durability.js
+# is deleted; nothing ever called it.
 
 # Hookup Plan V2 (docs/HOOKUP_PLAN_V2.md): one switch per phase, so a
 # misbehaving hookup can be cut out without a code change. Restart to apply.
