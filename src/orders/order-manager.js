@@ -179,15 +179,28 @@ function submit(orders, context) {
   const conId = orders[0].conId;
 
   // Routing (Hookup H2.6): the instance's own account must be the account
-  // the orders are sent to.
+  // the orders are sent to. Entries are refused. Exits and protective orders
+  // still go (they close or protect a position held on THIS account: an
+  // emergency flatten must never be refused) but the mismatch is alerted.
   if (routingOn()) {
     const owner = accountForInstance(instanceId);
     if (owner && owner !== accountId) {
-      try {
-        routingAssertion.assertOrderRouting(
-          { ...orders[0], accountId: owner, instanceId }, { accountId });
-      } catch (err) {
-        return { submitted: false, reason: 'routing_violation', error: err.message, clientOrderId: primaryId(orders) };
+      if (orders.some(o => o.isEntry)) {
+        try {
+          routingAssertion.assertOrderRouting(
+            { ...orders[0], accountId: owner, instanceId }, { accountId });
+        } catch (err) {
+          return { submitted: false, reason: 'routing_violation', error: err.message, clientOrderId: primaryId(orders) };
+        }
+      } else {
+        logEvent('routing_attribution_mismatch', {
+          accountId, instanceId, instanceAccountId: owner, clientOrderIds: orders.map(o => o.clientOrderId)
+        });
+        db.run(`INSERT INTO outbox (channel, severity, message, alert_key, created_at) VALUES (?, ?, ?, ?, ?)`, [
+          'telegram', 'warning',
+          `Exit on ${accountId} for instance ${instanceId}, which belongs to ${owner}. Sent; check the instance's account.`,
+          `routing_attribution:${instanceId}:${accountId}`, clock.now()
+        ]);
       }
     }
   }

@@ -108,6 +108,33 @@ describe('H2.6 routing assertions', () => {
     assert.strictEqual(violations().length, 1);
   });
 
+  it('emergency paths are never refused: kill-switch close-all and flattenAccount still close when the instance was moved to another account', async () => {
+    h.submitBracket({ qty: 10 });
+    assert.strictEqual(h.position(), 10);
+    addOtherAccount();
+    db.run('UPDATE strategy_instances SET account_id = ? WHERE id = ?', [OTHER, h.instance]);
+
+    // Kill switch path (H4 Telegram /flatten -> control-service -> kill switch)
+    const results = orderManager.closeAllPositions(ACCOUNT, 'kill_switch');
+    assert.strictEqual(results.length, 1);
+    assert.strictEqual(results[0].reason || null, 'cancelling_protective', 'first pass cancels the bracket children');
+    const again = orderManager.closeAllPositions(ACCOUNT, 'kill_switch');
+    assert.strictEqual(again[0].submitted, true, JSON.stringify(again[0]));
+    assert.strictEqual(h.position(), 0);
+    assert.deepStrictEqual(violations(), []);
+    assert.ok(db.queryOne("SELECT 1 FROM events WHERE type = 'routing_attribution_mismatch'"));
+    assert.ok(db.queryOne("SELECT 1 FROM outbox WHERE alert_key LIKE 'routing_attribution:%'"));
+
+    // flattenAccount (end of day, wind-down)
+    db.run('UPDATE strategy_instances SET account_id = ? WHERE id = ?', [ACCOUNT, h.instance]);
+    h.submitBracket({ qty: 4 });
+    db.run('UPDATE strategy_instances SET account_id = ? WHERE id = ?', [OTHER, h.instance]);
+    clock.resetToLive();
+    const r = await orderManager.flattenAccount(ACCOUNT, { pollMs: 1, cancelWaitMs: 200, fillWaitMs: 200 });
+    assert.strictEqual(r.success, true, r.error);
+    assert.strictEqual(h.position(), 0);
+  });
+
   it('hookup switch off: no routing checks (behaviour before H2.6)', () => {
     process.env.MIDAS_HOOKUP_H2_ROUTING = 'false';
     addOtherAccount();
@@ -116,6 +143,5 @@ describe('H2.6 routing assertions', () => {
     assert.strictEqual(h.lastResult.submitted, true);
     assert.deepStrictEqual(violations(), []);
     assert.strictEqual(db.queryOne("SELECT COUNT(*) AS n FROM events WHERE type LIKE 'routing_assertion%'").n, 0);
-    void clock;
   });
 });
