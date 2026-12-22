@@ -8,15 +8,13 @@
  *   when a lost connection is worth a phone alert and sends the recovery;
  * - classifies every disconnect with broker/restart-window (expected nightly
  *   or Sunday restart vs real outage) and records it for the dashboard;
- * - keeps `connection_status` in system_state current. Scheduler handlers
- *   (connection health, restart verify, session checks) read that key, which
- *   nothing wrote before H4.
+ * (connection_status in system_state is written by the supervisor itself,
+ *  through broker/connection-status.js, H4.10.)
  *
  * Ticks every 30 s so delayed rules (5 min, 30 min, window overrun) fire.
  */
 
 const clock = require('../core/clock');
-const systemKv = require('../core/system-kv');
 const restartWindow = require('./restart-window');
 const { AlertPolicy } = require('../notifications/alert-policy');
 
@@ -56,19 +54,6 @@ function init(deps = {}) {
   return policy;
 }
 
-function writeConnectionStatus() {
-  const accounts = {};
-  for (const [id, state] of accountState) accounts[id] = state;
-  const anyReady = [...accountState.values()].includes('ready');
-  const status = anyReady ? 'ready' : (accountState.size ? 'disconnected' : 'unknown');
-  try {
-    const now = clock.now();
-    systemKv.set('connection_status', { status, accounts, updatedAt: now }, now);
-  } catch (err) {
-    // database not available (tests without db): status stays in memory
-  }
-}
-
 /**
  * Attach to one account's supervisor.
  */
@@ -81,7 +66,6 @@ function attach(accountId, supervisor) {
   supervisor.on('ready', () => {
     const wasDown = accountState.get(accountId) === 'disconnected';
     accountState.set(accountId, 'ready');
-    writeConnectionStatus();
     if (wasDown) {
       try { restartWindow.logReconnect({ accountId }); } catch (e) { /* no db */ }
     }
@@ -92,7 +76,6 @@ function attach(accountId, supervisor) {
     const wasUp = accountState.get(accountId) !== 'disconnected';
     accountState.set(accountId, 'disconnected');
     if (wasUp) {
-      writeConnectionStatus();
       try { restartWindow.logDisconnect({ accountId, timestamp: clock.now() }); } catch (e) { /* no db */ }
     }
     policy.onDisconnected(accountId, clock.now());
@@ -102,7 +85,6 @@ function attach(accountId, supervisor) {
     policy.onReconnecting(accountId, e && e.attempt, clock.now());
   });
 
-  writeConnectionStatus();
 }
 
 /**

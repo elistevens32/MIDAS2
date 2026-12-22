@@ -160,7 +160,7 @@ function attachSupervisors(connections) {
     const supervisor = adapter && adapter.supervisor;
     if (!supervisor || supervisors.has(accountId)) continue;
     supervisors.set(accountId, supervisor);
-    // H4.2 / H4.6: alert policy, restart-window classification, connection_status
+    // H4.2 / H4.6: alert policy, restart-window classification
     if (stepEnabled('alert_policy')) connectionAlerts().attach(accountId, supervisor);
   }
   if (stepEnabled('alert_policy')) connectionAlerts().start();

@@ -34,6 +34,7 @@ const WIRED = [
   'broker/clock-drift', // H4.7
   'broker/connection-alerts', // H4.2
   'broker/connection-manager',
+  'broker/connection-status', // H4.10
   'broker/connection-supervisor',
   'broker/connectivity-events', // H0.2
   'broker/constants',

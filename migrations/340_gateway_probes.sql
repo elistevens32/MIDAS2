@@ -1,4 +1,4 @@
--- Migration 341: gateway_probes (Hookup Plan V2, H4.5)
+-- Migration 340: gateway_probes (Hookup Plan V2, H4.5)
 --
 -- One row per Gateway probe (every 5 minutes per paper account). The probe
 -- tells "Gateway down" from "Gateway up but needs a login / 2FA":

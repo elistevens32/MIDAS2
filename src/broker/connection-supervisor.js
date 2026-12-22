@@ -226,6 +226,8 @@ class ConnectionSupervisor extends EventEmitter {
     this.connectionManager.on('stateChange', (event) => {
       this.emit('stateChange', event);
       this._updateStateStore();
+      // H4.10: system_state connection_status, read by the scheduler tasks
+      require('./connection-status').report(this.accountId, event.to);
 
       // Emit 'ready' only when ConnectionManager has received BOTH handshake events
       // and transitioned to READY state

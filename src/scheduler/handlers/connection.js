@@ -65,8 +65,8 @@ async function connectionHealth(context) {
   }
 }
 
-// connection_status is kept current by the H4 connection monitor
-// (src/broker/connection-alerts.js); isConnectionStatusUp() reads it.
+// connection_status is written by every connection supervisor on each state
+// change (src/broker/connection-status.js, H4.10); isConnectionStatusUp() reads it.
 const CHECK_SPAN_MS = 5 * 60 * 1000; // these tasks run every 5 minutes
 
 /**

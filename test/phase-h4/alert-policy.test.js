@@ -200,8 +200,6 @@ test('integration: forced disconnect alerts the phone channel and clears on reco
   h4.attachSupervisors([{ accountId: 'DUR448597', adapter: { supervisor: sup } }]);
 
   sup.emit('disconnected', {});
-  const status = JSON.parse(db.prepare("SELECT value FROM system_state WHERE key='connection_status'").get().value);
-  assert.strictEqual(status.status, 'disconnected');
   for (let i = 1; i <= 3; i++) { clock.setTestTime(T0 + i * 5000); sup.emit('reconnecting', { attempt: i }); }
   await notifications.drain();
   assert.strictEqual(phone.length, 1);
@@ -215,7 +213,6 @@ test('integration: forced disconnect alerts the phone channel and clears on reco
   assert.strictEqual(phone.length, 2);
   assert.match(phone[1].text, /recovered/);
   assert.strictEqual(notifications.router.getEscalationStatus('gateway.down:DUR448597'), null, 'escalation cleared');
-  assert.strictEqual(JSON.parse(db.prepare("SELECT value FROM system_state WHERE key='connection_status'").get().value).status, 'ready');
   const disc = JSON.parse(db.prepare("SELECT value FROM system_state WHERE key='gateway_disconnect_status'").get().value);
   assert.strictEqual(disc.status, 'connected');
 
