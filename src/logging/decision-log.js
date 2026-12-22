@@ -45,6 +45,7 @@ const OUTCOMES = Object.freeze({
   NO_SIGNAL: 'no_signal',
   SIGNAL_GENERATED: 'signal_generated',
   BLOCKED_BY_RISK_GATE: 'blocked_by_risk_gate',
+  BLOCKED_BY_RULES: 'blocked_by_rules',
   ORDERS_SUBMITTED: 'orders_submitted',
   ERROR: 'error'
 });
@@ -63,6 +64,7 @@ const OUTCOMES = Object.freeze({
  * @param {string} decision.outcome - Outcome (no_signal, blocked_by_risk_gate, orders_submitted, error, etc.)
  * @param {Object} decision.stages - Stage results
  * @param {string} [decision.noSignalReason] - Reason for no signal (required if outcome is no_signal)
+ * @param {Object} [decision.ruleVerdicts] - Rules stage result (vetoes, passes, exit guard)
  * @param {Object} [decision.riskGateResult] - Risk gate evaluation result
  * @param {Object} [decision.riskGateValues] - Observed values at risk gate
  * @param {Object} [decision.sizingResult] - Position sizing result
@@ -101,8 +103,9 @@ function log(decision) {
       input_summary,
       error,
       duration_ms,
+      rule_verdicts,
       created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, [
     accountId,
     decision.barTimestamp || now,
@@ -122,6 +125,7 @@ function log(decision) {
     decision.inputSummary ? JSON.stringify(decision.inputSummary) : null,
     decision.error || null,
     decision.durationMs || null,
+    decision.ruleVerdicts ? JSON.stringify(decision.ruleVerdicts) : null,
     now
   ]);
 
