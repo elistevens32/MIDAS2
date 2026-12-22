@@ -59,7 +59,10 @@ const DEFAULT_POLICIES = Object.freeze({
   // Raised straight to the enforcer (reduce_only) before H1.5; routed
   // through the policy since, with the same response, so nothing got weaker.
   stale_account_data: 'reduce_only',
-  market_data_delayed: 'reduce_only'
+  market_data_delayed: 'reduce_only',
+
+  // Hookup H1.8: disk almost full (registry PERS-010)
+  disk_space_critical: 'reduce_only'
 });
 
 let loadedPolicies = null;

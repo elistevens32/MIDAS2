@@ -55,6 +55,7 @@ hookup:
   h1_expectations: true        # H1.6 fills register expectations; reconciliation's 'expected' classifier
   h1_scheduled_reconcile: true # H1.7 reconcile_* tasks compare with IBKR, not just count local rows
   h1_protective_check: true    # H1.7 after each (re)connect and reconcile: every position has a working stop
+  h1_process_health: true      # H1.8 event-loop and disk monitors; disk <= 5% free raises reduce_only
   # Load EVERY task in config/scheduled-tasks.yaml (session_open, backups,
   # reports, Gateway restart handling...). Off until Eli decides: before H1
   # nothing loaded the file and no recurring task ever ran.

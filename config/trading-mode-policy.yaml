@@ -30,6 +30,9 @@ detectors:
   # reconnect). Registry RECON-012: tier 2, account scope.
   naked_position: reduce_only
 
+  # Hookup Plan H1.8: disk at or below 5% free where the database or logs live
+  disk_space_critical: reduce_only
+
   # === All others default to alert ===
   # Uncomment to override the default
 

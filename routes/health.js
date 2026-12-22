@@ -150,6 +150,17 @@ router.get('/eventloop', (req, res) => {
 });
 
 /**
+ * GET /health/disk - Disk space (Hookup H1.8)
+ */
+router.get('/disk', (req, res) => {
+  try {
+    res.json(healthAggregator.getDiskHealth());
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
  * GET /health/latency - Latency history for chart
  */
 router.get('/latency', (req, res) => {
