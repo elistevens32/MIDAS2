@@ -31,6 +31,50 @@ const startupReconciliation = require('../safety/startup-reconciliation');
 const { dispatcher, EventType } = require('../broker/event-dispatcher');
 
 const DEFAULT_TIMEOUT_MS = 15000;
+
+// ─────────────────────────────────────────────────────────────────────────
+// Entry gate (Hookup H1.10): per account, closed until crash recovery and
+// reconciliation have both passed. Enforced by the order gateway as the
+// entry blocker 'startup_gate'; exits, protective orders and cancels pass.
+// An account the orchestrator never closed (tests, scripts) is open.
+// ─────────────────────────────────────────────────────────────────────────
+const gates = new Map(); // accountId -> { open, reason, since }
+let blockerInstalled = false;
+
+function installGateBlocker() {
+  if (blockerInstalled) return;
+  require('../broker/order-gateway').addEntryBlocker('startup_gate', (accountId) => {
+    if (!isOn('entry_gate')) return null;
+    const g = gates.get(accountId);
+    return g && !g.open ? g.reason : null;
+  });
+  blockerInstalled = true;
+}
+
+function closeGate(accountId, reason) {
+  installGateBlocker();
+  const prev = gates.get(accountId);
+  gates.set(accountId, { open: false, reason, since: clock.now() });
+  if (!prev || prev.open) console.warn(`[Gate:${accountId}] entries CLOSED: ${reason}`);
+}
+
+function openGate(accountId, reason) {
+  installGateBlocker();
+  const prev = gates.get(accountId);
+  gates.set(accountId, { open: true, reason, since: clock.now() });
+  if (prev && !prev.open) console.log(`[Gate:${accountId}] entries OPEN: ${reason}`);
+}
+
+function getGate(accountId) {
+  const g = gates.get(accountId);
+  return g ? { ...g } : { open: true, reason: 'never closed', since: null };
+}
+
+function resetGates() {
+  gates.clear();
+  if (blockerInstalled) require('../broker/order-gateway').removeEntryBlocker('startup_gate');
+  blockerInstalled = false;
+}
 // Request ids for reqExecutions; kept away from market-data request ids.
 let nextExecReqId = 9100000;
 
@@ -153,9 +197,16 @@ async function recoverAccount(accountId, ib, { trigger = 'startup', timeoutMs = 
     );
     executions = await fetchExecutions(accountId, ib, timeoutMs);
   } catch (err) {
+    if (trigger !== 'startup' && trigger !== 'reconnect') {
+      // A scheduled check that cannot read IBKR proves nothing either way:
+      // leave the journal alone (no orphan alarms for live stops).
+      console.warn(`${tag} ${trigger}: could not read IBKR orders (${err.message}); skipped`);
+      return { ok: false, trigger, orphans: 0, resolved: [], error: err.message, skipped: true };
+    }
     // Cannot compare with IBKR: every in-flight entry stays ambiguous.
     const r = crashRecovery.performRecovery({ accountId });
     console.error(`${tag} ${trigger}: could not read IBKR orders (${err.message}); ${r.orphansFound} orphan(s)`);
+    // With nothing in flight there is nothing to resolve: still a pass.
     return { ok: r.orphansFound === 0, trigger, orphans: r.orphansFound, resolved: [], error: err.message };
   }
 
@@ -203,6 +254,9 @@ function ensureClassifiers() {
  */
 async function prepareAccount(accountId, ib, { trigger = 'startup', timeoutMs } = {}) {
   ensureClassifiers();
+  // A fresh connection: no entries until this check has passed.
+  const freshConnection = trigger === 'startup' || trigger === 'reconnect';
+  if (freshConnection && isOn('entry_gate')) closeGate(accountId, `${trigger}: crash recovery and reconciliation running`);
   let recovery = null;
   if (isOn('crash_recovery')) {
     recovery = await recoverAccount(accountId, ib, { trigger, timeoutMs });
@@ -210,7 +264,17 @@ async function prepareAccount(accountId, ib, { trigger = 'startup', timeoutMs } 
   const reconciliation = await startupReconciliation.reconcileAccount(accountId, ib, { trigger, timeoutMs });
   const protection = isOn('protective_check') ? verifyProtection(accountId) : null;
   const passed = (!recovery || recovery.ok) && reconciliation.ok;
-  return { accountId, trigger, passed, recovery, reconciliation, protection };
+  if (isOn('entry_gate')) {
+    if (passed) {
+      openGate(accountId, `${trigger}: crash recovery and reconciliation passed`);
+    } else if (freshConnection || !getGate(accountId).open) {
+      const why = recovery && !recovery.ok
+        ? `${recovery.orphans} orphan order(s)${recovery.error ? ` (${recovery.error})` : ''}`
+        : `reconciliation failed (${reconciliation.error || 'unknown'})`;
+      closeGate(accountId, `${trigger}: ${why}; retried by the next scheduled reconciliation or reconnect`);
+    }
+  }
+  return { accountId, trigger, passed, recovery, reconciliation, protection, gate: getGate(accountId) };
 }
 
 /**
@@ -273,6 +337,10 @@ function readyAccounts() {
 
 module.exports = {
   prepareAccount,
+  closeGate,
+  openGate,
+  getGate,
+  resetGates,
   ensureClassifiers,
   verifyProtection,
   readyAccounts,
