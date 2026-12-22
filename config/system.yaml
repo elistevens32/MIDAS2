@@ -38,6 +38,14 @@ durability:
   # Maximum time between flushes (milliseconds)
   flushIntervalMs: 5000
 
+# Hookup Plan V2 (docs/HOOKUP_PLAN_V2.md): one switch per phase, so a
+# misbehaving hookup can be cut out without a code change. Restart to apply.
+# A missing key means enabled. Env override: MIDAS_HOOKUP_<KEY>=false.
+hookup:
+  # H1: safe when unattended. h1: false switches off every h1_* step.
+  h1: true
+  h1_crash_recovery: true      # H1.1 crash recovery before reconciliation
+
 strategyState:
   # Maximum size of strategy state JSON (bytes) - 64KB limit enforced in code
   maxSizeBytes: 65536

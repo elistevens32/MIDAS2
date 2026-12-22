@@ -59,6 +59,8 @@ class MockIBGateway extends EventEmitter {
     this.execSeq = 0;
     this.permSeq = 900000;
     this.calls = [];              // every API call, for assertions
+    this.executions = [];         // every execution, for reqExecutions
+    this.positionsByConId = new Map(); // conId -> { contract, position }
   }
 
   _call(name, args) {
@@ -213,7 +215,14 @@ class MockIBGateway extends EventEmitter {
 
   reqPositions() {
     this._call('reqPositions', []);
+    for (const p of this.positionsByConId.values()) {
+      this.emit('position', this.managedAccounts[0], p.contract, p.position, p.avgCost || 0);
+    }
     this.emit('positionEnd');
+  }
+
+  cancelPositions() {
+    this._call('cancelPositions', []);
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -324,6 +333,13 @@ class MockIBGateway extends EventEmitter {
         acctNumber: this.managedAccounts[0]
       };
       rec.status = rec.filled >= rec.order.totalQuantity ? 'Filled' : 'Submitted';
+      this.executions.push({ contract: rec.contract, execution });
+      const conId = rec.contract && rec.contract.conId;
+      if (conId != null) {
+        const p = this.positionsByConId.get(conId) || { contract: rec.contract, position: 0, avgCost: price };
+        p.position += rec.order.action === 'BUY' ? shares : -shares;
+        this.positionsByConId.set(conId, p);
+      }
       this._status(rec, price);
       this.emit('execDetails', -1, rec.contract, execution);
       this.emit('commissionReport', { execId, commission: 1.0, currency: 'USD', realizedPNL: Number.MAX_VALUE });
@@ -412,8 +428,20 @@ class MockIBGateway extends EventEmitter {
     this.emit('openOrderEnd');
   }
 
-  reqExecutions() {
+  reqAllOpenOrders() {
+    this._call('reqAllOpenOrders', []);
+    for (const rec of this.orders.values()) {
+      if (isWorking(rec)) this.emit('openOrder', rec.orderId, rec.contract, rec.order, { status: rec.status });
+    }
+    this.emit('openOrderEnd');
+  }
+
+  /** Replays every execution of the "day" (all of them), then execDetailsEnd. */
+  reqExecutions(reqId) {
     this._call('reqExecutions', Array.from(arguments));
+    if (this.silentExecutions) return;
+    for (const x of this.executions) this.emit('execDetails', reqId, x.contract, x.execution);
+    this.emit('execDetailsEnd', reqId);
   }
 
   workingOrders() {
