@@ -48,6 +48,8 @@ const WIRED = [
   'broker/no-trade-guard',
   'broker/order-gateway',
   'broker/paper-guard',
+  'broker/request-tap', // H4.8
+  'broker/request-tracker', // H4.8
   'broker/restart-window', // H4.6
   'broker/test-adapter',
   'control/control-random',

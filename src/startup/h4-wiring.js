@@ -15,6 +15,7 @@
  *   H4.4 Healthchecks.io (pinged by the healthcheck_ping scheduler task)
  *   H4.5 Gateway probe: down vs needs a login / 2FA, gateway_probes table
  *   H4.7 clock drift: supervisor heartbeat -> clock-drift -> system_clock_drift
+ *   H4.8 request tracker: IBKR requests tracked until answered (request-tap)
  *   H4.6 restart window: disconnects classified by broker/restart-window
  */
 
@@ -169,6 +170,11 @@ function attachSupervisors(connections) {
     for (const supervisor of supervisors.values()) watchClockDrift(supervisor);
   }
 
+  // H4.8: track IBKR requests until answered; a request never answered alerts
+  if (stepEnabled('request_tracker')) {
+    for (const [accountId, supervisor] of supervisors) watchRequests(accountId, supervisor);
+  }
+
   // H4.5: Gateway probe (paper accounts only), results to the alert policy
   if (stepEnabled('probe') && !require('../broker/gateway-probe').getInstance()) {
     const registry = require('../core/account-registry');
@@ -185,6 +191,22 @@ function attachSupervisors(connections) {
  * through the trading-mode policy (reduce_only, config/trading-mode-policy.yaml)
  * and alerts; back within 2 s clears it.
  */
+function watchRequests(accountId, supervisor) {
+  const mask = (id) => { try { return require('../broker/paper-guard').maskAccountId(id); } catch (e) { return id; } };
+  require('../broker/request-tap').watchSupervisor(accountId, supervisor, {
+    onTimeout: (e) => {
+      const what = `${e.type}${e.metadata && e.metadata.symbol ? ` (${e.metadata.symbol})` : ''}`;
+      try {
+        require('../core/event-log').logEvent('ibkr_request_timeout', 'broker/request-tap', {
+          accountId, type: e.type, reqId: e.reqId, timeoutMs: e.timeoutMs, metadata: e.metadata
+        });
+      } catch (err) { /* no db */ }
+      require('../notifications').alert(`ibkr.request_timeout:${e.type}`,
+        `IBKR did not answer a ${what} request for ${mask(accountId)} within ${Math.round(e.timeoutMs / 1000)} s.`, 'warning');
+    }
+  });
+}
+
 let policyInitialized = false;
 
 function watchClockDrift(supervisor) {
@@ -239,6 +261,7 @@ function stop() {
     require('../notifications/telegram').stopPolling();
     require('../notifications/healthchecks').reset();
     require('../broker/gateway-probe').stop();
+    require('../broker/request-tap').stopAll();
     require('../notifications').stop();
   } catch (err) {
     console.error('[H4] stop error:', err.message);
