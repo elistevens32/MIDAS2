@@ -223,7 +223,7 @@ function queueToChannels(channels, alert) {
 
   // Track critical for escalation
   if (alert.severity === 'critical' && queued) {
-    trackForEscalation(alert.alertKey);
+    trackForEscalation(alert.alertKey, alert.text);
   }
 
   return {
@@ -238,10 +238,11 @@ function queueToChannels(channels, alert) {
  *
  * @param {string} alertKey - Alert key
  */
-function trackForEscalation(alertKey) {
+function trackForEscalation(alertKey, text) {
   const now = clock.now();
 
   escalationTracking.set(alertKey, {
+    text: text || '',
     firstSentAt: now,
     lastSentAt: now,
     attempts: 1,
@@ -312,7 +313,8 @@ function processEscalations() {
       tracking.lastSentAt = now;
 
       // Queue escalation message
-      const escalationText = `${config.escalation.prefix} (Attempt ${tracking.attempts}/${config.escalation.maxAttempts})`;
+      // H4: repeat what the alert was about (it used to be only the prefix)
+      const escalationText = `${config.escalation.prefix} (Attempt ${tracking.attempts}/${config.escalation.maxAttempts}) ${tracking.text || alertKey}. Reply /ack to stop.`;
 
       for (const channelName of config.routing.critical.channels) {
         outbox.queue({
