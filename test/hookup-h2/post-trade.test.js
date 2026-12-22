@@ -123,6 +123,20 @@ describe('H2.5 post-trade checks', () => {
     assert.strictEqual(ev.midasBackupOnly, true);
   });
 
+  it('flatten closes: decision price is the last bar close; a price miss is one info alert per symbol', () => {
+    h.submitSingle({ qty: 5, action: 'BUY', orderType: 'MKT', isEntry: true });
+    db.run(`INSERT INTO bars (symbol, con_id, timeframe, open_time, open_cents, high_cents, low_cents, close_cents, volume, source, created_at)
+            VALUES ('SPY', ?, '1m', ?, 60000, 60000, 60000, 60000, 100, 'live', ?)`, [SPY, clock.now() - 60000, clock.now()]);
+    const [r] = orderManager.closeAllPositions(ACCOUNT, 'kill_switch');
+    assert.strictEqual(r.submitted, true, JSON.stringify(r));
+    assert.strictEqual(h.position(), 0);
+    assert.strictEqual(h.order(r.clientOrderId).decision_price_cents, 60000);
+    const a = db.queryOne("SELECT * FROM outbox WHERE alert_key = 'price_tolerance:flatten:SPY'");
+    assert.ok(a, 'mock fills at 590, 1.7% from 600');
+    assert.strictEqual(a.severity, 'info');
+    assert.strictEqual(db.queryOne(`SELECT COUNT(*) AS n FROM outbox WHERE alert_key = 'post_trade_price:${r.clientOrderId}'`).n, 0);
+  });
+
   it('hookup switch off: no post-trade checks', () => {
     process.env.MIDAS_HOOKUP_H2_POST_TRADE = 'false';
     h.submitSingle({ qty: 5, action: 'BUY', orderType: 'MKT', isEntry: true });
