@@ -94,6 +94,7 @@ function reset() {
   legacyClient = null;
   pacer.reset();
   lastOrderError.clear();
+  brokerOrderView.clear();
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -773,6 +774,13 @@ function handleOpenOrder(accountId, e) {
     logEvent('open_order_unmatched', { accountId, brokerOrderId: e.orderId, orderRef: orderRef || null });
     return { matched: false };
   }
+  if (e.order) {
+    brokerOrderView.set(`${accountId}:${order.broker_order_id ?? e.orderId}`, {
+      clientOrderId: order.client_order_id,
+      permId: e.order.permId || order.perm_id || null,
+      tif: e.order.tif || null
+    });
+  }
   const confirmed = confirmFromOpenOrder(accountId, order, e.order);
   if (e.orderState && e.orderState.status) {
     handleOrderStatus(accountId, { orderId: order.broker_order_id ?? e.orderId, status: e.orderState.status });
@@ -897,6 +905,9 @@ function handleExecDetails(accountId, e) {
   if (!order.is_protective && !order.is_exit && fillsOn()) {
     resizeProtection(accountId, order, result.filled);
   }
+
+  // Time in force (Hookup H2.10): the position's stops at IBKR must be GTC.
+  if (tifOn()) checkProtectiveTif(accountId, order);
 
   // Post-trade checks (Hookup H2.5): fill price vs decision, position protected.
   if (postTradeOn()) {
@@ -1073,6 +1084,42 @@ function confirmFromOpenOrder(accountId, order, ibOrder) {
   return r;
 }
 
+
+// IBKR's view of each order from openOrder (tif, permId), for H2.10.
+const brokerOrderView = new Map(); // `${accountId}:${brokerOrderId}` -> { clientOrderId, permId, tif }
+
+function tifOn() {
+  return hookup.isEnabled('h2') && hookup.isEnabled('h2_tif');
+}
+
+/**
+ * After a fill: every working stop of this account+contract that IBKR has
+ * reported must be GTC there (a DAY stop expires at the close and leaves an
+ * overnight position naked). Stops not reported yet are skipped (H2.5 and the
+ * watchdog cover a missing stop).
+ */
+function checkProtectiveTif(accountId, order) {
+  try {
+    const prefix = `${accountId}:`;
+    const brokerOrders = [];
+    for (const [key, v] of brokerOrderView) if (key.startsWith(prefix)) brokerOrders.push(v);
+    const r = require('./tif').verifyProtectiveOrders(brokerOrders, {
+      accountId, conId: order.con_id, missing: 'ignore'
+    });
+    for (const issue of r.issues.filter(i => i.issue === 'protective_not_gtc')) {
+      db.run(`INSERT INTO outbox (channel, severity, message, alert_key, created_at) VALUES (?, ?, ?, ?, ?)`, [
+        'telegram', 'critical',
+        `PROTECTIVE STOP NOT GTC at IBKR: ${order.symbol} ${issue.clientOrderId} on ${accountId} is ${issue.brokerTif}; ` +
+          'it expires at the close',
+        `protective_not_gtc:${issue.clientOrderId}`, clock.now()
+      ]);
+    }
+    return r;
+  } catch (err) {
+    console.error(`[OrderManager] TIF check failed after fill of ${order.client_order_id}: ${err.message}`);
+    return null;
+  }
+}
 
 function postTradeOn() {
   return hookup.isEnabled('h2') && hookup.isEnabled('h2_post_trade');

@@ -65,6 +65,7 @@ hookup:
   h2_inactive: true            # H2.7 IBKR Inactive classified (rejected, held, terminated); rejections alerted
   h2_modifications: true       # H2.8 order changes through orders/replace-tracker (one in flight, confirmed by IBKR)
   h2_chaser: true              # H2.9 chase_orders task reprices or abandons unfilled entry limits
+  h2_tif: true                 # H2.10 time in force from orders/tif (stops GTC); after each fill the stops at IBKR must be GTC
 
 strategyState:
   # Maximum size of strategy state JSON (bytes) - 64KB limit enforced in code

@@ -28,7 +28,8 @@ const TIF = Object.freeze({
 // Order types that MUST be GTC
 const GTC_REQUIRED_ORDER_TYPES = Object.freeze([
   'STP',      // Stop orders
-  'STP_LMT',  // Stop-limit orders
+  'STP LMT',  // Stop-limit orders (IBKR spelling)
+  'STP_LMT',  // Stop-limit orders (older spelling)
   'TRAIL'     // Trailing stop orders
 ]);
 
@@ -38,6 +39,7 @@ const DEFAULT_TIF = Object.freeze({
   'LMT': TIF.DAY,       // Limit orders: DAY (unless bracket child)
   'STP': TIF.GTC,       // Stop orders: GTC
   'STP_LMT': TIF.GTC,   // Stop-limit: GTC
+  'STP LMT': TIF.GTC,
   'TRAIL': TIF.GTC      // Trailing stop: GTC
 });
 
@@ -105,18 +107,27 @@ function validateTimeInForce(order) {
  * @param {Array} brokerOrders - Active orders at broker
  * @returns {Object} Verification result
  */
-function verifyProtectiveOrders(brokerOrders) {
+function verifyProtectiveOrders(brokerOrders, { accountId = null, conId = null, missing = 'alert' } = {}) {
   const now = clock.now();
 
-  // Get all positions with active protective stops in journal
+  // Working protective stops of open positions (optionally one account /
+  // contract). missing: 'ignore' skips orders IBKR has not reported yet
+  // (Hookup H2.10 after a fill: the openOrder may still be on its way).
+  const where = [
+    "o.order_type IN ('STP', 'STP LMT', 'STP_LMT', 'TRAIL')",
+    "o.status NOT IN ('filled', 'cancelled', 'rejected', 'inactive')",
+    'p.quantity != 0',
+    'p.closed_at IS NULL'
+  ];
+  const params = [];
+  if (accountId) { where.push('o.account_id = ? AND p.account_id = ?'); params.push(accountId, accountId); }
+  if (conId) { where.push('o.con_id = ?'); params.push(conId); }
   const protectiveOrders = db.query(`
     SELECT o.*, p.symbol, p.instance_id
     FROM orders o
     JOIN positions p ON o.instance_id = p.instance_id AND o.symbol = p.symbol
-    WHERE o.order_type IN ('STP', 'STP_LMT', 'TRAIL')
-    AND o.status NOT IN ('filled', 'cancelled', 'rejected')
-    AND p.quantity != 0
-  `);
+    WHERE ${where.join(' AND ')}
+  `, params);
 
   const issues = [];
   const verified = [];
@@ -128,6 +139,7 @@ function verifyProtectiveOrders(brokerOrders) {
       bo.permId === order.perm_id
     );
 
+    if (!brokerOrder && missing === 'ignore') continue;
     if (!brokerOrder) {
       // Protective order not found at broker!
       issues.push({
