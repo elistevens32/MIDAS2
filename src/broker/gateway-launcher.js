@@ -8,18 +8,27 @@
  * launcher (deploy/start-gateway-macos.sh -> gateway-login-guard.sh -> IBC),
  * detached, so Gateway keeps running if MIDAS restarts.
  *
- * The login guard makes every login decision: lockout after a failed login,
- * 10 minutes between launches, 4 launches per 24h, and stopping a Gateway
- * whose API port never comes up (blocking dialog, 2FA not approved). This
- * module only reacts to the guard's exit code:
+ * MIDAS is crippled without IBKR, so while it runs it keeps trying, as often
+ * as the login guard allows. The guard makes every login decision: lockout
+ * after a failed login, 10 minutes between launches, at most 4 UNSUCCESSFUL
+ * launches per 24h (launches that logged in do not count), and stopping a
+ * Gateway whose API port never comes up. Before each launch this module asks
+ * the guard (`wait-time`) when a launch is allowed and sleeps until then,
+ * instead of spawning launches the guard would refuse. Exit codes:
  *   76 (failed login)  -> stop launching; a person must fix it and run `clear`
  *   75 (refused)       -> lockout file present: stop; otherwise retry later
- *   77 (stuck) / other -> retry later (the guard enforces the limits)
+ *   77 (stuck)         -> retry when the guard allows
+ *   78 (IBKR Lite)     -> retry after BLOCKED_RETRY_MS (fixed by IBKR overnight)
+ *   other              -> Gateway exited (closed, crashed): relaunch
  *
  * Weekly 2FA: if the push is not approved in time the guard stops Gateway as
  * stuck; the next launch (>= 10 minutes later) sends a fresh push.
  *
- * Paper only. Off unless MIDAS_GATEWAY_AUTOSTART=true.
+ * A Gateway started by hand is never stopped from here; if it sits without
+ * its API port for EXTERNAL_STUCK_MS the status says so (check its window).
+ *
+ * Paper only. On whenever an enabled paper account exists; set
+ * MIDAS_GATEWAY_AUTOSTART=false to turn it off.
  *
  * Status is published in the state store (NAMESPACES.GATEWAY, 'launcher').
  */
@@ -32,9 +41,14 @@ const { spawn, spawnSync } = require('child_process');
 const EXIT_REFUSED = 75;
 const EXIT_LOGIN_FAILED = 76;
 const EXIT_STUCK = 77;
+const EXIT_ACCOUNT_BLOCKED = 78;
 
 const CHECK_INTERVAL_MS = 30 * 1000;
 const RETRY_DELAY_MS = 2 * 60 * 1000;
+const BLOCKED_RETRY_MS = 60 * 60 * 1000;
+const EXTERNAL_STUCK_MS = 10 * 60 * 1000;
+// Margin after the guard's wait so the next attempt is not refused by a second.
+const WAIT_MARGIN_MS = 5 * 1000;
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
 
@@ -67,6 +81,21 @@ function lockoutExists() {
   return fs.existsSync(path.join(guardStateDir(), 'LOCKOUT'));
 }
 
+/**
+ * Ask the guard how long until it allows a launch. Uses the same environment
+ * as the launch, so the same limits apply.
+ * @returns {number|'locked'|null} seconds (0 = now), 'locked', or null if unknown
+ */
+function guardWaitSeconds() {
+  const guard = process.env.MIDAS_GATEWAY_GUARD || path.join(REPO_ROOT, 'deploy', 'gateway-login-guard.sh');
+  const r = spawnSync(guard, ['wait-time'], { encoding: 'utf8', env: process.env, timeout: 10000 });
+  if (r.error || r.status !== 0) return null;
+  const out = r.stdout.trim();
+  if (out === 'locked') return 'locked';
+  const n = Number(out);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
 function spawnLauncher(launcherPath) {
   const logDir = process.env.IBC_LOG_DIR || path.join(os.homedir(), 'ibc', 'logs');
   try { fs.mkdirSync(logDir, { recursive: true }); } catch (e) { /* ignore */ }
@@ -91,19 +120,26 @@ class GatewayLauncher {
    * @param {number} options.port - API port to keep alive (paper 4002)
    * @param {string} [options.launcherPath]
    * @param {Object} [options.deps] - test overrides: isPortListening,
-   *   isGatewayProcessRunning, lockoutExists, spawnLauncher, setStatus, now
+   *   isGatewayProcessRunning, lockoutExists, guardWaitSeconds, spawnLauncher,
+   *   setStatus, now
    * @param {number} [options.checkIntervalMs]
    * @param {number} [options.retryDelayMs]
+   * @param {number} [options.blockedRetryMs]
+   * @param {number} [options.externalStuckMs]
    */
-  constructor({ port, launcherPath, deps = {}, checkIntervalMs = CHECK_INTERVAL_MS, retryDelayMs = RETRY_DELAY_MS }) {
+  constructor({ port, launcherPath, deps = {}, checkIntervalMs = CHECK_INTERVAL_MS, retryDelayMs = RETRY_DELAY_MS,
+    blockedRetryMs = BLOCKED_RETRY_MS, externalStuckMs = EXTERNAL_STUCK_MS }) {
     this.port = port;
     this.launcherPath = launcherPath || defaultLauncherPath();
     this.checkIntervalMs = checkIntervalMs;
     this.retryDelayMs = retryDelayMs;
+    this.blockedRetryMs = blockedRetryMs;
+    this.externalStuckMs = externalStuckMs;
     this.deps = {
       isPortListening,
       isGatewayProcessRunning,
       lockoutExists,
+      guardWaitSeconds,
       spawnLauncher,
       setStatus: () => {},
       now: () => Date.now(),
@@ -114,19 +150,32 @@ class GatewayLauncher {
     this.nextAttemptAt = 0;
     this.launches = 0;
     this.state = 'idle';
+    this.detail = null;
     this.lastExitCode = null;
+    this.externalSince = 0;
   }
 
   _set(state, detail) {
-    if (state !== this.state) {
+    if (state !== this.state || detail !== this.detail) {
       const msg = `[GatewayLauncher] ${state}${detail ? `: ${detail}` : ''}`;
-      if (state === 'locked_out') console.error(msg); else console.log(msg);
+      if (state === 'locked_out' || state === 'external_stuck') console.error(msg); else console.log(msg);
     }
     this.state = state;
-    this.deps.setStatus({
-      state, detail: detail || null, port: this.port, launches: this.launches,
-      lastExitCode: this.lastExitCode, updatedAt: this.deps.now()
-    });
+    this.detail = detail || null;
+    this.deps.setStatus(this.status());
+  }
+
+  status() {
+    return {
+      state: this.state, detail: this.detail, port: this.port, launches: this.launches,
+      lastExitCode: this.lastExitCode,
+      nextAttemptAt: this.nextAttemptAt > this.deps.now() ? new Date(this.nextAttemptAt).toISOString() : null,
+      updatedAt: this.deps.now()
+    };
+  }
+
+  _waitUntil(ms) {
+    this.nextAttemptAt = Math.max(this.nextAttemptAt, ms);
   }
 
   start() {
@@ -151,6 +200,7 @@ class GatewayLauncher {
     }
 
     if (d.isPortListening(this.port)) {
+      this.externalSince = 0;
       this._set('running', `API port ${this.port} is listening`);
       return 'running';
     }
@@ -161,9 +211,17 @@ class GatewayLauncher {
     }
 
     if (d.isGatewayProcessRunning()) {
+      // Started elsewhere (by hand, or a guard from before a MIDAS restart).
+      if (!this.externalSince) this.externalSince = d.now();
+      if (d.now() - this.externalSince >= this.externalStuckMs) {
+        this._set('external_stuck', `a Gateway started outside MIDAS has had no API port ${this.port} for over ${Math.round(this.externalStuckMs / 60000)} min: ` +
+          'check its window (login screen, dialog, 2FA). MIDAS does not stop it; close it and MIDAS will relaunch');
+        return 'waiting';
+      }
       this._set('starting', 'a Gateway/guard process is running (login, restart or 2FA in progress)');
       return 'waiting';
     }
+    this.externalSince = 0;
 
     if (d.lockoutExists()) {
       this._set('locked_out', 'login guard lockout: fix the login, then run deploy/gateway-login-guard.sh clear');
@@ -171,6 +229,18 @@ class GatewayLauncher {
     }
 
     if (d.now() < this.nextAttemptAt) {
+      return 'backoff';
+    }
+
+    // Launch only when the guard would allow it (interval, 24h cap).
+    const wait = d.guardWaitSeconds();
+    if (wait === 'locked') {
+      this._set('locked_out', 'login guard lockout: fix the login, then run deploy/gateway-login-guard.sh clear');
+      return 'locked_out';
+    }
+    if (typeof wait === 'number' && wait > 0) {
+      this._waitUntil(d.now() + wait * 1000 + WAIT_MARGIN_MS);
+      this._set('waiting_to_retry', `login guard allows the next launch at ${new Date(this.nextAttemptAt).toLocaleString("en-US", { timeZoneName: "short" })}`);
       return 'backoff';
     }
 
@@ -199,12 +269,15 @@ class GatewayLauncher {
     const d = this.deps;
     this.child = null;
     this.lastExitCode = code;
-    this.nextAttemptAt = d.now() + this.retryDelayMs;
+    this.nextAttemptAt = d.now() + (code === EXIT_ACCOUNT_BLOCKED ? this.blockedRetryMs : this.retryDelayMs);
 
     if (code === EXIT_LOGIN_FAILED || (code === EXIT_REFUSED && d.lockoutExists())) {
       this._set('locked_out', 'login failed; the guard locked out. Fix the login, then run deploy/gateway-login-guard.sh clear');
     } else if (code === EXIT_REFUSED) {
       this._set('waiting_to_retry', 'guard refused the launch (interval, daily cap or already running); will retry');
+    } else if (code === EXIT_ACCOUNT_BLOCKED) {
+      this._set('waiting_to_retry', 'IBKR says the account cannot use the API (IBKR Lite / "free trading"). ' +
+        `Needs IBKR Pro (active after IBKR's overnight reset); will try again in ${Math.round(this.blockedRetryMs / 60000)} min`);
     } else if (code === EXIT_STUCK) {
       this._set('waiting_to_retry', 'Gateway stuck (API port never came up: dialog or 2FA not approved); will relaunch');
     } else {
@@ -220,8 +293,8 @@ let instance = null;
  * @param {Array<Object>} accounts - enabled accounts (only paper ones are used)
  */
 function startForAccounts(accounts) {
-  if (String(process.env.MIDAS_GATEWAY_AUTOSTART || '').toLowerCase() !== 'true') {
-    console.log('[GatewayLauncher] off (MIDAS_GATEWAY_AUTOSTART is not true)');
+  if (String(process.env.MIDAS_GATEWAY_AUTOSTART || '').toLowerCase() === 'false') {
+    console.log('[GatewayLauncher] off (MIDAS_GATEWAY_AUTOSTART=false)');
     return null;
   }
   const paper = accounts.find(a => a.type === 'paper');
@@ -247,7 +320,7 @@ function stop() {
 }
 
 function getStatus() {
-  return instance ? { state: instance.state, port: instance.port, launches: instance.launches, lastExitCode: instance.lastExitCode } : { state: 'off' };
+  return instance ? instance.status() : { state: 'off' };
 }
 
 module.exports = {
@@ -257,5 +330,6 @@ module.exports = {
   getStatus,
   EXIT_REFUSED,
   EXIT_LOGIN_FAILED,
-  EXIT_STUCK
+  EXIT_STUCK,
+  EXIT_ACCOUNT_BLOCKED
 };

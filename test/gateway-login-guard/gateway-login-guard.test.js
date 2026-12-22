@@ -151,10 +151,46 @@ describe('gateway-login-guard.sh', function () {
     }
   });
 
-  it('treats the IBKR Lite "free trading" message as fatal and locks out', () => {
-    const r = launch('API support is not available for accounts that support free trading.', '', 10);
-    assert.strictEqual(r.status, EXIT_LOGIN_FAILED);
-    assert.ok(lockoutExists());
+  it('stops at the IBKR Lite "free trading" dialog (exit 78) without a lockout', () => {
+    const start = Date.now();
+    const r = launch('API support is not available for accounts that support free trading.', '', 20);
+    assert.strictEqual(r.status, 78, r.stdout + r.stderr);
+    assert.ok(Date.now() - start < 15000, 'should stop at once, not wait for the port timeout');
+    assert.ok(!lockoutExists(), 'the login worked: no lockout');
+    assert.strictEqual(spawnSync('pgrep', ['-f', fakeName]).status, 1, 'fake Gateway was stopped');
+  });
+
+  it('does not count a launch whose API port came up toward the 24h cap', () => {
+    const port = freePort();
+    const capEnv = { GUARD_API_PORT: String(port), GUARD_LOGIN_TIMEOUT_SEC: '5', GUARD_MAX_LAUNCHES_24H: '1' };
+    let r = launch('', '', 2, capEnv, port);
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    const lines = fs.readFileSync(path.join(stateDir, 'launches.log'), 'utf8').trim().split('\n');
+    assert.strictEqual(lines.length, 2);
+    assert.match(lines[1], /^\d+ ok$/);
+    // Cap of 1, but the only launch succeeded: another is allowed.
+    r = launch('', '', 2, capEnv, port);
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    assert.match(guard(['status'], capEnv).stdout, /unsuccessful launches in last 24h: 0 \(limit 1\); successful: 2/);
+  });
+
+  it('wait-time reports when the interval and cap allow the next launch', () => {
+    fs.mkdirSync(stateDir, { recursive: true });
+    const nowSec = Math.floor(Date.now() / 1000);
+    const log = path.join(stateDir, 'launches.log');
+    assert.strictEqual(guard(['wait-time']).stdout.trim(), '0');
+    fs.writeFileSync(log, `${nowSec - 100}\n`);
+    let w = Number(guard(['wait-time'], { GUARD_MIN_INTERVAL_SEC: '600' }).stdout.trim());
+    assert.ok(w >= 495 && w <= 500, `interval wait ${w}`);
+    // Cap 2: two unsuccessful launches, the oldest 20h ago -> about 4h to wait.
+    fs.writeFileSync(log, `${nowSec - 72000}\n${nowSec - 3600}\n`);
+    w = Number(guard(['wait-time'], { GUARD_MAX_LAUNCHES_24H: '2' }).stdout.trim());
+    assert.ok(w >= 14390 && w <= 14400, `cap wait ${w}`);
+    // The same two, but the older one succeeded: no cap wait.
+    fs.writeFileSync(log, `${nowSec - 72000}\n${nowSec - 72000} ok\n${nowSec - 3600}\n`);
+    assert.strictEqual(guard(['wait-time'], { GUARD_MAX_LAUNCHES_24H: '2' }).stdout.trim(), '0');
+    fs.writeFileSync(path.join(stateDir, 'LOCKOUT'), 'test\n');
+    assert.strictEqual(guard(['wait-time']).stdout.trim(), 'locked');
   });
 
   it('stops a Gateway whose API port never comes up (stuck), without a lockout', () => {
