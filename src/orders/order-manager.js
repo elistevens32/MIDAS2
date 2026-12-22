@@ -1024,13 +1024,16 @@ function runPostTrade(accountId, order, priceCents, position) {
         clearCondition: 'Every open position has a working stop (watchdog clears it)'
       });
     } else if (issue.check === 'fill_price_tolerance') {
+      // Flatten closes (kill switch, flatten, end of day) fill at whatever the
+      // market gives: info, one key per symbol, so a burst is one message.
+      const flatten = String(order.client_order_id).startsWith('MIDAS-flat-');
       db.run(`
         INSERT INTO outbox (channel, severity, message, alert_key, created_at)
         VALUES (?, ?, ?, ?, ?)
       `, [
-        'telegram', 'warning',
+        'telegram', flatten ? 'info' : 'warning',
         `${accountId} ${order.symbol}: ${issue.message} (order ${order.client_order_id})`,
-        `post_trade_price:${order.client_order_id}`,
+        flatten ? `price_tolerance:flatten:${order.symbol}` : `post_trade_price:${order.client_order_id}`,
         clock.now()
       ]);
     }
@@ -1215,6 +1218,15 @@ async function flattenAccount(accountId, options = {}) {
  *
  * @returns {Object[]} one result per position: { symbol, clientOrderId, submitted, reason, error }
  */
+/** Close of the newest bar for a contract within the last 15 minutes, or null. */
+function lastPriceCents(conId) {
+  const row = db.queryOne(
+    'SELECT close_cents, open_time FROM bars WHERE con_id = ? ORDER BY open_time DESC LIMIT 1', [conId]);
+  if (!row || !(row.close_cents > 0)) return null;
+  const openMs = row.open_time < 1e12 ? row.open_time * 1000 : row.open_time;
+  return clock.now() - openMs <= 15 * 60 * 1000 ? row.close_cents : null;
+}
+
 function closeAllPositions(accountId, reason = 'close_all') {
   const orderBuilder = require('./order-builder');
   const results = [];
@@ -1228,7 +1240,9 @@ function closeAllPositions(accountId, reason = 'close_all') {
       orderType: 'MKT',
       tif: 'DAY',
       isExit: true,
-      decisionPriceCents: pos.avgEntryCents,
+      // Decision price = the market now (last bar close), not the entry price,
+      // so slippage and the post-trade price check mean something.
+      decisionPriceCents: lastPriceCents(pos.conId) || pos.avgEntryCents,
       decisionTime: clock.now()
     };
     const result = submit([close], { accountId, instanceId: pos.instanceId });
