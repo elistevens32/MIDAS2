@@ -149,6 +149,11 @@ async function startup(options = {}) {
       return;
     }
 
+    // Keep the paper Gateway running (MIDAS_GATEWAY_AUTOSTART=true): launch it
+    // through the login guard if nothing listens on the paper port. Supervisors
+    // below simply retry until it is up.
+    require('../broker/gateway-launcher').startForAccounts(accounts);
+
     const connectionPromises = [];
 
     for (const account of accounts) {
@@ -353,6 +358,9 @@ async function shutdown() {
   try {
     // Stop scheduler
     stopScheduler();
+
+    // Stop supervising Gateway (Gateway itself keeps running)
+    require('../broker/gateway-launcher').stop();
 
     // Shutdown adapter registry (disconnects all supervisors)
     adapterRegistry.shutdown();

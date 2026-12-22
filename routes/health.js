@@ -56,6 +56,9 @@ router.get('/dashboard', (req, res) => {
 router.get('/ibkr', (req, res) => {
   try {
     const health = healthAggregator.getIbkrHealth();
+    // Who keeps Gateway running: 'running', 'starting', 'waiting_to_retry',
+    // 'locked_out' (needs a person), or 'off'.
+    health.gatewayLauncher = require('../src/broker/gateway-launcher').getStatus();
     res.json(health);
   } catch (err) {
     res.status(500).json({ error: err.message });
