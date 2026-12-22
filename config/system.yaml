@@ -63,6 +63,7 @@ hookup:
   h2_fills: true               # H2.3 partial fills resize the stop/target at IBKR; commissions via orders/commission
   h2_post_trade: true          # H2.5 after each fill: price within tolerance, position protected
   h2_routing: true             # H2.6 orders, fills, positions checked against the account (orders/routing-assertion)
+  h2_inactive: true            # H2.7 IBKR Inactive classified (rejected, held, terminated); rejections alerted
   # Load EVERY task in config/scheduled-tasks.yaml (session_open, backups,
   # reports, Gateway restart handling...). Off until Eli decides: before H1
   # nothing loaded the file and no recurring task ever ran.
