@@ -35,6 +35,7 @@ const WIRED = [
   'broker/connection-supervisor',
   'broker/connectivity-events', // H0.2
   'broker/constants',
+  'broker/contract-details', // H5.5
   'broker/event-dispatcher',
   'broker/farm-health',
   'broker/gateway-launcher',
@@ -55,6 +56,7 @@ const WIRED = [
   'core/account-resolver',
   'core/clock',
   'core/config',
+  'core/contract-ref', // H5.5
   'core/db',
   'core/event-log',
   'core/hookup', // H0.2: hookup.<phase> switches
@@ -63,8 +65,15 @@ const WIRED = [
   'core/logger',
   'core/resource-registry',
   'core/state-store',
+  'data/adjustment-detector', // H5.3
   'data/aggregator',
+  'data/backfill', // H5.2
+  'data/bar-events', // H5.1
   'data/bar-store',
+  'data/data-quality', // H5: data-quality hookup
+  'data/gap-detector', // H5.2
+  'data/retention', // H5.4
+  'data/staleness', // H5.1
   'data/subscription-manager',
   'logging/decision-log',
   'notifications/channel',
@@ -102,6 +111,8 @@ const WIRED = [
   'safety/startup-reconciliation',
   'safety/trading-modes',
   'scheduler/bell',
+  'scheduler/calendar-fetcher', // H5.6
+  'scheduler/deferred-tasks', // H5.7
   'scheduler/expression-resolver',
   'scheduler/handlers/backup',
   'scheduler/handlers/connection',
