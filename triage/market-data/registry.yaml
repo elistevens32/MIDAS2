@@ -200,20 +200,22 @@ failure_modes:
     tier: 2
     scope: global
     symptom: "Market data feed is stale or unavailable"
-    detection: "All symbols showing stale data beyond threshold"
+    detection: "data-quality stale_data_check: every tracked symbol without bars beyond the freshness threshold during the regular session (staleness.detectFeedDeath), resource 'bar-feed'"
     response: |
       1. Log feed staleness
       2. raiseModeCause('stale_market_data')
       3. Block all new positions until fresh data
     cause_key: stale_market_data
     ib_event: null
-    status: planned
-    last_tested: null
+    status: tested
+    last_tested: 2026-12-22
     blocked_by: null
     superseded_by: null
     notes: |
       DIFFERENT from stale_quote (symbol-scoped). This is for feed-level
-      staleness affecting all symbols. No detection exists.
+      staleness affecting all symbols. H5.1: checked every minute during the
+      regular session (3-minute opening grace); cleared automatically when
+      bars return (only the 'bar-feed' resource it raised).
 
   - id: MKTD-017
     tier: 2
@@ -340,12 +342,13 @@ failure_modes:
       3. Critical alert - no market data arriving
     cause_key: feed_death
     ib_event: null
-    status: tested
-    last_tested: 2026-12-22
+    status: planned
+    last_tested: null
     blocked_by: null
-    superseded_by: null
+    superseded_by: MKTD-016
     notes: |
       Distinct from stale_quote (per-symbol) and market_data_delayed
       (type degradation). Feed death is total.
-      H5.1: checked every minute during the regular session (after a
-      3-minute opening grace); cleared automatically when bars return.
+      H5.1 raises feed death as stale_market_data (MKTD-016, resource
+      'bar-feed'), the detector config/trading-mode-policy.yaml already
+      gives reduce_only.

@@ -20,10 +20,6 @@
  * behaviour, so the two never both run.
  */
 
-const fs = require('fs');
-const path = require('path');
-const yaml = require('js-yaml');
-
 const clock = require('../core/clock');
 const eventLog = require('../core/event-log');
 const db = require('../core/db');
@@ -58,32 +54,13 @@ const HISTORICAL_TIMEOUT_MS = 60 * 1000;
 const MAX_REQUEST_SECONDS = 86400;
 
 // ═══════════════════════════════════════════════════════════════════════════
-// SWITCHES
-// After H0 merges, replace readSwitches() with core/hookup.isEnabled().
+// SWITCHES (core/hookup: flat keys h5, h5_staleness, ... in config/system.yaml)
 // ═══════════════════════════════════════════════════════════════════════════
 
 const STEPS = ['staleness', 'gaps', 'adjustments', 'retention', 'contracts', 'calendar', 'deferred'];
 
-let switchCache = null;
-
-function readSwitches() {
-  if (switchCache) return switchCache;
-  switchCache = {};
-  try {
-    const file = path.join(__dirname, '..', '..', 'config', 'system.yaml');
-    const doc = yaml.load(fs.readFileSync(file, 'utf8')) || {};
-    if (doc.hookup && typeof doc.hookup === 'object') switchCache = { ...doc.hookup };
-  } catch (err) {
-    console.warn(`[DataQuality] could not read hookup switches (${err.message}); all enabled`);
-  }
-  return switchCache;
-}
-
 function switchValue(key) {
-  const env = process.env[`MIDAS_HOOKUP_${key.toUpperCase()}`];
-  if (env !== undefined && env !== '') return String(env).toLowerCase() !== 'false';
-  const v = readSwitches()[key];
-  return v === undefined ? true : String(v).toLowerCase() !== 'false';
+  return require('../core/hookup').isEnabled(key);
 }
 
 /**
@@ -99,11 +76,17 @@ function isEnabled(step) {
 
 // ═══════════════════════════════════════════════════════════════════════════
 // CAUSES AND ALERTS - one adapter each
-// Causes: through triage/enforcer today. After H1 merges, global detectors
-// go through safety/trading-mode-policy.applyPolicy() instead (H1.5).
+// Causes: through the trading-mode policy (H1.5); config/trading-mode-policy.yaml
+// decides alert or reduce_only per detector, the registry decides scope.
 // Alerts: event log + console today. After H4 merges, route to
 // notifications/index.
 // ═══════════════════════════════════════════════════════════════════════════
+
+// Feed death is the policy's stale_market_data detector. Raised with its own
+// resource so clearing it never clears a stale_market_data raised elsewhere
+// (the H1 watchdog).
+const FEED_CAUSE = 'stale_market_data';
+const FEED_RESOURCE = 'bar-feed';
 
 const adapters = {
   raiseCause: defaultRaiseCause,
@@ -138,8 +121,8 @@ function defaultSleep(ms) {
 }
 
 function defaultRaiseCause(causeKey, { resource = null, detail = null } = {}) {
-  const enforcer = require('../triage/enforcer');
-  return enforcer.raiseModeCause(causeKey, { resource, detail, sourceModule: 'data-quality' });
+  const policy = require('../safety/trading-mode-policy');
+  return policy.applyPolicy({ detectorId: causeKey, detail, resource, sourceModule: 'data-quality' });
 }
 
 function defaultClearCause(causeKey, { resource = null, reason }) {
@@ -208,7 +191,9 @@ function wire(options = {}) {
 
   if (isEnabled('staleness')) {
     staleness.init({
-      raiseCause: ({ causeId, detail }) => raiseCause(causeId, { detail }),
+      raiseCause: ({ causeId, detail }) => (causeId === 'feed_death'
+        ? raiseCause(FEED_CAUSE, { resource: FEED_RESOURCE, detail })
+        : raiseCause(causeId, { detail })),
       sendAlert
     });
     barEvents.onBar(onBar);
@@ -268,7 +253,6 @@ function reset() {
   barEvents.offBar(onBar);
   staleness.reset();
   wired = false;
-  switchCache = null;
   adapters.raiseCause = defaultRaiseCause;
   adapters.clearCause = defaultClearCause;
   adapters.sendAlert = defaultSendAlert;
@@ -318,7 +302,7 @@ function marketState(timestamp, symbol = DEFAULT_CALENDAR_SYMBOL) {
  * The stale_data_check task (every minute, 13-21 UTC weekdays).
  *
  * During the regular session:
- *   - every tracked symbol stale  -> feed death: reduce_only (feed_death) + alert
+ *   - every tracked symbol stale  -> feed death: stale_market_data (reduce_only) + alert
  *   - some symbols stale, feed alive -> those symbols halted: symbol_halted
  *     for each, the others keep trading
  *   - bars return -> causes this module raised are cleared
@@ -352,7 +336,7 @@ function staleDataCheck(context = {}) {
 
   if (result.isFeedDead) {
     if (!feedDeathActive) {
-      staleness.detectFeedDeath(); // raises feed_death (reduce_only) and alerts
+      staleness.detectFeedDeath(); // raises stale_market_data (reduce_only) and alerts
       feedDeathActive = true;
       eventLog.logEvent('stale_data_detected', 'data-quality', {
         timestamp, kind: 'feed_death', symbols: result.staleSymbols.map(s => s.symbol)
@@ -363,7 +347,7 @@ function staleDataCheck(context = {}) {
 
   // Feed is alive
   if (feedDeathActive) {
-    clearCause('feed_death', { reason: 'bars arriving again' });
+    clearCause(FEED_CAUSE, { resource: FEED_RESOURCE, reason: 'bars arriving again' });
     feedDeathActive = false;
     out.feedRecovered = true;
     sendAlert({ severity: 'info', alertKey: 'staleness:feed_recovered', message: 'Market data feed recovered' });

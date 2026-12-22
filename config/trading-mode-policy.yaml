@@ -33,6 +33,15 @@ detectors:
   # Hookup Plan H1.8: disk at or below 5% free where the database or logs live
   disk_space_critical: reduce_only
 
+  # Data quality (Hookup Plan H5): a strategy never acts on stale, missing or
+  # adjusted bars. Symbol-scoped in the registry. Feed death uses
+  # stale_market_data above.
+  symbol_halted: reduce_only          # H5.1 one symbol silent while the feed is alive
+  market_data_gap: reduce_only        # H5.2 missing bars until repaired
+  bar_correction: reduce_only         # H5.3 a bar a strategy used was corrected
+  adjustment_divergence: reduce_only  # H5.3 split-like change in history
+  restart_loop: reduce_only           # H5.2 backfill restart-loop guard
+
   # === All others default to alert ===
   # Uncomment to override the default
 

@@ -7,7 +7,7 @@
  * stale_data_check scheduler handler decides. Temp database with all
  * migrations, Bell with the real IBKR session provider (default hours).
  *
- *   - a frozen feed (no bars for any symbol) -> feed_death, reduce_only
+ *   - a frozen feed (no bars for any symbol) -> stale_market_data, reduce_only
  *   - one symbol silent while others update -> symbol_halted for it only
  *   - bars return -> causes cleared
  *   - outside the regular session -> nothing judged
@@ -39,6 +39,9 @@ const MIN = 60 * 1000;
 function activeCauses(key) {
   return db.query('SELECT cause_key, resource, mode FROM mode_causes WHERE cause_key = ? AND cleared_at IS NULL', [key]);
 }
+
+// Feed death is raised as the policy's stale_market_data detector
+const FEED = 'stale_market_data';
 
 let reqIds = {};
 
@@ -90,7 +93,7 @@ describe('H5.1 staleness wiring', () => {
     assert.ok(require('../../src/data/staleness').getSymbolStatus('SPY'));
   });
 
-  it('frozen feed: feed_death raised, reduce_only, entries blocked; cleared when bars return', async () => {
+  it('frozen feed: stale_market_data raised through the policy, reduce_only, entries blocked; cleared when bars return', async () => {
     bar('SPY', T0 - MIN);
     bar('QQQ', T0 - MIN);
 
@@ -102,7 +105,8 @@ describe('H5.1 staleness wiring', () => {
     clock.advanceTestTime(3 * MIN); // nothing arrives
     r = await health.staleDataCheck({ timestamp: clock.now() });
     assert.strictEqual(r.feedDead, true);
-    assert.strictEqual(activeCauses('feed_death').length, 1);
+    assert.strictEqual(activeCauses(FEED).length, 1);
+    assert.strictEqual(activeCauses(FEED)[0].resource, 'bar-feed');
     assert.strictEqual(tradingModes.getCurrentMode(), 'reduce_only');
     assert.strictEqual(tradingModes.isActionAllowed('open').allowed, false);
     assert.strictEqual(tradingModes.isActionAllowed('close').allowed, true);
@@ -111,13 +115,13 @@ describe('H5.1 staleness wiring', () => {
 
     // a second check does not raise again
     await health.staleDataCheck({ timestamp: clock.now() });
-    assert.strictEqual(db.queryOne("SELECT COUNT(*) AS n FROM mode_causes WHERE cause_key = 'feed_death'").n, 1);
+    assert.strictEqual(db.queryOne("SELECT COUNT(*) AS n FROM mode_causes WHERE cause_key = 'stale_market_data'").n, 1);
 
     bar('SPY', clock.now() - MIN);
     bar('QQQ', clock.now() - MIN);
     r = await health.staleDataCheck({ timestamp: clock.now() });
     assert.strictEqual(r.feedRecovered, true);
-    assert.strictEqual(activeCauses('feed_death').length, 0);
+    assert.strictEqual(activeCauses(FEED).length, 0);
     assert.strictEqual(tradingModes.getCurrentMode(), 'normal');
   });
 
@@ -131,7 +135,7 @@ describe('H5.1 staleness wiring', () => {
     const r = await health.staleDataCheck({ timestamp: clock.now() });
     assert.strictEqual(r.feedDead, false);
     assert.deepStrictEqual(r.halted, ['QQQ']);
-    assert.strictEqual(activeCauses('feed_death').length, 0);
+    assert.strictEqual(activeCauses(FEED).length, 0);
     const halted = activeCauses('symbol_halted');
     assert.strictEqual(halted.length, 1);
     assert.strictEqual(halted[0].resource, 'QQQ');
@@ -147,12 +151,25 @@ describe('H5.1 staleness wiring', () => {
     clock.setTestTime(Date.UTC(2026, 11, 22, 22, 0, 0)); // 17:00 New York
     const r = await health.staleDataCheck({ timestamp: clock.now() });
     assert.strictEqual(r.checked, false);
-    assert.strictEqual(activeCauses('feed_death').length, 0);
+    assert.strictEqual(activeCauses(FEED).length, 0);
 
     clock.setTestTime(Date.UTC(2026, 11, 22, 14, 31, 0)); // 09:31, inside the opening grace
     const r2 = await health.staleDataCheck({ timestamp: clock.now() });
     assert.strictEqual(r2.checked, false);
     assert.strictEqual(r2.reason, 'opening_grace');
+  });
+
+  it('a stale_market_data raised elsewhere (watchdog) is not cleared by feed recovery', async () => {
+    require('../../src/triage/enforcer').raiseModeCause(FEED, { detail: 'watchdog' });
+    bar('SPY', T0 - MIN);
+    bar('QQQ', T0 - MIN);
+    clock.advanceTestTime(3 * MIN);
+    await health.staleDataCheck({ timestamp: clock.now() });
+    bar('SPY', clock.now() - MIN);
+    bar('QQQ', clock.now() - MIN);
+    const r = await health.staleDataCheck({ timestamp: clock.now() });
+    assert.strictEqual(r.feedRecovered, true);
+    assert.deepStrictEqual(activeCauses(FEED).map(c => c.resource), [null]);
   });
 
   it('h5_staleness switched off: the pre-H5 check runs instead (no cause)', async () => {
@@ -163,7 +180,7 @@ describe('H5.1 staleness wiring', () => {
     clock.advanceTestTime(10 * MIN);
     const r = await health.staleDataCheck({ timestamp: clock.now() });
     assert.strictEqual(r, undefined); // legacy handler returns nothing
-    assert.strictEqual(activeCauses('feed_death').length, 0);
+    assert.strictEqual(activeCauses(FEED).length, 0);
     delete process.env.MIDAS_HOOKUP_H5_STALENESS;
   });
 });
