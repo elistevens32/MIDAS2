@@ -170,6 +170,10 @@ async function startup(options = {}) {
         // Get adapter (creates supervisor on demand)
         const adapter = adapterRegistry.getAdapter(account.id);
 
+        // IBKR 1100/1101/1102 and reconnects: trading mode, re-subscribe,
+        // reconcile (Hookup Plan H0.2)
+        require('../broker/connectivity-events').wireConnectivityEvents(account.id, adapter.supervisor);
+
         // Connect (non-blocking - supervisor handles reconnection)
         const connectPromise = adapter.connect().catch(err => {
           console.warn(`[STARTUP] ${account.id} initial connect failed, will retry:`, err.message);

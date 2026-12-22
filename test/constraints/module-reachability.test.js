@@ -33,6 +33,7 @@ const WIRED = [
   'broker/adapter-registry',
   'broker/connection-manager',
   'broker/connection-supervisor',
+  'broker/connectivity-events', // H0.2
   'broker/constants',
   'broker/event-dispatcher',
   'broker/farm-health',
@@ -56,6 +57,7 @@ const WIRED = [
   'core/config',
   'core/db',
   'core/event-log',
+  'core/hookup', // H0.2: hookup.<phase> switches
   'core/logger',
   'core/resource-registry',
   'core/state-store',

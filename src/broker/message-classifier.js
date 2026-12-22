@@ -79,7 +79,11 @@ const Action = {
   RETRY: 'retry',
   BACKOFF: 'backoff',
   REDUCE_ONLY: 'reduce_only',
-  FLATTEN: 'flatten'
+  FLATTEN: 'flatten',
+  // IBKR <-> Gateway link came back (H0.2): 1101 lost the data subscriptions,
+  // 1102 kept them. Acted on by src/broker/connectivity-events.js.
+  RESUBSCRIBE: 'resubscribe',
+  RESUME: 'resume'
 };
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -97,9 +101,12 @@ const ERROR_CODE_MAP = {
   // ─────────────────────────────────────────────────────────────────────────
   // Connection Messages (1100-1102, 2100s)
   // ─────────────────────────────────────────────────────────────────────────
-  1100: { class: MessageClass.CONNECTION_LOST, action: Action.RECONNECT, description: 'Connectivity between IB and TWS has been lost' },
-  1101: { class: MessageClass.CONNECTION_RESTORED, action: Action.LOG_INFO, description: 'Connectivity between IB and TWS has been restored - data lost' },
-  1102: { class: MessageClass.CONNECTION_RESTORED, action: Action.LOG_INFO, description: 'Connectivity between IB and TWS has been restored - data maintained' },
+  // 1100-1102 are about the link between IBKR's servers and Gateway; the API
+  // socket to Gateway stays up, so the response is a trading-mode change, not
+  // a socket reconnect (src/broker/connectivity-events.js, Hookup Plan H0.2).
+  1100: { class: MessageClass.CONNECTION_LOST, action: Action.REDUCE_ONLY, description: 'Connectivity between IB and TWS has been lost' },
+  1101: { class: MessageClass.CONNECTION_RESTORED, action: Action.RESUBSCRIBE, description: 'Connectivity between IB and TWS has been restored - data lost' },
+  1102: { class: MessageClass.CONNECTION_RESTORED, action: Action.RESUME, description: 'Connectivity between IB and TWS has been restored - data maintained' },
 
   // ─────────────────────────────────────────────────────────────────────────
   // Data Farm Messages (2104, 2106, 2107, 2108, 2158)

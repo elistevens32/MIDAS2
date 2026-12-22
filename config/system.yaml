@@ -38,6 +38,12 @@ durability:
   # Maximum time between flushes (milliseconds)
   flushIntervalMs: 5000
 
+# Hookup Plan V2 (docs/HOOKUP_PLAN_V2.md): one switch per phase, so a
+# misbehaving hookup can be cut out without a code change. Restart to apply.
+hookup:
+  # H0: act on IBKR 1100/1101/1102 (reduce_only, re-subscribe, reconcile)
+  h0: true
+
 strategyState:
   # Maximum size of strategy state JSON (bytes) - 64KB limit enforced in code
   maxSizeBytes: 65536

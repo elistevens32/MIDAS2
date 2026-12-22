@@ -26,7 +26,7 @@ describe('MessageClassifier', () => {
 
       assert.strictEqual(result.code, 1100);
       assert.strictEqual(result.class, MessageClass.CONNECTION_LOST);
-      assert.strictEqual(result.action, Action.RECONNECT);
+      assert.strictEqual(result.action, Action.REDUCE_ONLY);
       assert.strictEqual(result.known, true);
     });
 
@@ -34,14 +34,14 @@ describe('MessageClassifier', () => {
       const result = classify(1101, 'Connectivity restored - data lost');
 
       assert.strictEqual(result.class, MessageClass.CONNECTION_RESTORED);
-      assert.strictEqual(result.action, Action.LOG_INFO);
+      assert.strictEqual(result.action, Action.RESUBSCRIBE);
     });
 
     it('classifies connection restored with data maintained (1102)', () => {
       const result = classify(1102, 'Connectivity restored - data maintained');
 
       assert.strictEqual(result.class, MessageClass.CONNECTION_RESTORED);
-      assert.strictEqual(result.action, Action.LOG_INFO);
+      assert.strictEqual(result.action, Action.RESUME);
     });
 
     it('classifies farm OK (2104)', () => {
@@ -179,7 +179,7 @@ describe('MessageClassifier', () => {
 
   describe('requiresAction', () => {
     it('returns true for codes requiring action', () => {
-      assert.strictEqual(requiresAction(1100), true); // RECONNECT
+      assert.strictEqual(requiresAction(1100), true); // REDUCE_ONLY
       assert.strictEqual(requiresAction(505), true);  // ALERT
     });
 

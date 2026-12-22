@@ -107,6 +107,13 @@
         }
       }
     },
+    "hookup": {
+      "type": "object",
+      "description": "Hookup Plan V2 switches, one per phase (docs/HOOKUP_PLAN_V2.md)",
+      "properties": {
+        "h0": { "type": "boolean", "default": true, "description": "H0: act on IBKR connectivity messages 1100/1101/1102" }
+      }
+    },
     "strategyState": {
       "type": "object",
       "description": "Strategy state storage limits",
