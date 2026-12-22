@@ -118,12 +118,37 @@ function registerBuiltinCommands() {
     handler: handleKillSwitch
   });
 
-  // /mode - Set trading mode (USES SHARED CONTROL SERVICE)
+  // /mode - Show the trading mode; /mode reduce_only|normal sets or clears an
+  // operator halt (H4.3). Never switches paper/live: that is not a Telegram action.
   register({
     name: 'mode',
-    description: 'Set trading mode (live/paper/disabled)',
-    destructive: true,
+    description: 'Show trading mode; /mode reduce_only or /mode normal',
+    destructive: false,
     handler: handleMode
+  });
+
+  // /halt - no new entries (reduce_only), exits still allowed (H4.3)
+  register({
+    name: 'halt',
+    description: 'Stop new entries (reduce_only); exits still allowed',
+    destructive: true,
+    handler: handleHalt
+  });
+
+  // /flatten - kill switch: cancel orders and flatten positions (H4.3)
+  register({
+    name: 'flatten',
+    description: 'Kill switch: cancel all orders and flatten all positions',
+    destructive: true,
+    handler: handleKillSwitch
+  });
+
+  // /ack - acknowledge an alert so it is not escalated again (H4.3)
+  register({
+    name: 'ack',
+    description: 'Acknowledge alerts (stops escalation); /ack <key> for one',
+    destructive: false,
+    handler: handleAck
   });
 
   // /enable - Enable instance (USES SHARED CONTROL SERVICE)
@@ -402,8 +427,11 @@ async function handleStatus(chatId, args, context) {
     Object.assign(status, await context.getStatus());
   }
 
+  // H4.3: the wiring supplies mode, connection, probe and outbox lines
+  const extra = context.statusText ? `\n\n${await context.statusText()}` : '';
+
   return {
-    response: `📊 System Status\n\nUptime: ${Math.floor(status.uptime)}s\nCommands: ${status.commandsProcessed}\nTimestamp: ${clock.toDate(status.timestamp).toISOString()}`,
+    response: `📊 System Status\n\nUptime: ${Math.floor(status.uptime)}s\nCommands: ${status.commandsProcessed}\nTimestamp: ${clock.toDate(status.timestamp).toISOString()}${extra}`,
     data: status
   };
 }
@@ -461,39 +489,79 @@ async function handleKillSwitch(chatId, args, context) {
   }
 }
 
+// ─── H4.3: mode, halt, acknowledge ──────────────────────────────────────────
+
+const OPERATOR_CAUSE = 'operator_halt';
+
+function modeSummary() {
+  const tradingModes = require('../safety/trading-modes');
+  const mode = tradingModes.getCurrentMode();
+  const causes = tradingModes.getActiveCauses();
+  const lines = causes.slice(0, 8).map(c => `• ${c.mode}: ${c.causeKey || c.cause_key}${c.resource ? ` (${c.resource})` : ''}`);
+  if (causes.length > 8) lines.push(`… and ${causes.length - 8} more`);
+  return { mode, causes, text: `Mode: ${mode}${lines.length ? `\n${lines.join('\n')}` : ''}` };
+}
+
 /**
- * /mode - Set trading mode (USES SHARED CONTROL SERVICE)
+ * /mode            - show the mode and its causes
+ * /mode reduce_only - same as /halt (asks for /confirm)
+ * /mode normal      - clear the operator halt (asks for /confirm); causes raised
+ *                     by detectors stay until their own condition clears
  */
 async function handleMode(chatId, args, context) {
-  if (args.length === 0) {
-    const ctrl = getControlService();
-    const state = ctrl.getCurrentState();
+  const want = (args[0] || '').toLowerCase();
+  if (!want) {
+    const m = modeSummary();
+    return { response: `📊 ${m.text}\n\nUsage: /mode reduce_only | /mode normal`, data: { mode: m.mode } };
+  }
+  if (want === 'reduce_only' || want === 'halt') {
+    if (!context.confirmed) return requestConfirmation(chatId, 'halt', [], commands.get('halt'));
+    return handleHalt(chatId, [], context);
+  }
+  if (want === 'normal') {
+    if (!context.confirmed) {
+      return requestConfirmation(chatId, 'mode', ['normal'], { description: 'Clear the operator halt (detector causes stay)' });
+    }
+    const enforcer = require('../triage/enforcer');
+    const r = enforcer.clearModeCause(OPERATOR_CAUSE, { clearedBy: `telegram:chat:${chatId}`, reason: 'Telegram /mode normal' });
+    const m = modeSummary();
     return {
-      response: `📊 Current mode: ${state.tradingMode}\n\nUsage: /mode <live|paper|disabled>`,
-      data: { mode: state.tradingMode }
+      response: r.wasCleared ? `✅ Operator halt cleared. ${m.text}` : `ℹ️ No operator halt was active. ${m.text}`,
+      data: { cleared: r.wasCleared, mode: m.mode }
     };
   }
-
-  const newMode = args[0].toLowerCase();
-  if (!['live', 'paper', 'disabled'].includes(newMode)) {
-    return {
-      response: '❌ Invalid mode. Use: live, paper, or disabled',
-      data: { error: 'invalid_mode' }
-    };
-  }
-
-  const ctrl = getControlService();
-  const result = ctrl.changeMode({
-    source: ctrl.CONTROL_SOURCE.TELEGRAM,
-    user: `chat:${chatId}`,
-    newMode,
-    reason: 'Telegram command'
-  });
-
   return {
-    response: `✅ Mode changed: ${result.previousMode} → ${result.newMode}`,
-    data: result
+    response: '❌ Use /mode, /mode reduce_only or /mode normal. Paper/live is never switched from Telegram.',
+    data: { error: 'invalid_mode' }
   };
+}
+
+/**
+ * /halt - raise the operator_halt cause: reduce_only (no new entries).
+ */
+async function handleHalt(chatId, args, context) {
+  const enforcer = require('../triage/enforcer');
+  const reason = args.length ? args.join(' ') : 'Telegram /halt';
+  enforcer.raiseModeCause(OPERATOR_CAUSE, {
+    detail: `${reason} (chat ${chatId})`,
+    clearCondition: 'Telegram /mode normal, or clear on the Health Dashboard',
+    sourceModule: 'notifications/commands'
+  });
+  const m = modeSummary();
+  return { response: `🛑 New entries halted. ${m.text}\nUndo with /mode normal.`, data: { mode: m.mode } };
+}
+
+/**
+ * /ack [key] - acknowledge critical alerts so they are not re-sent.
+ */
+async function handleAck(chatId, args, context) {
+  const router = require('./router');
+  if (args[0]) {
+    const found = router.acknowledge(args[0]);
+    return { response: found ? `✅ Acknowledged ${args[0]}` : `ℹ️ No open alert ${args[0]}`, data: { acknowledged: found ? 1 : 0 } };
+  }
+  const n = typeof router.acknowledgeAll === 'function' ? router.acknowledgeAll() : 0;
+  return { response: `✅ Acknowledged ${n} alert(s)`, data: { acknowledged: n } };
 }
 
 /**

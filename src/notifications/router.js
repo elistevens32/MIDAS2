@@ -267,6 +267,22 @@ function acknowledge(alertKey) {
 }
 
 /**
+ * Acknowledge every tracked critical alert (Telegram /ack).
+ *
+ * @returns {number} how many were newly acknowledged
+ */
+function acknowledgeAll() {
+  let n = 0;
+  for (const tracking of escalationTracking.values()) {
+    if (!tracking.acknowledged) {
+      tracking.acknowledged = true;
+      n++;
+    }
+  }
+  return n;
+}
+
+/**
  * Check and process escalations.
  * Should be called periodically (e.g., every minute).
  *
@@ -381,6 +397,7 @@ module.exports = {
   route,
   isQuietHours,
   acknowledge,
+  acknowledgeAll,
   processEscalations,
   getEscalationStatus,
   clearEscalation,

@@ -86,7 +86,7 @@ async function send(message) {
   stats.sent++;
 
   const payload = JSON.stringify({
-    chat_id: config.chatId,
+    chat_id: message.chatId || config.chatId,
     text: message.text,
     parse_mode: message.parseMode || config.parseMode
   });
@@ -213,6 +213,98 @@ async function healthCheck() {
   });
 }
 
+// ─── Incoming commands (H4.3): long-poll getUpdates ─────────────────────────
+
+let poller = null;
+
+/**
+ * Call a Bot API method. Resolves {ok, result, description}; never rejects.
+ * @param {Function} [deps.request] - test override: (method, body) => Promise
+ */
+function apiCall(method, body, timeoutMs) {
+  return new Promise((resolve) => {
+    const payload = JSON.stringify(body || {});
+    const req = https.request({
+      hostname: 'api.telegram.org',
+      port: 443,
+      path: `/bot${config.botToken}/${method}`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) },
+      timeout: timeoutMs || config.apiTimeout
+    }, (res) => {
+      let data = '';
+      res.on('data', chunk => { data += chunk; });
+      res.on('end', () => {
+        try { resolve(JSON.parse(data)); } catch (e) { resolve({ ok: false, description: 'parse error' }); }
+      });
+    });
+    req.on('error', (err) => resolve({ ok: false, description: err.message }));
+    req.on('timeout', () => { req.destroy(); resolve({ ok: false, description: 'timeout' }); });
+    req.write(payload);
+    req.end();
+  });
+}
+
+/**
+ * Start reading commands sent to the bot. Each text message is passed to
+ * onMessage({chatId, text, from}); its returned string (if any) is sent back
+ * to that chat. Unauthorized chats are filtered by the caller (commands.js).
+ *
+ * @param {object} options
+ * @param {Function} options.onMessage - async ({chatId, text}) => string|null
+ * @param {Function} [options.request] - test override for apiCall
+ * @param {number} [options.pollTimeoutSec] - long-poll timeout (default 25)
+ * @param {number} [options.errorDelayMs] - wait after a failed poll (default 5000)
+ */
+function startPolling(options) {
+  if (poller) return poller;
+  const request = options.request || apiCall;
+  const pollTimeoutSec = options.pollTimeoutSec ?? 25;
+  const errorDelayMs = options.errorDelayMs ?? 5000;
+  const state = { running: true, offset: 0, polls: 0, lastError: null };
+
+  async function loop() {
+    // Skip anything sent while MIDAS was down: a stale /flatten must not run.
+    const first = await request('getUpdates', { offset: -1, timeout: 0 }, 10000);
+    if (first.ok && first.result && first.result.length) state.offset = first.result[first.result.length - 1].update_id + 1;
+
+    while (state.running) {
+      const r = await request('getUpdates', { offset: state.offset, timeout: pollTimeoutSec, allowed_updates: ['message'] },
+        (pollTimeoutSec + 10) * 1000);
+      state.polls++;
+      if (!state.running) break;
+      if (!r.ok) {
+        state.lastError = r.description || 'error';
+        await new Promise(res => { const t = setTimeout(res, errorDelayMs); if (t.unref) t.unref(); });
+        continue;
+      }
+      for (const update of r.result || []) {
+        state.offset = update.update_id + 1;
+        const msg = update.message;
+        if (!msg || typeof msg.text !== 'string' || !msg.chat) continue;
+        try {
+          const reply = await options.onMessage({ chatId: msg.chat.id, text: msg.text.trim(), from: msg.from && msg.from.id });
+          if (reply) await request('sendMessage', { chat_id: msg.chat.id, text: String(reply).slice(0, 4000) });
+        } catch (err) {
+          state.lastError = err.message;
+        }
+      }
+    }
+  }
+
+  poller = { state, done: loop().catch(err => { state.lastError = err.message; }) };
+  return poller;
+}
+
+function stopPolling() {
+  if (poller) poller.state.running = false;
+  poller = null;
+}
+
+function getPollerStatus() {
+  return poller ? { running: poller.state.running, polls: poller.state.polls, lastError: poller.state.lastError } : { running: false };
+}
+
 /**
  * Create a channel object for the channel registry.
  *
@@ -259,6 +351,7 @@ function getStats() {
  * Reset state (for testing).
  */
 function reset() {
+  stopPolling();
   config = {
     botToken: null,
     chatId: null,
@@ -287,6 +380,9 @@ module.exports = {
   send,
   healthCheck,
   createChannel,
+  startPolling,
+  stopPolling,
+  getPollerStatus,
   formatAlert,
   escapeHtml,
   getStats,

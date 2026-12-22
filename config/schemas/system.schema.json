@@ -112,7 +112,14 @@
       "description": "Hookup Plan V2 switches, one per phase (docs/HOOKUP_PLAN_V2.md)",
       "properties": {
         "h0": { "type": "boolean", "default": true, "description": "H0: act on IBKR connectivity messages 1100/1101/1102" },
-        "h4": { "type": "boolean", "default": true, "description": "H4: alerts and connection visibility" }
+        "h4": { "type": "boolean", "default": true, "description": "H4: alerts and connection visibility" },
+        "h4_notifications": { "type": "boolean", "default": true },
+        "h4_alert_policy": { "type": "boolean", "default": true },
+        "h4_commands": { "type": "boolean", "default": true },
+        "h4_healthchecks": { "type": "boolean", "default": true },
+        "h4_probe": { "type": "boolean", "default": true },
+        "h4_clock_drift": { "type": "boolean", "default": true },
+        "h4_request_tracker": { "type": "boolean", "default": true }
       }
     },
     "strategyState": {

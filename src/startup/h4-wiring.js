@@ -26,6 +26,14 @@ function isEnabled() {
 }
 
 /**
+ * Is one H4 step on? `hookup.h4: false` switches off every step; each step
+ * also has its own flat key (h4_notifications, h4_alert_policy, ...).
+ */
+function stepEnabled(step) {
+  return isEnabled() && hookup.isEnabled(`h4_${step}`);
+}
+
+/**
  * Start H4 services that do not need a broker connection.
  *
  * @param {object} [options]
@@ -43,8 +51,13 @@ function start(options = {}) {
   settings = options.settings || settingsLoader.load();
   const db = options.db || require('../core/db').getDb();
 
-  // H4.1: notifications on
+  // H4.1: notifications on. With h4_notifications off, alert() only logs.
   const notifications = require('../notifications');
+  if (!stepEnabled('notifications')) {
+    console.log('[H4] Notifications off (hookup.h4_notifications=false); alerts are logged only');
+    started = true;
+    return true;
+  }
   notifications.init({
     db,
     config: {
@@ -57,11 +70,68 @@ function start(options = {}) {
     }
   });
   notifications.start();
+
+  // H4.3: Telegram commands (/status /mode /halt /flatten /ack)
+  if (stepEnabled('commands') && settings.commands.enabled && !options.noPolling) {
+    startCommands();
+  }
+
   const summary = settingsLoader.describe(settings);
   console.log(`[H4] Notifications started: Telegram ${summary.telegram}; commands ${summary.commands}; Healthchecks.io ${summary.healthchecks}`);
 
   started = true;
   return true;
+}
+
+/**
+ * Status lines for Telegram /status (and the log).
+ */
+function statusText() {
+  const lines = [];
+  try {
+    const tradingModes = require('../safety/trading-modes');
+    const causes = tradingModes.getActiveCauses();
+    lines.push(`Mode: ${tradingModes.getCurrentMode()}${causes.length ? ` (${causes.map(c => c.cause_key).join(', ')})` : ''}`);
+  } catch (e) { lines.push('Mode: unknown'); }
+  const mask = (id) => { try { return require('../broker/paper-guard').maskAccountId(id); } catch (e) { return id; } };
+  for (const [accountId, sup] of supervisors) {
+    const ready = sup.isReady && sup.isReady();
+    lines.push(`IBKR ${mask(accountId)}: ${ready ? 'connected' : 'NOT connected'}`);
+  }
+  try {
+    const probe = require('../broker/gateway-probe');
+    for (const p of probe.getLatest()) {
+      lines.push(`Probe ${mask(p.account_id)}: ${p.outcome}, ${Math.round((Date.now() - p.probed_at) / 60000)} min ago`);
+    }
+  } catch (e) { /* probe not available */ }
+  try {
+    const launcher = require('../broker/gateway-launcher').getStatus();
+    lines.push(`Gateway launcher: ${launcher.state}`);
+  } catch (e) { /* ignore */ }
+  try {
+    lines.push(`Alerts waiting: ${require('../notifications').outbox.getPendingCount()}`);
+  } catch (e) { /* ignore */ }
+  return lines.join('\n');
+}
+
+function startCommands(deps = {}) {
+  const commands = require('../notifications/commands');
+  const telegram = require('../notifications/telegram');
+  commands.init({ allowedChatIds: settings.commands.allowedChatIds });
+  return telegram.startPolling({
+    request: deps.request,
+    pollTimeoutSec: deps.pollTimeoutSec,
+    errorDelayMs: deps.errorDelayMs,
+    onMessage: async ({ chatId, text }) => {
+      const r = await commands.process({ chatId, text }, { statusText });
+      if (r.unauthorized) {
+        console.warn(`[H4] Telegram command from a chat that is not allowed was ignored: ${String(text).slice(0, 40)}`);
+        return null;
+      }
+      if (r.response) return r.response;
+      return r.error ? `❌ ${r.error}. Try /help` : null;
+    }
+  });
 }
 
 /**
@@ -76,9 +146,9 @@ function attachSupervisors(connections) {
     if (!supervisor || supervisors.has(accountId)) continue;
     supervisors.set(accountId, supervisor);
     // H4.2 / H4.6: alert policy, restart-window classification, connection_status
-    connectionAlerts().attach(accountId, supervisor);
+    if (stepEnabled('alert_policy')) connectionAlerts().attach(accountId, supervisor);
   }
-  connectionAlerts().start();
+  if (stepEnabled('alert_policy')) connectionAlerts().start();
 }
 
 function connectionAlerts() {
@@ -92,6 +162,7 @@ function stop() {
   if (!started) return;
   try {
     connectionAlerts().reset();
+    require('../notifications/telegram').stopPolling();
     require('../notifications').stop();
   } catch (err) {
     console.error('[H4] stop error:', err.message);
@@ -120,11 +191,14 @@ function _reset() {
 
 module.exports = {
   isEnabled,
+  stepEnabled,
   start,
   attachSupervisors,
   stop,
   getSupervisors,
   getSettings,
   isStarted,
+  startCommands,
+  statusText,
   _reset
 };
