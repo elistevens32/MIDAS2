@@ -58,6 +58,7 @@ hookup:
   h2: true
   h2_state_machine: true       # H2.1 order status changes only through orders/state-machine
   h2_pacer: true               # H2.2 order groups go out through orders/pacer (exits first, rate window)
+  h2_fills: true               # H2.3 partial fills resize the stop/target at IBKR; commissions via orders/commission
   # Load EVERY task in config/scheduled-tasks.yaml (session_open, backups,
   # reports, Gateway restart handling...). Off until Eli decides: before H1
   # nothing loaded the file and no recurring task ever ran.

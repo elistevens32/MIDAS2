@@ -225,6 +225,26 @@ class OrderGateway {
   }
 
   /**
+   * Modify a working order: IBKR placeOrder with the same order id. Same
+   * guards as placing (a modification of an entry is an entry).
+   *
+   * @param {Object} o - Full order as for placeGroup, with brokerOrderId
+   * @param {Object} [opts]
+   * @param {number} [opts.parentBrokerOrderId] - for a bracket child
+   */
+  modifyOrder(o, { parentBrokerOrderId } = {}) {
+    if (!Number.isInteger(o.brokerOrderId)) throw new Error(`modifyOrder: ${o.clientOrderId} has no brokerOrderId`);
+    const api = this._assertCanPlace(o);
+    const ibOrder = toIbOrder(o, {
+      account: this.accountId,
+      transmit: true,
+      parentId: parentBrokerOrderId != null ? parentBrokerOrderId : undefined
+    });
+    api.placeOrder(o.brokerOrderId, toIbContract(o), ibOrder);
+    return { clientOrderId: o.clientOrderId, brokerOrderId: o.brokerOrderId };
+  }
+
+  /**
    * Cancel one order. Not blocked by MIDAS_NO_TRADE (reduces risk);
    * still paper-only.
    */

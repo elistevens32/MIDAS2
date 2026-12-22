@@ -22,13 +22,24 @@ const clock = require('../core/clock');
  * @param {Object} report - Commission report
  * @returns {Object} Handle result
  */
+/**
+ * IBKR sends Double.MAX_VALUE (1.797e308) for "not set" in commission and
+ * realizedPNL. Anything that is not a plausible amount is null.
+ */
+function ibAmountCents(value) {
+  if (value == null) return null;
+  const n = Number(value);
+  if (!Number.isFinite(n) || Math.abs(n) >= 1e9) return null;
+  return Math.round(n * 100);
+}
+
 function handleCommissionReport(report) {
   const now = clock.now();
 
-  // Find the fill by execution ID
-  const fill = db.queryOne(`
-    SELECT * FROM fills WHERE execution_id = ?
-  `, [report.execId]);
+  // Find the fill by execution ID (and account, when the caller knows it)
+  const fill = report.accountId
+    ? db.queryOne('SELECT * FROM fills WHERE execution_id = ? AND account_id = ?', [report.execId, report.accountId])
+    : db.queryOne('SELECT * FROM fills WHERE execution_id = ?', [report.execId]);
 
   if (!fill) {
     // Commission for unknown fill - log but don't fail
@@ -44,9 +55,9 @@ function handleCommissionReport(report) {
   if (fill.commission_cents !== null) {
     // Already have commission - check if same value
     const existingCommission = fill.commission_cents;
-    const reportedCommission = Math.round(report.commission * 100);
+    const reportedCommission = ibAmountCents(report.commission);
 
-    if (existingCommission !== reportedCommission) {
+    if (reportedCommission !== null && existingCommission !== reportedCommission) {
       // Different commission - log discrepancy
       logCommissionDiscrepancy(fill, existingCommission, reportedCommission);
     }
@@ -58,21 +69,24 @@ function handleCommissionReport(report) {
     };
   }
 
-  // Update fill with commission
-  const commissionCents = Math.round(report.commission * 100);
+  // Update fill with commission. @stoqey/ib names it realizedPNL.
+  const commissionCents = ibAmountCents(report.commission);
+  const realizedPnLCents = ibAmountCents(
+    report.realizedPNL !== undefined ? report.realizedPNL : report.realizedPnL);
 
   db.run(`
     UPDATE fills
     SET commission_cents = ?,
         commission_currency = ?,
         realized_pnl_cents = ?,
-        pnl_cents_provisional = 0
-    WHERE execution_id = ?
+        pnl_cents_provisional = ?
+    WHERE id = ?
   `, [
     commissionCents,
     report.currency || 'USD',
-    report.realizedPnL ? Math.round(report.realizedPnL * 100) : null,
-    report.execId
+    realizedPnLCents,
+    commissionCents === null ? 1 : 0, // no amount yet: P&L stays provisional
+    fill.id
   ]);
 
   // Log commission received
@@ -86,7 +100,8 @@ function handleCommissionReport(report) {
       executionId: report.execId,
       orderId: fill.order_id,
       commissionCents,
-      realizedPnLCents: report.realizedPnL ? Math.round(report.realizedPnL * 100) : null
+      accountId: fill.account_id,
+      realizedPnLCents
     }),
     now
   ]);
