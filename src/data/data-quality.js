@@ -33,6 +33,7 @@ const barStore = require('./bar-store');
 const aggregator = require('./aggregator');
 const gapDetector = require('./gap-detector');
 const backfill = require('./backfill');
+const adjustmentDetector = require('./adjustment-detector');
 
 // Default symbol for market-hours questions (the scheduler uses the same one)
 const DEFAULT_CALENDAR_SYMBOL = 'SPY';
@@ -221,6 +222,11 @@ function wire(options = {}) {
     });
   }
 
+  if (isEnabled('adjustments')) {
+    adjustmentDetector.init({ sendAlert: dedupedAlert });
+    require('./subscription-manager').setBackfillReviewer(reviewBackfillBar);
+  }
+
   wired = true;
   console.log(`[DataQuality] wired: ${STEPS.filter(s => isEnabled(s)).join(', ')}`);
 
@@ -273,6 +279,10 @@ function reset() {
   gapDetector.reset();
   backfill.reset();
   repairInProgress = null;
+  require('./subscription-manager').setBackfillReviewer(null);
+  adjustmentDetector.reset();
+  adjustmentState.clear();
+  alertSeen.clear();
 }
 
 function isWired() {
@@ -663,11 +673,17 @@ async function doRepairGaps({ timestamp, reason = 'manual', symbols } = {}) {
  */
 function storeRepairBars(symbol, bars, gap) {
   let stored = 0;
+  const overlap = [];
   for (const bar of bars) {
-    if (bar.openTime < gap.startTime || bar.openTime > gap.endTime) continue;
+    if (bar.openTime < gap.startTime || bar.openTime > gap.endTime) {
+      overlap.push(bar);
+      continue;
+    }
     barStore.storeBar(bar);
     stored++;
   }
+  // H5.3: bars around the gap were stored before; compare, do not overwrite
+  if (overlap.length > 0 && isEnabled('adjustments')) checkRefetchedBars(symbol, overlap);
   return stored;
 }
 
@@ -677,6 +693,104 @@ function storeRepairBars(symbol, bars, gap) {
 async function repairGapsBeforeOpen(context = {}) {
   if (!isEnabled('gaps')) return { ran: false, reason: 'switched_off' };
   return repairGaps({ timestamp: context.timestamp, reason: 'preopen' });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// H5.3 ADJUSTMENTS
+// Every re-fetched bar that already exists in the store (subscription
+// backfill after a (re)connect, bars around a repaired gap) is compared with
+// the stored one before it may replace it.
+// ═══════════════════════════════════════════════════════════════════════════
+
+const ALERT_REPEAT_MS = 60 * MIN_MS;
+const alertSeen = new Map();          // alertKey (without bar time) -> last sent
+const adjustmentState = new Map();    // symbol -> { diverged, corrected }
+
+/** The detector alerts once per bar; send one per symbol and kind per hour. */
+function dedupedAlert(alert) {
+  const key = String(alert.alertKey).replace(/:\d{10,}$/, '');
+  const now = clock.now();
+  const last = alertSeen.get(key);
+  if (last !== undefined && now - last < ALERT_REPEAT_MS) return;
+  alertSeen.set(key, now);
+  sendAlert({ ...alert, alertKey: key });
+}
+
+/**
+ * Compare re-fetched 1-minute bars with the stored ones. Matching or new bars
+ * are left to the caller; diverging bars are decided by adjustment-detector
+ * (corrected if never evaluated, kept and alerted if already evaluated).
+ *
+ * A possible split -> adjustment_divergence; a correction of a bar a strategy
+ * already used -> bar_correction. Either way the warm-up of the instances
+ * trading the symbol is invalidated.
+ *
+ * @returns {Object} adjustment-detector checkBatch result
+ */
+function checkRefetchedBars(symbol, bars) {
+  const r = adjustmentDetector.checkBatch({ symbol, timeframe: '1m', refetchedBars: bars });
+  if (r.diverged === 0) return r;
+
+  const state = adjustmentState.get(symbol) || { diverged: 0, corrected: 0 };
+  adjustmentState.set(symbol, state);
+  state.diverged += r.diverged;
+  state.corrected += r.corrected;
+
+  if (r.possibleSplit && !isCauseActive('adjustment_divergence', symbol)) {
+    state.split = true;
+    raiseCause('adjustment_divergence', {
+      resource: symbol,
+      detail: `${symbol}: re-fetched bars differ from stored ones by a split-like factor (${r.suspectedRatio || 'unknown'})`
+    });
+    invalidateSymbol(symbol, `possible split ${r.suspectedRatio || ''}`.trim());
+  } else if (r.alertsRaised > 0 && !r.possibleSplit && !isCauseActive('bar_correction', symbol)) {
+    state.postEval = true;
+    raiseCause('bar_correction', {
+      resource: symbol,
+      detail: `${symbol}: a bar already used by a strategy was corrected by IBKR`
+    });
+    invalidateSymbol(symbol, 'bar corrected after evaluation');
+  }
+  return r;
+}
+
+function isCauseActive(causeKey, resource) {
+  return !!db.queryOne(
+    'SELECT 1 FROM mode_causes WHERE cause_key = ? AND resource = ? AND cleared_at IS NULL',
+    [causeKey, resource]
+  );
+}
+
+/** subscription-manager hook: true when the bar was dealt with here. */
+function reviewBackfillBar(bar) {
+  try {
+    const r = checkRefetchedBars(bar.symbol, [bar]);
+    return r.diverged > 0;
+  } catch (err) {
+    console.error(`[DataQuality] adjustment check failed for ${bar.symbol}: ${err.message}`);
+    return false;
+  }
+}
+
+/**
+ * Stored history of a symbol is wrong: mark the instances trading it as not
+ * warmed up, so indicator state built on the old bars is rebuilt. (bar-store's
+ * ring buffer is a write-through copy of SQLite and already holds whatever
+ * was corrected; dropping it would hide newer bars from later comparisons.)
+ */
+function invalidateSymbol(symbol, reason) {
+  let instances = 0;
+  try {
+    instances = db.run(
+      'UPDATE strategy_instances SET warmup_ready = 0 WHERE symbols LIKE ?',
+      [`%"${symbol}"%`]
+    ).changes || 0;
+  } catch (err) { /* table missing in minimal setups */ }
+  eventLog.logEvent('indicator_state_invalidated', 'data-quality', { symbol, reason, instances });
+}
+
+function getAdjustmentState(symbol) {
+  return adjustmentState.get(symbol) || null;
 }
 
 module.exports = {
@@ -700,6 +814,10 @@ module.exports = {
   findGaps,
   recentSessionWindows,
   toIbkrEndTime,
+
+  // H5.3
+  checkRefetchedBars,
+  getAdjustmentState,
 
   // constants
   OPEN_GRACE_MS

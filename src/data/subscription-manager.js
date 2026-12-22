@@ -34,6 +34,10 @@ const subscriptions = new Map();
 // Request ID counter
 let nextRequestId = 1;
 
+// Data quality (H5.3): looks at a backfill bar before it overwrites a stored
+// one. Returns true when it has dealt with the bar itself.
+let backfillReviewer = null;
+
 // Configuration
 let config = {
   // Broker callback (injected)
@@ -67,6 +71,15 @@ function init(options = {}) {
   if (options.barSettleWaitMs !== undefined) {
     config.barSettleWaitMs = options.barSettleWaitMs;
   }
+}
+
+/**
+ * Register the backfill reviewer (data-quality, H5.3); null removes it.
+ *
+ * @param {Function|null} fn - (barData) => boolean handled
+ */
+function setBackfillReviewer(fn) {
+  backfillReviewer = typeof fn === 'function' ? fn : null;
 }
 
 /**
@@ -298,8 +311,10 @@ function handleBar({ reqId, bar }) {
     source: subscription.state === SUBSCRIPTION_STATE.BACKFILLING ? 'backfill' : 'live'
   };
 
-  // Store the bar
-  barStore.storeBar(barData);
+  // Store the bar (a re-fetched bar that differs from the stored one is
+  // decided by the data-quality reviewer instead)
+  const reviewed = barData.source === 'backfill' && backfillReviewer ? backfillReviewer(barData) : false;
+  if (!reviewed) barStore.storeBar(barData);
 
   // Update subscription state
   subscription.lastBarTime = openTime;
@@ -564,6 +579,7 @@ module.exports = {
   // Lifecycle
   init,
   reset,
+  setBackfillReviewer,
 
   // Subscription management
   subscribe,

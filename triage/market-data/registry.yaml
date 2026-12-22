@@ -240,35 +240,35 @@ failure_modes:
     tier: 2
     scope: symbol
     symptom: "Bar data correction detected for symbol"
-    detection: "Historical bar differs from previously received bar"
+    detection: "data-quality: a re-fetched bar (subscription backfill or around a repaired gap) differs from a stored bar that a strategy already used (adjustment-detector)"
     response: |
       1. Log correction details
       2. raiseModeCause('bar_correction', { resource: symbol })
       3. Block trading for affected symbol
     cause_key: bar_correction
     ib_event: null
-    status: planned
-    last_tested: null
+    status: tested
+    last_tested: 2026-12-22
     blocked_by: null
     superseded_by: null
-    notes: "No detection exists - bar history comparison needed"
+    notes: "H5.3: bars never used are simply corrected (no cause). Only fires once bars are marked consumed (bar-store.markConsumed), which the 5s pipeline does not do yet."
 
   - id: MKTD-019
     tier: 2
     scope: symbol
     symptom: "Split/dividend adjustment divergence detected"
-    detection: "Price adjustment doesn't match expected factor"
+    detection: "data-quality: re-fetched bars differ from stored ones by a split-like factor (adjustment-detector detectSplit)"
     response: |
       1. Log adjustment divergence
       2. raiseModeCause('adjustment_divergence', { resource: symbol })
       3. Block trading for affected symbol
     cause_key: adjustment_divergence
     ib_event: null
-    status: planned
-    last_tested: null
+    status: tested
+    last_tested: 2026-12-22
     blocked_by: null
     superseded_by: null
-    notes: "No detection exists - corporate action tracking needed"
+    notes: "H5.3: raised with a critical alert; instances trading the symbol are marked not warmed up. Clear manually after a full re-backfill."
 
   - id: MKTD-020
     tier: 2
