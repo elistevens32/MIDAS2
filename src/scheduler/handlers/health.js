@@ -15,24 +15,87 @@ const db = require('../../core/db');
 const eventLog = require('../../core/event-log');
 
 /**
- * Healthcheck Ping - ping all healthchecks.io endpoints.
+ * Healthcheck Ping - ping the six Healthchecks.io checks (Hookup Plan H4.4).
  *
- * When wired, this will ping external monitoring endpoints.
- * Currently: logs the ping event.
+ * Every 5 minutes each subsystem pings success or /fail. If MIDAS stops, the
+ * Mac sleeps or the scheduler stalls, the pings stop and Healthchecks.io
+ * alerts on the silence; that is the point. Not configured = nothing sent.
+ *
+ *   process       always success (this ran)
+ *   scheduler     always success (the tick loop ran this task)
+ *   database      SELECT 1 works
+ *   broker        an IBKR connection is ready; inside a Gateway restart
+ *                 window or on the weekend a lost connection is not a failure
+ *   data          market not in regular hours, or a connection is ready
+ *                 (bar staleness is H5's job)
+ *   notifications no alert has waited more than 10 minutes in the outbox
  */
 async function healthcheckPing(context) {
   const { timestamp } = context;
+  const healthchecks = require('../../notifications/healthchecks');
+  if (!healthchecks.isInitialized()) return;
 
-  eventLog.logEvent('healthcheck_ping', 'scheduler', {
-    timestamp,
-    endpoints: 0  // Future: actual endpoint count
-  });
+  const checks = subsystemHealth(timestamp);
+  const results = {};
+  for (const [subsystem, check] of Object.entries(checks)) {
+    if (!healthchecks.listConfigured().includes(subsystem)) continue;
+    const r = await healthchecks.ping(subsystem, { forcePing: true, status: check.ok ? 'success' : 'fail' });
+    results[subsystem] = { ok: check.ok, why: check.why, delivered: r.success };
+  }
 
-  // Future: ping healthchecks.io endpoints
-  // const endpoints = config.get('healthchecks.endpoints');
-  // for (const endpoint of endpoints) {
-  //   await fetch(endpoint.url, { method: 'GET' });
-  // }
+  const failed = Object.entries(results).filter(([, r]) => !r.ok).map(([k, r]) => `${k} (${r.why})`);
+  if (failed.length) console.warn(`[HEALTHCHECKS] reporting failure: ${failed.join(', ')}`);
+  eventLog.logEvent('healthcheck_ping', 'scheduler', { timestamp, endpoints: Object.keys(results).length, results });
+}
+
+/**
+ * Decide each subsystem's health. Exported for tests and the health page.
+ */
+function subsystemHealth(timestamp) {
+  const out = {
+    process: { ok: true, why: 'running' },
+    scheduler: { ok: true, why: 'tick loop running' }
+  };
+
+  try {
+    db.queryOne('SELECT 1 AS ok');
+    out.database = { ok: true, why: 'responsive' };
+  } catch (err) {
+    out.database = { ok: false, why: err.message };
+  }
+
+  let ready = false;
+  try {
+    const sups = require('../../broker/adapter-registry').getAllSupervisors();
+    ready = [...sups.values()].some(s => s && s.isReady && s.isReady());
+  } catch (e) { /* no registry */ }
+  let maintenance = null;
+  try {
+    const w = require('../../broker/restart-window').getWindowStatus(timestamp);
+    if (w.inWindow) maintenance = `${w.type} restart window`;
+  } catch (e) { /* ignore */ }
+  let phase = 'unknown';
+  try {
+    phase = require('../../notifications/alert-policy').marketPhase(timestamp);
+  } catch (e) { /* ignore */ }
+  if (!maintenance && phase === 'weekend') maintenance = 'weekend';
+
+  out.broker = ready ? { ok: true, why: 'connected' }
+    : maintenance ? { ok: true, why: `not connected (${maintenance})` }
+      : { ok: false, why: 'IBKR not connected' };
+  out.data = phase !== 'regular' || ready ? { ok: true, why: phase === 'regular' ? 'connected' : `market ${phase}` }
+    : { ok: false, why: 'regular hours without a connection' };
+
+  try {
+    const oldest = db.queryOne('SELECT MIN(created_at) AS t FROM outbox WHERE sent_at IS NULL');
+    const waited = oldest && oldest.t ? timestamp - oldest.t : 0;
+    out.notifications = waited > 10 * 60 * 1000
+      ? { ok: false, why: `an alert has waited ${Math.round(waited / 60000)} min` }
+      : { ok: true, why: 'outbox draining' };
+  } catch (err) {
+    out.notifications = { ok: false, why: err.message };
+  }
+  return out;
 }
 
 /**
@@ -192,6 +255,7 @@ async function staleDataCheck(context) {
 
 module.exports = {
   healthcheckPing,
+  subsystemHealth,
   systemMetrics,
   accountSnapshot,
   memoryCheck,

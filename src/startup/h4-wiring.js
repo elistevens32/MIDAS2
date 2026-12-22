@@ -11,6 +11,8 @@
  *   H4.1 notifications: outbox drains to Telegram (or to the log when
  *        Telegram is not configured)
  *   H4.2 alert policy: connection monitor feeds notifications/alert-policy
+ *   H4.3 Telegram commands
+ *   H4.4 Healthchecks.io (pinged by the healthcheck_ping scheduler task)
  *   H4.6 restart window: disconnects classified by broker/restart-window
  */
 
@@ -74,6 +76,16 @@ function start(options = {}) {
   // H4.3: Telegram commands (/status /mode /halt /flatten /ack)
   if (stepEnabled('commands') && settings.commands.enabled && !options.noPolling) {
     startCommands();
+  }
+
+  // H4.4: Healthchecks.io (pinged by the healthcheck_ping task every 5 min)
+  if (stepEnabled('healthchecks') && settings.healthchecks.configured) {
+    const healthchecks = require('../notifications/healthchecks');
+    healthchecks.init({
+      urls: settings.healthchecks.urls,
+      autoCreate: settings.healthchecks.autoCreate,
+      request: options.healthchecksRequest
+    });
   }
 
   const summary = settingsLoader.describe(settings);
@@ -163,6 +175,7 @@ function stop() {
   try {
     connectionAlerts().reset();
     require('../notifications/telegram').stopPolling();
+    require('../notifications/healthchecks').reset();
     require('../notifications').stop();
   } catch (err) {
     console.error('[H4] stop error:', err.message);

@@ -277,6 +277,24 @@ async function ping(subsystem, options = {}) {
   if (status === 'fail') {
     pingUrl = `${url}/fail`;
   }
+  // Auto-create the check on first ping when pinging by project ping key (H4.4)
+  if (config.autoCreate) {
+    pingUrl += '?create=1';
+  }
+
+  // Injected transport (tests): (url) => Promise<{statusCode}>
+  if (typeof config.request === 'function') {
+    try {
+      const res = await config.request(pingUrl);
+      const ok = res && res.statusCode >= 200 && res.statusCode < 300;
+      if (ok) { subState.successCount++; subState.lastSuccess = clock.now(); stats.pingsSucceeded++; stats.lastPingAt = clock.now(); }
+      else { subState.failCount++; subState.lastError = `HTTP ${res && res.statusCode}`; stats.pingsFailed++; }
+      return { success: ok, suppressed: false, statusCode: res && res.statusCode, status };
+    } catch (err) {
+      subState.failCount++; subState.lastError = err.message; stats.pingsFailed++;
+      return { success: false, suppressed: false, error: err.message };
+    }
+  }
 
   return new Promise((resolve) => {
     const parsedUrl = new URL(pingUrl);
@@ -284,7 +302,7 @@ async function ping(subsystem, options = {}) {
     const req = https.request({
       hostname: parsedUrl.hostname,
       port: 443,
-      path: parsedUrl.pathname,
+      path: parsedUrl.pathname + parsedUrl.search,
       method: 'POST',
       timeout: config.timeout
     }, (res) => {
@@ -462,6 +480,8 @@ function getMaintenanceWindowStatus() {
  */
 function reset() {
   state.clear();
+  delete config.request;
+  delete config.autoCreate;
   stats.pingsSent = 0;
   stats.pingsSucceeded = 0;
   stats.pingsFailed = 0;
