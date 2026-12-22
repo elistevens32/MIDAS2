@@ -246,6 +246,24 @@ describe('H3.1/H3.2 tripwires from real fills', () => {
     assert.strictEqual(bar(500, 511, 510).fired, 1);
   });
 
+  it('a stop price IBKR confirmed a change to (same order) re-arms only the stop tripwire', () => {
+    const b = openBracket();
+    exec(b.entry, 10, 500);
+    manager.sync(ACCOUNT);
+    const elapsedBefore = active().find(t => t.type === 'elapsed_time');
+    db.run('UPDATE orders SET stop_price_cents = 49500 WHERE client_order_id = ?', [b.stop]); // e.g. breakeven move
+    const r = manager.sync(ACCOUNT);
+    assert.strictEqual(r.repriced, 1);
+    const tw = active();
+    assert.strictEqual(tw.length, 3);
+    const stop = tw.find(t => t.type === 'stop');
+    assert.strictEqual(stop.params.stopPriceCents, 49500);
+    assert.strictEqual(stop.params.quantity, 10);
+    assert.strictEqual(stop.brokerOrderId, b.stop);
+    assert.strictEqual(tw.find(t => t.type === 'elapsed_time').id, elapsedBefore.id, 'time limit keeps its clock');
+    assert.strictEqual(manager.sync(ACCOUNT).repriced, undefined, 'nothing more to do');
+  });
+
   it('hookup.h3_tripwires=false: nothing is armed or evaluated', () => {
     process.env.MIDAS_HOOKUP_H3_TRIPWIRES = 'false';
     hookup._reset();

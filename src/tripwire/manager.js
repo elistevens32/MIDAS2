@@ -176,9 +176,29 @@ function sync(accountId) {
       out.rearmed++;
       continue;
     }
+    // A broker leg whose price IBKR confirmed a change to (H2.8
+    // modifyWorkingOrder: same order, new price in orders.*): tripwires are
+    // immutable, so that one tripwire is disarmed and armed again at the new
+    // price. The other tripwires (elapsed time) keep their clock.
+    const { target: liveTarget } = protectiveOrders(pos);
+    for (const [t, leg, field, param] of [
+      [stopTw, liveStop, 'stop_price_cents', 'stopPriceCents'],
+      [active.find(x => x.type === 'target'), liveTarget, 'limit_price_cents', 'targetPriceCents']
+    ]) {
+      if (!t || !leg || t.brokerOrderId !== leg.client_order_id) continue;
+      if (!(leg[field] > 0) || t.params[param] === leg[field]) continue;
+      registry.disarm(t.id);
+      registry.arm({
+        positionId, instanceId: pos.instance_id, symbol: pos.symbol, conId: pos.con_id,
+        type: t.type, enforcedBy: 'broker', brokerOrderId: leg.client_order_id,
+        params: { [param]: leg[field], quantity: qty }
+      });
+      logEvent('tripwire_price_moved', { positionId, type: t.type, from: t.params[param], to: leg[field], brokerOrderId: leg.client_order_id });
+      out.repriced = (out.repriced || 0) + 1;
+    }
     // A leg that is merely no longer working (cancelled before an exit,
     // rejected) stays armed: its backup evaluator now watches the price.
-    for (const t of active) {
+    for (const t of registry.getActiveForPosition(positionId)) {
       if (t.type === 'stop' && t.params.quantity !== qty) {
         registry.adjustStopQuantity(t.id, qty);
         out.adjusted++;
