@@ -47,6 +47,12 @@ hookup:
   h1_crash_recovery: true      # H1.1 crash recovery before reconciliation
   h1_shutdown: true            # H1.2 graceful shutdown on SIGTERM/SIGINT
   h1_policy: true              # H1.5 detectors raise causes through config/trading-mode-policy.yaml
+  h1_watchdog: true            # H1.3 watchdog every 30 s (naked positions, unacknowledged orders)
+  h1_scheduled_tasks: true     # load the safety tasks from config/scheduled-tasks.yaml
+  # Load EVERY task in config/scheduled-tasks.yaml (session_open, backups,
+  # reports, Gateway restart handling...). Off until Eli decides: before H1
+  # nothing loaded the file and no recurring task ever ran.
+  scheduler_all_tasks: false
 
 strategyState:
   # Maximum size of strategy state JSON (bytes) - 64KB limit enforced in code

@@ -177,6 +177,17 @@ async function startScheduler(options = {}) {
   const stats = getStats();
   console.log(`[STARTUP] Registered ${stats.tier1Count} TIER 1 handlers, ${stats.tier2Count} TIER 2 handlers`);
 
+  // Load recurring tasks from config/scheduled-tasks.yaml (nothing did
+  // before Hookup Plan H1; the table was empty). Safety tasks by default.
+  try {
+    const taskConfig = require('../scheduler/task-config');
+    const { loaded, skipped } = taskConfig.loadFromConfig({ handlers: taskHandlers });
+    console.log(`[STARTUP] Loaded ${loaded.length} scheduled task(s) from config: ${loaded.join(', ') || 'none'}`);
+    for (const s of skipped) console.warn(`[STARTUP] Scheduled task ${s.id} not loaded: ${s.reason}`);
+  } catch (err) {
+    console.error(`[STARTUP] Could not load scheduled tasks: ${err.message}`);
+  }
+
   // 3. Register missed transition recovery handler
   phaseEvents.on('phase:initial', async (context) => {
     try {

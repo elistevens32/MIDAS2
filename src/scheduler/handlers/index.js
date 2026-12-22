@@ -18,6 +18,7 @@ const data = require('./data');
 const backup = require('./backup');
 const reporting = require('./reporting');
 const notifications = require('./notifications');
+const safety = require('./safety');
 
 /**
  * TIER 1 handlers - implement and test first.
@@ -42,7 +43,10 @@ const tier1 = {
   'preopen_check': session.preopenCheck,
 
   // Reconciliation handlers
-  'reconcile_positions': reconciliation.positions
+  'reconcile_positions': reconciliation.positions,
+
+  // Safety handlers (Hookup Plan H1)
+  'watchdog_check': safety.watchdogCheck
 };
 
 /**

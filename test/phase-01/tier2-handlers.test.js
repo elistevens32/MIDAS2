@@ -69,10 +69,10 @@ console.log('Test 1: Handler Registry Counts');
 try {
   const stats = handlers.getStats();
 
-  if (stats.tier1Count === 10) {
+  if (stats.tier1Count === 11) { // +watchdog_check (Hookup H1.3)
     pass('TIER 1 has 9 handlers');
   } else {
-    fail(`TIER 1 has ${stats.tier1Count} handlers, expected 10 (end_of_day_flatten added)`);
+    fail(`TIER 1 has ${stats.tier1Count} handlers, expected 11 (end_of_day_flatten, watchdog_check added)`);
   }
 
   if (stats.tier2Count === 22) {
@@ -81,10 +81,10 @@ try {
     fail(`TIER 2 has ${stats.tier2Count} handlers, expected 22`);
   }
 
-  if (stats.totalCount === 32) {
+  if (stats.totalCount === 33) { // +watchdog_check (Hookup H1.3)
     pass('Total handlers: 32');
   } else {
-    fail(`Total handlers: ${stats.totalCount}, expected 32`);
+    fail(`Total handlers: ${stats.totalCount}, expected 33`);
   }
 
 } catch (err) {
