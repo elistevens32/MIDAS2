@@ -38,3 +38,8 @@ detectors:
   # protective_order_stuck: alert
   # kill_switch_failed: alert
   # pacer_backlog: alert
+
+  # === Hookup Plan V2, H4.7 ===
+  # Local clock more than 5 s away from IBKR server time (two checks in a row):
+  # timestamps, bar alignment and session phases would be wrong.
+  system_clock_drift: reduce_only

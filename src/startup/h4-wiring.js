@@ -14,6 +14,7 @@
  *   H4.3 Telegram commands
  *   H4.4 Healthchecks.io (pinged by the healthcheck_ping scheduler task)
  *   H4.5 Gateway probe: down vs needs a login / 2FA, gateway_probes table
+ *   H4.7 clock drift: supervisor heartbeat -> clock-drift -> system_clock_drift
  *   H4.6 restart window: disconnects classified by broker/restart-window
  */
 
@@ -163,6 +164,11 @@ function attachSupervisors(connections) {
   }
   if (stepEnabled('alert_policy')) connectionAlerts().start();
 
+  // H4.7: clock drift from the supervisors' heartbeat (IBKR server time)
+  if (stepEnabled('clock_drift')) {
+    for (const supervisor of supervisors.values()) watchClockDrift(supervisor);
+  }
+
   // H4.5: Gateway probe (paper accounts only), results to the alert policy
   if (stepEnabled('probe') && !require('../broker/gateway-probe').getInstance()) {
     const registry = require('../core/account-registry');
@@ -172,6 +178,51 @@ function attachSupervisors(connections) {
       onResult: (id, probe) => { if (stepEnabled('alert_policy')) connectionAlerts().onProbe(id, probe); }
     });
   }
+}
+
+/**
+ * H4.7: drift beyond 5 s (two heartbeats in a row) raises system_clock_drift
+ * through the trading-mode policy (reduce_only, config/trading-mode-policy.yaml)
+ * and alerts; back within 2 s clears it.
+ */
+let policyInitialized = false;
+
+function watchClockDrift(supervisor) {
+  const clockDrift = require('../broker/clock-drift');
+  // On main nothing points the policy at config/ (H1.5 makes that the
+  // default); harmless once H1 is merged.
+  const policy = require('../safety/trading-mode-policy');
+  if (!policyInitialized) {
+    policy.init(require('path').join(__dirname, '..', '..', 'config'));
+    policyInitialized = true;
+  }
+  clockDrift.configure({ warnThresholdMs: 2000, alertThresholdMs: 5000 }); // IBKR time has 1 s resolution
+  clockDrift.watchSupervisor(supervisor, {
+    onDrift: (r) => {
+      const detail = `Local clock ${Math.abs(Math.round(r.driftMs / 1000))} s ${r.direction === 'local_ahead' ? 'ahead of' : 'behind'} IBKR server time`;
+      try {
+        require('../safety/trading-mode-policy').applyPolicy({
+          detectorId: 'system_clock_drift',
+          detail,
+          clearCondition: 'Clock back within 2 s of IBKR server time (checked every 30 s)',
+          sourceModule: 'broker/clock-drift'
+        });
+      } catch (err) {
+        console.error('[H4] could not raise system_clock_drift:', err.message);
+      }
+      require('../notifications').alert('clock.drift', `${detail}. Check the Mac's time sync (System Settings > General > Date & Time).`, 'error');
+    },
+    onCleared: (r) => {
+      try {
+        require('../triage/enforcer').clearModeCause('system_clock_drift', {
+          clearedBy: 'broker/clock-drift', reason: `drift back to ${r.driftMs} ms`
+        });
+      } catch (err) {
+        console.error('[H4] could not clear system_clock_drift:', err.message);
+      }
+      require('../notifications').alert('clock.drift.cleared', `Clock back in step with IBKR (drift ${r.driftMs} ms).`, 'info');
+    }
+  });
 }
 
 function connectionAlerts() {

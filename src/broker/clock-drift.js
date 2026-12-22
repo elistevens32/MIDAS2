@@ -256,13 +256,64 @@ function isAcceptable() {
  * Reset state (for testing).
  */
 function reset() {
+  consecutiveAlerts = 0;
+  causeRaised = false;
   lastDriftMs = null;
   lastCheckedAt = null;
   alertRaised = false;
   driftHistory.length = 0;
 }
 
+// ─── H4.7: feed from the connection supervisors' heartbeat ──────────────────
+
+const CONSECUTIVE_TO_RAISE = 2;
+let consecutiveAlerts = 0;
+let causeRaised = false;
+const watched = new WeakSet();
+
+/**
+ * Watch a connection supervisor: its 30 s heartbeat (reqCurrentTime) emits
+ * 'heartbeat' with IBKR server time in seconds. Two alert-level samples in a
+ * row call onDrift; the first normal sample after that calls onCleared.
+ *
+ * @param {EventEmitter} supervisor
+ * @param {object} handlers - { onDrift(result), onCleared(result) }
+ */
+function watchSupervisor(supervisor, handlers = {}) {
+  if (watched.has(supervisor)) return;
+  watched.add(supervisor);
+  supervisor.on('heartbeat', (e) => {
+    if (!e || typeof e.serverTime !== 'number') return;
+    let result;
+    try {
+      result = processServerTime(e.serverTime);
+    } catch (err) {
+      return; // no database (tests): nothing to record
+    }
+    handleResult(result, handlers);
+  });
+}
+
+function handleResult(result, handlers) {
+  if (result.severity === 'alert') {
+    consecutiveAlerts++;
+    if (consecutiveAlerts >= CONSECUTIVE_TO_RAISE && !causeRaised) {
+      causeRaised = true;
+      if (handlers.onDrift) handlers.onDrift(result);
+    }
+  } else {
+    consecutiveAlerts = 0;
+    if (causeRaised && result.withinWarn) {
+      causeRaised = false;
+      if (handlers.onCleared) handlers.onCleared(result);
+    }
+  }
+}
+
 module.exports = {
+  // H4.7 wiring
+  watchSupervisor,
+  handleResult,
   // Configuration
   configure,
   getThresholds,
