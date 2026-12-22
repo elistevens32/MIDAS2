@@ -45,4 +45,60 @@ async function windDownTick() {
   return require('../../safety/wind-down-wiring').tick();
 }
 
-module.exports = { watchdogCheck, windDownStart, windDownTick };
+// ─────────────────────────────────────────────────────────────────────────
+// Scheduled reconciliation (Hookup H1.7). The existing handlers in
+// reconciliation.js only counted local rows; these compare with IBKR first,
+// then run the old handler for its summary. Switch: hookup.h1_scheduled_reconcile.
+// ─────────────────────────────────────────────────────────────────────────
+
+function scheduledReconcileOn() {
+  const hookup = require('../../core/hookup');
+  return hookup.isEnabled('h1') && hookup.isEnabled('h1_scheduled_reconcile');
+}
+
+/**
+ * For every account connected now: recovery of orders (statuses and fills
+ * IBKR has that MIDAS missed), reconciliation of positions, protective-stop
+ * check. A pass reopens the entry gate if it was closed (H1.10).
+ */
+async function reconcileWithIbkr(trigger) {
+  const accountReadiness = require('../../startup/account-readiness');
+  const results = [];
+  for (const { accountId, ib } of accountReadiness.readyAccounts()) {
+    const r = await accountReadiness.prepareAccount(accountId, ib, { trigger });
+    results.push({
+      accountId,
+      passed: r.passed,
+      orphans: r.recovery ? r.recovery.orphans : null,
+      breaks: r.reconciliation.breaks ?? null,
+      error: r.reconciliation.error || (r.recovery && r.recovery.error) || null,
+      missingStops: r.protection ? r.protection.missing.length : null
+    });
+  }
+  if (results.length === 0) console.warn(`[RECONCILE] ${trigger}: no account connected to IBKR; nothing compared`);
+  return results;
+}
+
+function withIbkr(trigger, legacy) {
+  return async function scheduledReconcile(context = {}) {
+    let ibkr = null;
+    if (scheduledReconcileOn()) ibkr = await reconcileWithIbkr(trigger);
+    const local = await legacy(context);
+    return { ibkr, local };
+  };
+}
+
+const reconciliation = require('./reconciliation');
+const reconcilePositions = withIbkr('scheduled', reconciliation.positions);
+const reconcileOrders = withIbkr('scheduled_orders', reconciliation.orders);
+const postSessionReconcile = withIbkr('post_session', reconciliation.postSessionReconcile);
+
+module.exports = {
+  watchdogCheck,
+  windDownStart,
+  windDownTick,
+  reconcilePositions,
+  reconcileOrders,
+  postSessionReconcile,
+  reconcileWithIbkr
+};

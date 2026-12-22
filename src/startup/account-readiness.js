@@ -208,13 +208,75 @@ async function prepareAccount(accountId, ib, { trigger = 'startup', timeoutMs } 
     recovery = await recoverAccount(accountId, ib, { trigger, timeoutMs });
   }
   const reconciliation = await startupReconciliation.reconcileAccount(accountId, ib, { trigger, timeoutMs });
+  const protection = isOn('protective_check') ? verifyProtection(accountId) : null;
   const passed = (!recovery || recovery.ok) && reconciliation.ok;
-  return { accountId, trigger, passed, recovery, reconciliation };
+  return { accountId, trigger, passed, recovery, reconciliation, protection };
+}
+
+/**
+ * Every open position of this account must still have a working protective
+ * stop (Hookup H1.7, tif.verifyOvernightPositions). Runs after recovery, so
+ * local order statuses already reflect what IBKR reported. A missing stop
+ * raises naked_position through the policy (reduce_only for the account).
+ *
+ * @returns {{ ok: boolean, missing: Array }}
+ */
+function verifyProtection(accountId) {
+  const tif = require('../orders/tif');
+  const r = tif.verifyOvernightPositions();
+  const missing = (r.issues || []).filter(i => {
+    const p = db.queryOne('SELECT account_id FROM positions WHERE id = ?', [i.positionId]);
+    return p && p.account_id === accountId;
+  });
+  if (missing.length > 0) {
+    require('../safety/trading-mode-policy').applyPolicy({
+      detectorId: 'naked_position',
+      resource: accountId,
+      sourceModule: 'account-readiness',
+      detail: `${missing.length} open position(s) without a working stop after reconnect: ` +
+        missing.map(m => `${m.symbol} ${m.quantity}`).join(', '),
+      clearCondition: 'Every open position has a working stop (watchdog clears it)'
+    });
+    console.error(`[Readiness:${accountId}] ${missing.length} position(s) WITHOUT a protective stop`);
+  }
+  return { ok: missing.length === 0, missing };
+}
+
+/**
+ * Accounts whose IBKR connection is ready now: [{ accountId, ib }].
+ * Tests replace the source with setReadyAccountsProvider().
+ */
+let readyAccountsProvider = null;
+
+function setReadyAccountsProvider(fn) {
+  readyAccountsProvider = fn;
+}
+
+function readyAccounts() {
+  if (readyAccountsProvider) return readyAccountsProvider();
+  const out = [];
+  let adapters;
+  try {
+    adapters = require('../broker/adapter-registry').getAllAdapters();
+  } catch (err) {
+    return out;
+  }
+  for (const [accountId, adapter] of adapters) {
+    const sup = adapter && adapter.supervisor;
+    if (!sup || !sup.ib) continue;
+    const ready = sup.connectionManager && typeof sup.connectionManager.isReady === 'function'
+      ? sup.connectionManager.isReady() : false;
+    if (ready) out.push({ accountId, ib: sup.ib });
+  }
+  return out;
 }
 
 module.exports = {
   prepareAccount,
   ensureClassifiers,
+  verifyProtection,
+  readyAccounts,
+  setReadyAccountsProvider,
   recoverAccount,
   resolveEntry,
   fetchExecutions,
