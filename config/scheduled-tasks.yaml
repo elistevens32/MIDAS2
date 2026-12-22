@@ -419,3 +419,14 @@ tasks:
     schedule: "0 22 * * 1-5"
     catch_up_policy: run_late
     enabled: false
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # SAFETY (Hookup Plan V2, H1). Off until Eli switches them on (enabled: true).
+  # ─────────────────────────────────────────────────────────────────────────────
+
+  - id: watchdog_check
+    name: watchdog_check
+    description: Watchdog - naked positions, orders IBKR never acknowledged (runs again 30 s later)
+    schedule: "*/1 * * * *"
+    catch_up_policy: skip
+    enabled: false

@@ -25,10 +25,10 @@ detectors:
   stale_account_data: reduce_only
   market_data_delayed: reduce_only
 
-  # Reported by the watchdog (H1.3) and the protective-stop check (H1.7).
-  # The registry gives both reduce_only (tier 2) when switched on here.
-  # naked_position: alert
-  # protective_order_stuck: alert
+  # Hookup Plan H1.3/H1.7: an open position without a working stop blocks new
+  # entries on that account (watchdog, and the protective-stop check after a
+  # reconnect). Registry RECON-012: tier 2, account scope.
+  naked_position: reduce_only
 
   # === All others default to alert ===
   # Uncomment to override the default
@@ -43,7 +43,6 @@ detectors:
   # queue_depth_exceeded: alert
   # consecutive_errors: alert
   # journal_ambiguity: alert
-  # naked_position: alert
   # protective_order_stuck: alert
   # kill_switch_failed: alert
   # pacer_backlog: alert

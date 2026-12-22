@@ -28,7 +28,9 @@ const orderManager = require('../../src/orders/order-manager');
 const { MockIBGateway } = require('./mock-ib-gateway');
 
 const ACCOUNT = 'DU0000003';
-const INSTANCE = 'test-harness-SPY-paper';
+// Migration 337 (H0, on main) renames test-harness-SPY-paper to harness-SPY.
+const INSTANCE_IDS = ['harness-SPY', 'test-harness-SPY-paper'];
+let INSTANCE = INSTANCE_IDS[1];
 const SPY = 756733;
 let seq = 0;
 
@@ -57,6 +59,10 @@ async function startHarness({ startUtc = Date.UTC(2026, 11, 21, 15, 0, 0), price
   accountRegistry.createAccount({ id: ACCOUNT, type: 'paper', gatewayHost: '127.0.0.1', gatewayPort: 4002,
     clientId: 79, enabled: true, displayName: 'P', accentColour: '#000' });
   accountRegistry.invalidateCache();
+  const inst = db.queryOne(`SELECT id FROM strategy_instances WHERE id IN (${INSTANCE_IDS.map(() => '?').join(', ')})
+    ORDER BY CASE id WHEN ? THEN 0 ELSE 1 END LIMIT 1`, [...INSTANCE_IDS, INSTANCE_IDS[0]]);
+  INSTANCE = inst.id;
+  h.instance = INSTANCE;
   db.run('UPDATE strategy_instances SET account_id = ?, enabled = 1 WHERE id = ?', [ACCOUNT, INSTANCE]);
 
   h.mock = new MockIBGateway({ managedAccounts: [ACCOUNT], startOrderId: 5000, price });
@@ -114,7 +120,33 @@ async function startHarness({ startUtc = Date.UTC(2026, 11, 21, 15, 0, 0), price
   return h;
 }
 
+/**
+ * Regular session 14:30-21:00 UTC on weekdays (09:30-16:00 New York in
+ * winter), injected into the Bell so session-relative tasks resolve.
+ */
+function useFixedSession({ openUtc = [14, 30], closeUtc = [21, 0] } = {}) {
+  const bell = require('../../src/scheduler/bell');
+  bell.injectProvider({
+    getSession(symbol, ts) {
+      const d = new Date(ts);
+      const day = d.getUTCDay();
+      if (day === 0 || day === 6) return { open: null, close: null, isHoliday: false, isHalfDay: false, source: 'weekend' };
+      const base = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+      return {
+        open: base + (openUtc[0] * 60 + openUtc[1]) * 60000,
+        close: base + (closeUtc[0] * 60 + closeUtc[1]) * 60000,
+        isHoliday: false,
+        isHalfDay: false,
+        source: 'test'
+      };
+    },
+    getHolidays() { return []; }
+  });
+  return bell;
+}
+
 function stopHarness(h) {
+  try { require('../../src/scheduler/bell').clearProvider(); } catch (e) { /* ignore */ }
   if (h.alive) unwireMidas(h);
   db.closeDb();
   clock.resetToLive();
@@ -122,4 +154,4 @@ function stopHarness(h) {
   fs.rmSync(h.tmp, { recursive: true, force: true });
 }
 
-module.exports = { startHarness, stopHarness, ACCOUNT, INSTANCE, SPY };
+module.exports = { startHarness, stopHarness, useFixedSession, ACCOUNT, INSTANCE, SPY };
