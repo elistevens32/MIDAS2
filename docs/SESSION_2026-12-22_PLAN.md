@@ -15,7 +15,9 @@ Decisions recorded 2026-12-21 with Eli.
   (paper orders allowed), `IBKR_LIVE_ENABLED=false`, live account disabled.
 - Database migrated through 335; backup at `data/midas.db.bak-2026-12-21-pre-335`.
 - IBC points at Gateway 10.50 (`~/Documents/ibc-install/resources/gatewaystartmacos.sh`).
-- Guard lockout from the 2026-12-21 failed IBC login is still in place.
+- `~/ibc/config-paper.ini` credentials verified 2026-12-21 20:47: IBC logged in
+  on the first attempt, `verify-gateway.js` returned DUR448597. Guard lockout
+  cleared. Gateway now runs under IBC (auto restart time set by IBC).
 - Market data sharing to the paper user was turned on by Eli (untested).
 
 ## Policy
@@ -29,12 +31,25 @@ Decisions recorded 2026-12-21 with Eli.
 
 1. Gateway → Configure → Settings → API → Settings: **uncheck "Read-Only API"**,
    **check "Allow connections from localhost only"**, socket port 4002. (Decision Q2: option a.)
-2. Put the paper username and password that work into `~/ibc/config-paper.ini`
+2. ~~Put the paper username and password into `~/ibc/config-paper.ini`~~ Done and verified 2026-12-21.
    (needed for automated Gateway start). Claude never reads this file.
 
 ## Work, in order
 
 ### 1. Infrastructure that must land first
+0. **MIDAS crashes when Gateway disconnects (found 2026-12-21 20:47).** On
+   disconnect, `ConnectionSupervisor._scheduleReconnect`
+   (`src/broker/connection-supervisor.js:626`) asks for
+   `disconnected -> reconnecting`, but `VALID_TRANSITIONS` in
+   `src/broker/connection-manager.js` only allows `disconnected -> connecting`.
+   The state error is re-thrown inside the socket event handler and kills the
+   process, so there is no self-recovery at all. Fix the transition, make a
+   state-machine error never crash the process, and add a test that drops the
+   Gateway socket and expects a reconnect. Top priority: every daily Gateway
+   restart would kill MIDAS.
+   Also: the login guard only recognises IBC-started Gateways
+   (`GUARD_PROCESS_PATTERN`), so it would launch a second Gateway beside a
+   manually started one. Make it also refuse when port 4002 is already listening.
 1. Fix `db.queryFirst` (does not exist; db exports `queryOne`) in
    `routes/strategies.js` and `routes/alerts.js`. Affects dashboard position
    lookups incl. Flatten; alerts route errors at every poll.
