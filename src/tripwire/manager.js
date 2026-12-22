@@ -29,8 +29,11 @@
  * order manager (isExit). If the order manager cannot send it yet (an order
  * in flight, protective legs being cancelled first) it is retried on the
  * next bar until the position is flat.
- * TODO(H2.2): once orderManager.submit enqueues through orders/pacer, check
- * that isExit orders get exit priority there; nothing else changes here.
+ * With H2.2 (hookup/h1-h2 3a54f74) submit() queues through orders/pacer:
+ * isExit groups get exit priority, and a queued exit returns
+ * {submitted: true, queued: true} with its rows saved as 'pending', so the
+ * retry on the next bar sees order_in_flight and never sends a second exit.
+ * Re-run test/phase-h3/tripwires.test.js after the H2 merge.
  *
  * Switch: hookup.h3_tripwires in config/system.yaml.
  */
