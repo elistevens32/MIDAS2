@@ -108,13 +108,16 @@ function check({ fill, instance, position, account, reservationId, only = null }
 
   // 5. Position has protective order attached
   if (want('protective_stop') && position.quantity !== 0) {
-    const hasProtective = checkProtectiveOrder(position);
-    if (!hasProtective) {
+    const protection = getProtection(position);
+    if (!protection.broker) {
       issues.push({
         check: 'protective_stop',
         severity: SEVERITY.HALT,
-        message: 'Position exists without protective stop — Class 3 halt',
-        position: position.symbol
+        message: protection.midasBackup
+          ? 'Position has no working stop at IBKR (MIDAS tripwire backup only)'
+          : 'Position exists without protective stop — Class 3 halt',
+        position: position.symbol,
+        midasBackupOnly: protection.midasBackup
       });
     }
   }
@@ -169,27 +172,22 @@ function check({ fill, instance, position, account, reservationId, only = null }
 }
 
 /**
- * Check if position has a protective order.
+ * What protects a position.
+ *   broker: a working protective stop at IBKR, or a working exit order
+ *           (a position being closed is not unprotected; same rule as the
+ *           watchdog). This is what counts.
+ *   midasBackup: an armed MIDAS stop tripwire (registry type 'stop'). It
+ *           works only while MIDAS runs, so it never counts as protection
+ *           on its own (H3 keeps it armed after a broker stop dies).
  *
- * @param {Object} position - Position
- * @returns {boolean} True if has protective order
+ * @param {Object} position - positions row or tracker position
+ * @returns {{ broker: boolean, midasBackup: boolean }}
  */
-function checkProtectiveOrder(position) {
+function getProtection(position) {
   const accountId = position.accountId || position.account_id || null;
   const instanceId = position.instanceId || position.instance_id;
   const conId = position.conId || position.con_id || null;
 
-  // An armed MIDAS-side stop tripwire (tripwire registry type 'stop')
-  if (position.id != null) {
-    const tripwire = db.queryOne(`
-      SELECT 1 FROM tripwires
-      WHERE position_id = ? AND type = 'stop' AND fired_at IS NULL AND disarmed_at IS NULL
-    `, [String(position.id)]);
-    if (tripwire) return true;
-  }
-
-  // A working broker stop, or a working exit (a position being closed is
-  // not unprotected; same rule as the watchdog).
   const where = ['instance_id = ?', 'symbol = ?'];
   const params = [instanceId, position.symbol];
   if (accountId) { where.push('account_id = ?'); params.push(accountId); }
@@ -201,7 +199,25 @@ function checkProtectiveOrder(position) {
       AND ((COALESCE(is_protective, 0) = 1 AND order_type IN ('STP', 'STP LMT', 'TRAIL'))
            OR COALESCE(is_exit, 0) = 1)
   `, params);
-  return !!cover;
+
+  let midasBackup = false;
+  if (position.id != null) {
+    midasBackup = !!db.queryOne(`
+      SELECT 1 FROM tripwires
+      WHERE position_id = ? AND type = 'stop' AND fired_at IS NULL AND disarmed_at IS NULL
+    `, [String(position.id)]);
+  }
+  return { broker: !!cover, midasBackup };
+}
+
+/**
+ * Check if position has a protective order at the broker.
+ *
+ * @param {Object} position - Position
+ * @returns {boolean} True if a working stop (or exit) is at IBKR
+ */
+function checkProtectiveOrder(position) {
+  return getProtection(position).broker;
 }
 
 /**
@@ -263,6 +279,7 @@ function reset() {
 module.exports = {
   check,
   checkProtectiveOrder,
+  getProtection,
   validateDistinctAttribution,
   reset,
   FILL_PRICE_TOLERANCE,
