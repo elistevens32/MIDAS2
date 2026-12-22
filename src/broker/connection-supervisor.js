@@ -175,6 +175,12 @@ class ConnectionSupervisor extends EventEmitter {
   constructor(account, options = {}) {
     super();
 
+    // Every IBKR error is re-emitted as 'error' (and logged in _handleError).
+    // An EventEmitter 'error' with no listener throws and kills the process:
+    // with Gateway down, the first ECONNREFUSED crashed MIDAS (2026-12-21).
+    // Keep a default listener so emitting is always safe.
+    this.on('error', () => {});
+
     this.accountId = account.id;
     this.accountType = account.type;
     this.host = account.gatewayHost || '127.0.0.1';
@@ -423,7 +429,12 @@ class ConnectionSupervisor extends EventEmitter {
     console.log(`[ConnectionSupervisor:${this.accountId}] Disconnected from Gateway`);
 
     this.lastDisconnectAt = clock.now();
-    this.disconnectsToday++;
+    // Count a disconnect only when we had a working connection. Failed
+    // reconnect attempts while Gateway is down are not new disconnects
+    // (they turned health red: 9 "disconnects" for one Gateway restart).
+    if (this.connectionManager.isReady()) {
+      this.disconnectsToday++;
+    }
 
     this._stopHeartbeat();
 
@@ -502,6 +513,21 @@ class ConnectionSupervisor extends EventEmitter {
    */
   _handleError(event) {
     const { code, error, reqId } = event;
+
+    // 502 = could not connect (Gateway down or restarting). The socket may not
+    // report a disconnect, so schedule the next attempt here or the reconnect
+    // loop stops after one failed try.
+    if (code === 502 && !this.connectionManager.isReady()) {
+      const state = this.connectionManager.getState();
+      if (state !== ConnectionState.DISCONNECTED && state !== ConnectionState.RECONNECTING) {
+        try {
+          this.connectionManager.transition(ConnectionState.DISCONNECTED, { reason: 'connect failed (502)' });
+        } catch (err) {
+          console.error(`[ConnectionSupervisor:${this.accountId}] Connect-failed transition failed (continuing):`, err.message);
+        }
+      }
+      this._scheduleReconnect(FailureClass.RECOVERABLE);
+    }
 
     // Update farm health if this is a farm message
     const farmUpdate = this.farmHealth.updateFromMessage(code, String(error));

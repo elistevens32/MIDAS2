@@ -20,9 +20,19 @@ const Module = require('module');
 
 // Fake IBApi: emits 'connected' when connect() is called; the test drives the rest.
 const clients = [];
+let refuseConnects = 0; // >0: the next N connect() calls fail like a downed Gateway
 class FakeIBApi extends EventEmitter {
   constructor(opts) { super(); this.opts = opts; clients.push(this); }
-  connect() { setImmediate(() => this.emit('connected')); return this; }
+  connect() {
+    if (refuseConnects > 0) {
+      refuseConnects--;
+      // What @stoqey/ib reports when nothing listens on the port: error 502, no 'connected'.
+      setImmediate(() => this.emit('error', new Error('connect ECONNREFUSED 127.0.0.1:4002'), 502, -1));
+    } else {
+      setImmediate(() => this.emit('connected'));
+    }
+    return this;
+  }
   disconnect() { /* old client is discarded; no events */ }
   reqCurrentTime() {}
   reqMarketDataType() {}
@@ -86,13 +96,29 @@ describe('ConnectionSupervisor reconnect after Gateway disconnect', () => {
         `cycle ${cycle}: should be RECONNECTING after the drop`);
       assert.ok(sup.reconnectTimer, `cycle ${cycle}: a reconnect is scheduled`);
       // Handlers must not stack: one disconnect event handled once per client.
-      assert.ok(sup.disconnectsToday - before <= 2,
-        `cycle ${cycle}: disconnect counted ${sup.disconnectsToday - before} times for 2 events`);
+      assert.strictEqual(sup.disconnectsToday - before, 1,
+        `cycle ${cycle}: one real disconnect counted once`);
 
       const clientCount = clients.length;
       await waitFor(() => clients.length > clientCount, 15000, `cycle ${cycle} reconnect attempt`);
       await handshake(sup);
       assert.ok(sup.connectionManager.isReady(), `cycle ${cycle}: READY again`);
     }
+  });
+
+  it('keeps retrying while Gateway is down, then reconnects (no crash on ECONNREFUSED)', async () => {
+    assert.ok(sup.connectionManager.isReady(), 'starts READY');
+    refuseConnects = 3;
+    const c = clients[clients.length - 1];
+    const before = sup.disconnectsToday;
+    assert.doesNotThrow(() => c.emit('disconnected'));
+
+    // 3 refused attempts, then the 4th connects. Backoff grows, so allow time.
+    const start = clients.length;
+    await waitFor(() => clients.length >= start + 4, 40000, '4 reconnect attempts');
+    await handshake(sup);
+    assert.ok(sup.connectionManager.isReady(), 'READY after Gateway came back');
+    assert.strictEqual(refuseConnects, 0);
+    assert.strictEqual(sup.disconnectsToday - before, 1, 'refused retries are not counted as disconnects');
   });
 });
