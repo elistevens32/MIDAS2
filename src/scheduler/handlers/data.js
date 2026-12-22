@@ -76,8 +76,16 @@ async function contractRefresh(context) {
  * Bar Retention Cleanup - purge bars older than retention window.
  *
  * Runs weekly to remove old bar data beyond retention period.
+ * With hookup.h5_retention on, data/retention decides (per-timeframe windows,
+ * instance look-back respected); switched off, the flat 90-day SQL below.
  */
 async function barRetentionCleanup(context) {
+  // H5.4: data/retention keeps what instances still need (data-quality)
+  const dataQuality = require('../../data/data-quality');
+  if (dataQuality.isEnabled('retention')) {
+    return dataQuality.barRetention(context);
+  }
+
   const { timestamp } = context;
 
   // Default retention: 90 days

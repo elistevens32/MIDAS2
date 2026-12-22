@@ -30,6 +30,7 @@ const aggregator = require('./aggregator');
 const gapDetector = require('./gap-detector');
 const backfill = require('./backfill');
 const adjustmentDetector = require('./adjustment-detector');
+const retention = require('./retention');
 
 // Default symbol for market-hours questions (the scheduler uses the same one)
 const DEFAULT_CALENDAR_SYMBOL = 'SPY';
@@ -267,6 +268,7 @@ function reset() {
   adjustmentDetector.reset();
   adjustmentState.clear();
   alertSeen.clear();
+  retention.reset();
 }
 
 function isWired() {
@@ -777,6 +779,90 @@ function getAdjustmentState(symbol) {
   return adjustmentState.get(symbol) || null;
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// H5.4 RETENTION
+// The bar_retention_cleanup task purges through data/retention, which keeps
+// every bar an instance still needs for its look-back and never deletes
+// bars of symbols nothing uses any more (it reports them instead).
+// ═══════════════════════════════════════════════════════════════════════════
+
+// Bars the data-quality checks themselves need for watchlist symbols:
+// two regular sessions of 1-minute bars, with margin.
+const WATCHLIST_WARMUP_BARS = { '1m': 2 * 390 + 60, '5m': 200, '15m': 100, '30m': 50, '1h': 50, '1d': 30 };
+const DEFAULT_INSTANCE_WARMUP_BARS = 500;
+
+function parseJsonList(text) {
+  try {
+    const v = JSON.parse(text);
+    return Array.isArray(v) ? v : [];
+  } catch (err) {
+    return [];
+  }
+}
+
+/**
+ * Look-back requirements: each enabled instance's symbols and timeframes
+ * (warm-up from params.warmupBars / params.lookbackBars, else 500 bars), and
+ * the enabled watchlist on every stored timeframe.
+ */
+function retentionRequirements() {
+  const requirements = [];
+  const timeframes = Object.keys(barStore.TIMEFRAMES);
+
+  for (const inst of db.query('SELECT id, symbols, timeframes, params FROM strategy_instances WHERE enabled = 1')) {
+    let params = {};
+    try { params = JSON.parse(inst.params || '{}') || {}; } catch (err) { /* keep default */ }
+    const warmupBars = Number(params.warmupBars || params.lookbackBars) || DEFAULT_INSTANCE_WARMUP_BARS;
+    for (const symbol of parseJsonList(inst.symbols)) {
+      for (const timeframe of parseJsonList(inst.timeframes)) {
+        if (!timeframes.includes(timeframe)) continue; // e.g. 5s realtime bars are not stored
+        requirements.push({ instanceId: inst.id, symbol, timeframe, warmupBars });
+      }
+    }
+  }
+
+  for (const row of db.query('SELECT DISTINCT symbol FROM watchlist WHERE enabled = 1')) {
+    for (const timeframe of timeframes) {
+      requirements.push({ instanceId: 'watchlist', symbol: row.symbol, timeframe, warmupBars: WATCHLIST_WARMUP_BARS[timeframe] });
+    }
+  }
+  return requirements;
+}
+
+/**
+ * The bar_retention_cleanup task (weekly).
+ *
+ * @param {Object} context - { timestamp }
+ * @returns {Object} retention.purgeAll() result
+ */
+function barRetention(context = {}) {
+  if (!wired) wire();
+  const timestamp = context.timestamp ?? clock.now();
+  const requirements = retentionRequirements();
+  retention.init({ instanceRequirements: requirements, sendAlert });
+
+  const result = retention.purgeAll();
+
+  const refused = [];
+  const orphaned = new Set();
+  for (const [timeframe, r] of Object.entries(result.timeframes)) {
+    for (const x of r.symbolsRefused) refused.push(`${x.symbol} ${timeframe}`);
+    for (const sym of r.symbolsNoLongerNeeded) orphaned.add(sym);
+  }
+
+  eventLog.logEvent('bar_retention_cleanup', 'scheduler', {
+    timestamp,
+    via: 'data/retention',
+    retentionDays: retention.getStatus().retention,
+    requirements: requirements.length,
+    deletedCount: result.totalBarsDeleted,
+    refused,
+    orphaned: Array.from(orphaned)
+  });
+  console.log(`[CLEANUP] Retention: deleted ${result.totalBarsDeleted} bars; ${refused.length} refused (look-back); ${orphaned.size} orphaned symbol(s) kept`);
+  return result;
+}
+
 module.exports = {
   // switches
   isEnabled,
@@ -802,6 +888,10 @@ module.exports = {
   // H5.3
   checkRefetchedBars,
   getAdjustmentState,
+
+  // H5.4
+  barRetention,
+  retentionRequirements,
 
   // constants
   OPEN_GRACE_MS
