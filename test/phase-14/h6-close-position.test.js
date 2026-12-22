@@ -89,6 +89,9 @@ describe('H6.5 close-position button', () => {
 
   it('cancels the stop and target, closes at market, pauses; the round trip is attributed', async () => {
     openBracket(450.00);
+    db.run(`INSERT INTO bars (symbol, con_id, timeframe, open_time, open_cents, high_cents, low_cents, close_cents, volume, source, created_at)
+            VALUES ('SPY', ?, '1m', ?, 45010, 45030, 45000, 45020, 1000, 'live', ?)`,
+    [fx.CON_IDS.SPY, fx.getTime() - 60000, fx.getTime()]);
     ibkrAnswers({ fillAt: 450.25 });
     const r = await flatten();
     assert.strictEqual(r.body.success, true, JSON.stringify(r.body));
@@ -98,6 +101,7 @@ describe('H6.5 close-position button', () => {
     assert.strictEqual(position().quantity, 0);
     assert.strictEqual(enabled(), 0);
     const close = db.queryOne("SELECT * FROM orders WHERE client_order_id LIKE 'MIDAS-flat-%'");
+    assert.strictEqual(close.decision_price_cents, 45020, 'newest bar close, not the average entry');
     assert.strictEqual(close.action, 'SELL');
     assert.strictEqual(close.order_type, 'MKT');
     assert.strictEqual(close.status, 'filled');

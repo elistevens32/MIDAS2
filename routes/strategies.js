@@ -492,6 +492,14 @@ function waitUntil(predicate, timeoutMs, pollMs) {
  *   3. wait until the instance is flat
  * Never pretends: success is false with the reason when anything is left.
  */
+function lastBarCloseCents(conId, now) {
+  const row = db.queryOne(
+    'SELECT close_cents, open_time FROM bars WHERE con_id = ? ORDER BY open_time DESC LIMIT 1', [conId]);
+  if (!row || !(row.close_cents > 0)) return null;
+  const openMs = row.open_time < 1e12 ? row.open_time * 1000 : row.open_time;
+  return now - openMs <= 15 * 60 * 1000 ? row.close_cents : null;
+}
+
 async function flattenInstance(accountId, instanceId, options = {}) {
   const { reason = 'flatten', cancelWaitMs = 10000, fillWaitMs = 15000, pollMs = 250 } = options;
   const orderManager = require('../src/orders/order-manager');
@@ -524,7 +532,10 @@ async function flattenInstance(accountId, instanceId, options = {}) {
         orderType: 'MKT',
         tif: 'DAY',
         isExit: true,
-        decisionPriceCents: pos.avgEntryCents,
+        // Same rule as order-manager closeAllPositions (H2, e8bf44e): newest
+        // bar close within 15 min, else the average entry. Duplicate of its
+        // lastPriceCents; use that one once it is exported after the merge.
+        decisionPriceCents: lastBarCloseCents(pos.conId, clock.now()) || pos.avgEntryCents,
         decisionTime: clock.now()
       };
       const r = orderManager.submit([order], { accountId, instanceId });
