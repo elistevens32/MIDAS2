@@ -111,7 +111,9 @@
       "type": "object",
       "description": "Hookup Plan V2 switches, one per phase (docs/HOOKUP_PLAN_V2.md)",
       "properties": {
-        "h0": { "type": "boolean", "default": true, "description": "H0: act on IBKR connectivity messages 1100/1101/1102" }
+        "h0": { "type": "boolean", "default": true, "description": "H0: act on IBKR connectivity messages 1100/1101/1102" },
+        "h3_rules": { "type": "boolean", "default": true, "description": "H3: rules engine stage in the signal pipeline (config/rules/*.yaml)" },
+        "h3_tripwires": { "type": "boolean", "default": true, "description": "H3: MIDAS-side tripwires armed on entry fills and evaluated on every bar" }
       }
     },
     "strategyState": {

@@ -43,6 +43,12 @@ durability:
 hookup:
   # H0: act on IBKR 1100/1101/1102 (reduce_only, re-subscribe, reconcile)
   h0: true
+  # H3: rules stage between the strategy and the risk gate (config/rules/*.yaml).
+  # false = the stage is skipped entirely (no veto, nothing recorded).
+  h3_rules: true
+  # H3: MIDAS-side tripwires (stop, target, elapsed time) armed on entry fills
+  # and evaluated on every bar close; a firing tripwire submits an exit.
+  h3_tripwires: true
 
 strategyState:
   # Maximum size of strategy state JSON (bytes) - 64KB limit enforced in code
