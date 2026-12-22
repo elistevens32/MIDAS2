@@ -22,6 +22,9 @@ const assert = require('assert');
 const db = require('../../src/core/db');
 const accountRegistry = require('../../src/core/account-registry');
 const tradingModes = require('../../src/safety/trading-modes');
+// raiseCause/clearCause were removed from trading-modes (now enforcer.raiseModeCause);
+// tests set up arbitrary causes through this helper.
+const modeCauses = require('../helpers/mode-causes');
 
 const TEST_DB_DIR = path.join(__dirname, 'fixtures');
 const TEST_DB_PATH = path.join(TEST_DB_DIR, 'test-trading-modes.db');
@@ -132,7 +135,7 @@ test('SCOPES: defines all four scopes', () => {
 
 test('raiseCause: validates scope', () => {
   assert.throws(
-    () => tradingModes.raiseCause({
+    () => modeCauses.raiseCause({
       causeKey: 'test:invalid-scope',
       mode: 'reduce_only',
       sourceModule: 'test',
@@ -145,7 +148,7 @@ test('raiseCause: validates scope', () => {
 
 test('raiseCause: account scope requires accountId', () => {
   assert.throws(
-    () => tradingModes.raiseCause({
+    () => modeCauses.raiseCause({
       causeKey: 'test:account-no-id',
       mode: 'reduce_only',
       sourceModule: 'test',
@@ -158,7 +161,7 @@ test('raiseCause: account scope requires accountId', () => {
 });
 
 test('raiseCause: creates global cause by default', () => {
-  const result = tradingModes.raiseCause({
+  const result = modeCauses.raiseCause({
     causeKey: 'test:global-default',
     mode: 'reduce_only',
     sourceModule: 'test',
@@ -170,7 +173,7 @@ test('raiseCause: creates global cause by default', () => {
 });
 
 test('raiseCause: creates account-scoped cause', () => {
-  const result = tradingModes.raiseCause({
+  const result = modeCauses.raiseCause({
     causeKey: 'test:account-scoped',
     mode: 'reduce_only',
     sourceModule: 'test',
@@ -190,7 +193,7 @@ test('raiseCause: creates account-scoped cause', () => {
 
 test('account isolation: break on TEST001 does not affect DU1234567', () => {
   // Raise a cause on the test account
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'reconciliation_break:TEST001',
     mode: 'reduce_only',
     sourceModule: 'reconciler',
@@ -211,7 +214,7 @@ test('account isolation: break on TEST001 does not affect DU1234567', () => {
 
 test('global cause: affects both accounts', () => {
   // Raise a global cause
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'clock_drift:global',
     mode: 'reduce_only',
     sourceModule: 'clock',
@@ -243,7 +246,7 @@ test('getEffectiveModeForInstance: combines all scopes', () => {
   assert.strictEqual(result.effective, 'normal');
 
   // Raise a global cause
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:global',
     mode: 'reduce_only',
     sourceModule: 'test',
@@ -264,7 +267,7 @@ test('effective mode resolves to maximum across scopes', () => {
   };
 
   // Raise causes at different levels
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:global-low',
     mode: 'reduce_only',  // order 1
     sourceModule: 'test',
@@ -272,7 +275,7 @@ test('effective mode resolves to maximum across scopes', () => {
     scope: 'global'
   });
 
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:account-high',
     mode: 'wind_down',  // order 2 (higher)
     sourceModule: 'test',
@@ -322,7 +325,7 @@ test('all mode combinations resolve to maximum', () => {
 
 test('automated trigger can only increase mode', () => {
   // Raise a cause
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:auto-escalate',
     mode: 'reduce_only',
     sourceModule: 'test',
@@ -333,7 +336,7 @@ test('automated trigger can only increase mode', () => {
   assert.strictEqual(modeBefore, 'reduce_only');
 
   // Raising the same cause again is idempotent (no-op)
-  const result = tradingModes.raiseCause({
+  const result = modeCauses.raiseCause({
     causeKey: 'test:auto-escalate',
     mode: 'reduce_only',
     sourceModule: 'test',
@@ -345,7 +348,7 @@ test('automated trigger can only increase mode', () => {
 });
 
 test('clearCause requires reason and clearedBy', () => {
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:require-clear-reason',
     mode: 'reduce_only',
     sourceModule: 'test',
@@ -354,7 +357,7 @@ test('clearCause requires reason and clearedBy', () => {
 
   // Must have clearedBy
   assert.throws(
-    () => tradingModes.clearCause({
+    () => modeCauses.clearCause({
       causeKey: 'test:require-clear-reason',
       reason: 'Condition resolved'
       // Missing clearedBy
@@ -364,7 +367,7 @@ test('clearCause requires reason and clearedBy', () => {
 
   // Must have reason
   assert.throws(
-    () => tradingModes.clearCause({
+    () => modeCauses.clearCause({
       causeKey: 'test:require-clear-reason',
       clearedBy: 'operator:test'
       // Missing reason
@@ -389,7 +392,7 @@ test('isActionAllowed: uses instance context', () => {
   assert.strictEqual(result.allowed, true);
 
   // Raise account-scoped cause
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:block-opens',
     mode: 'reduce_only',
     sourceModule: 'test',

@@ -53,6 +53,9 @@ function styleOf(src) {
   if (/require\(['"]node:test['"]\)/.test(src)) return 'nodetest';
   const hasDescribe = /^\s*describe\(/m.test(src);
   const definesTest = /function\s+test\s*\(/.test(src);
+  // Files that use the jest global (jest.fn, jest.useFakeTimers, ...) need jest
+  // even when they use it() rather than test() (phase-03 outbox/router).
+  if (hasDescribe && /\bjest\.(fn|useFakeTimers|spyOn|mock|advanceTimersByTime)\b/.test(src)) return 'jest';
   if (hasDescribe && !definesTest && /^\s*test\(/m.test(src) && !/require\(['"]expect['"]\)/.test(src)) return 'jest';
   if (hasDescribe) return 'mocha';
   return 'script';

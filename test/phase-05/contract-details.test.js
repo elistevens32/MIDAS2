@@ -73,6 +73,10 @@ function setup() {
   db.initDb({ path: testDbPath });
   const migrationsDir = path.join(__dirname, '../../migrations');
   migrations.migrateUp(migrationsDir);
+  // Migration 330 seeds SPY (con_id 756733) into instruments and the
+  // watchlist; these tests start from an empty instrument store.
+  db.run('DELETE FROM watchlist');
+  instrumentSpec.clearAll();
   clock.resetToLive();
   contractDetails.clearResolutionLog();
 }

@@ -16,6 +16,9 @@ const db = require('../../src/core/db');
 const clock = require('../../src/core/clock');
 const migrations = require('../../src/core/migrations');
 const tradingModes = require('../../src/safety/trading-modes');
+// raiseCause/clearCause were removed from trading-modes (now enforcer.raiseModeCause);
+// tests set up arbitrary causes through this helper.
+const modeCauses = require('../helpers/mode-causes');
 const tradingModePolicy = require('../../src/safety/trading-mode-policy');
 
 const migrationsDir = path.join(__dirname, '../../migrations');
@@ -92,7 +95,7 @@ test('isMoreRestrictive correctly identifies more restrictive modes', () => {
 test('raiseCause creates a new cause and changes mode', () => {
   assert.strictEqual(tradingModes.getCurrentMode(), 'normal');
 
-  const result = tradingModes.raiseCause({
+  const result = modeCauses.raiseCause({
     causeKey: 'test:stale_data',
     mode: 'reduce_only',
     sourceModule: 'data-feed',
@@ -109,7 +112,7 @@ test('raiseCause creates a new cause and changes mode', () => {
 });
 
 test('raiseCause is idempotent - raising same cause twice does not duplicate', () => {
-  const result1 = tradingModes.raiseCause({
+  const result1 = modeCauses.raiseCause({
     causeKey: 'test:connection_lost',
     mode: 'reduce_only',
     sourceModule: 'broker',
@@ -119,7 +122,7 @@ test('raiseCause is idempotent - raising same cause twice does not duplicate', (
 
   assert.strictEqual(result1.wasRaised, true);
 
-  const result2 = tradingModes.raiseCause({
+  const result2 = modeCauses.raiseCause({
     causeKey: 'test:connection_lost',
     mode: 'reduce_only',
     sourceModule: 'broker',
@@ -137,19 +140,19 @@ test('raiseCause is idempotent - raising same cause twice does not duplicate', (
 
 test('raiseCause validates required parameters', () => {
   assert.throws(() => {
-    tradingModes.raiseCause({});
+    modeCauses.raiseCause({});
   }, /causeKey is required/);
 
   assert.throws(() => {
-    tradingModes.raiseCause({ causeKey: 'test' });
+    modeCauses.raiseCause({ causeKey: 'test' });
   }, /Invalid mode/);
 
   assert.throws(() => {
-    tradingModes.raiseCause({ causeKey: 'test', mode: 'reduce_only' });
+    modeCauses.raiseCause({ causeKey: 'test', mode: 'reduce_only' });
   }, /sourceModule is required/);
 
   assert.throws(() => {
-    tradingModes.raiseCause({
+    modeCauses.raiseCause({
       causeKey: 'test',
       mode: 'reduce_only',
       sourceModule: 'test'
@@ -159,7 +162,7 @@ test('raiseCause validates required parameters', () => {
 
 test('raiseCause rejects invalid modes', () => {
   assert.throws(() => {
-    tradingModes.raiseCause({
+    modeCauses.raiseCause({
       causeKey: 'test',
       mode: 'flatten', // flatten is not a valid cause mode
       sourceModule: 'test',
@@ -168,7 +171,7 @@ test('raiseCause rejects invalid modes', () => {
   }, /Invalid mode: flatten/);
 
   assert.throws(() => {
-    tradingModes.raiseCause({
+    modeCauses.raiseCause({
       causeKey: 'test',
       mode: 'normal', // normal is not a valid cause mode
       sourceModule: 'test',
@@ -186,7 +189,7 @@ test('mode is a SET of causes - clearing one with another active leaves system r
   assert.strictEqual(tradingModes.getCurrentMode(), 'normal');
 
   // Raise first cause
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:cause_1',
     mode: 'reduce_only',
     sourceModule: 'detector_1',
@@ -197,7 +200,7 @@ test('mode is a SET of causes - clearing one with another active leaves system r
   assert.strictEqual(tradingModes.getCurrentMode(), 'reduce_only');
 
   // Raise second cause
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:cause_2',
     mode: 'reduce_only',
     sourceModule: 'detector_2',
@@ -209,7 +212,7 @@ test('mode is a SET of causes - clearing one with another active leaves system r
   assert.strictEqual(tradingModes.getActiveCauses().length, 2);
 
   // Clear first cause
-  tradingModes.clearCause({
+  modeCauses.clearCause({
     causeKey: 'test:cause_1',
     clearedBy: 'operator:test',
     reason: 'First condition resolved'
@@ -220,7 +223,7 @@ test('mode is a SET of causes - clearing one with another active leaves system r
   assert.strictEqual(tradingModes.getActiveCauses().length, 1);
 
   // Clear second cause
-  tradingModes.clearCause({
+  modeCauses.clearCause({
     causeKey: 'test:cause_2',
     clearedBy: 'operator:test',
     reason: 'Second condition resolved'
@@ -233,7 +236,7 @@ test('mode is a SET of causes - clearing one with another active leaves system r
 
 test('effective mode is the most restrictive among active causes', () => {
   // Raise a reduce_only cause
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:reduce_only_cause',
     mode: 'reduce_only',
     sourceModule: 'detector_1',
@@ -244,7 +247,7 @@ test('effective mode is the most restrictive among active causes', () => {
   assert.strictEqual(tradingModes.getCurrentMode(), 'reduce_only');
 
   // Raise a wind_down cause - should escalate
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:wind_down_cause',
     mode: 'wind_down',
     sourceModule: 'detector_2',
@@ -255,7 +258,7 @@ test('effective mode is the most restrictive among active causes', () => {
   assert.strictEqual(tradingModes.getCurrentMode(), 'wind_down');
 
   // Clear wind_down cause - should drop to reduce_only
-  tradingModes.clearCause({
+  modeCauses.clearCause({
     causeKey: 'test:wind_down_cause',
     clearedBy: 'operator:test',
     reason: 'Resolved'
@@ -269,7 +272,7 @@ test('effective mode is the most restrictive among active causes', () => {
 // ===========================================================================
 
 test('clearCause requires reason', () => {
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:cause',
     mode: 'reduce_only',
     sourceModule: 'test',
@@ -278,7 +281,7 @@ test('clearCause requires reason', () => {
   });
 
   assert.throws(() => {
-    tradingModes.clearCause({
+    modeCauses.clearCause({
       causeKey: 'test:cause',
       clearedBy: 'operator:test'
       // Missing reason
@@ -287,7 +290,7 @@ test('clearCause requires reason', () => {
 });
 
 test('clearCause requires clearedBy', () => {
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:cause',
     mode: 'reduce_only',
     sourceModule: 'test',
@@ -296,7 +299,7 @@ test('clearCause requires clearedBy', () => {
   });
 
   assert.throws(() => {
-    tradingModes.clearCause({
+    modeCauses.clearCause({
       causeKey: 'test:cause',
       reason: 'Test reason'
       // Missing clearedBy
@@ -305,7 +308,7 @@ test('clearCause requires clearedBy', () => {
 });
 
 test('clearCause records reason in database', () => {
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:cause',
     mode: 'reduce_only',
     sourceModule: 'test',
@@ -313,7 +316,7 @@ test('clearCause records reason in database', () => {
     clearCondition: 'Test'
   });
 
-  tradingModes.clearCause({
+  modeCauses.clearCause({
     causeKey: 'test:cause',
     clearedBy: 'operator:john',
     reason: 'Issue resolved after restart'
@@ -329,7 +332,7 @@ test('clearCause records reason in database', () => {
 });
 
 test('clearCause returns restriction decreased flag', () => {
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:cause',
     mode: 'reduce_only',
     sourceModule: 'test',
@@ -337,7 +340,7 @@ test('clearCause returns restriction decreased flag', () => {
     clearCondition: 'Test'
   });
 
-  const result = tradingModes.clearCause({
+  const result = modeCauses.clearCause({
     causeKey: 'test:cause',
     clearedBy: 'operator:test',
     reason: 'Resolved'
@@ -350,7 +353,7 @@ test('clearCause returns restriction decreased flag', () => {
 });
 
 test('clearCause on non-existent cause returns notFound', () => {
-  const result = tradingModes.clearCause({
+  const result = modeCauses.clearCause({
     causeKey: 'test:nonexistent',
     clearedBy: 'operator:test',
     reason: 'Test'
@@ -361,7 +364,7 @@ test('clearCause on non-existent cause returns notFound', () => {
 });
 
 test('clearCause on already cleared cause returns alreadyCleared', () => {
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:cause',
     mode: 'reduce_only',
     sourceModule: 'test',
@@ -369,13 +372,13 @@ test('clearCause on already cleared cause returns alreadyCleared', () => {
     clearCondition: 'Test'
   });
 
-  tradingModes.clearCause({
+  modeCauses.clearCause({
     causeKey: 'test:cause',
     clearedBy: 'operator:test',
     reason: 'First clear'
   });
 
-  const result = tradingModes.clearCause({
+  const result = modeCauses.clearCause({
     causeKey: 'test:cause',
     clearedBy: 'operator:test',
     reason: 'Second clear'
@@ -390,7 +393,7 @@ test('clearCause on already cleared cause returns alreadyCleared', () => {
 // ===========================================================================
 
 test('clearAllCauses requires operator prefix', () => {
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:cause',
     mode: 'reduce_only',
     sourceModule: 'test',
@@ -407,7 +410,7 @@ test('clearAllCauses requires operator prefix', () => {
 });
 
 test('clearAllCauses clears all active causes', () => {
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:cause_1',
     mode: 'reduce_only',
     sourceModule: 'test',
@@ -415,7 +418,7 @@ test('clearAllCauses clears all active causes', () => {
     clearCondition: 'Test'
   });
 
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:cause_2',
     mode: 'wind_down',
     sourceModule: 'test',
@@ -451,7 +454,7 @@ test('isActionAllowed: closes ALWAYS allowed - Standing Constraint 18', () => {
   assert.strictEqual(tradingModes.isActionAllowed('close').allowed, true);
 
   // Test in reduce_only mode
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:reduce_only',
     mode: 'reduce_only',
     sourceModule: 'test',
@@ -461,7 +464,7 @@ test('isActionAllowed: closes ALWAYS allowed - Standing Constraint 18', () => {
   assert.strictEqual(tradingModes.isActionAllowed('close').allowed, true);
 
   // Test in wind_down mode
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:wind_down',
     mode: 'wind_down',
     sourceModule: 'test',
@@ -475,7 +478,7 @@ test('isActionAllowed: closes ALWAYS allowed - Standing Constraint 18', () => {
 });
 
 test('isActionAllowed: opens blocked in reduce_only mode', () => {
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:cause',
     mode: 'reduce_only',
     sourceModule: 'test',
@@ -490,7 +493,7 @@ test('isActionAllowed: opens blocked in reduce_only mode', () => {
 });
 
 test('isActionAllowed: opens blocked in wind_down mode', () => {
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:cause',
     mode: 'wind_down',
     sourceModule: 'test',
@@ -507,7 +510,7 @@ test('isActionAllowed: entry synonym works', () => {
   const result = tradingModes.isActionAllowed('entry');
   assert.strictEqual(result.allowed, true);
 
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:cause',
     mode: 'reduce_only',
     sourceModule: 'test',
@@ -526,7 +529,7 @@ test('isActionAllowed: entry synonym works', () => {
 test('isManagementAllowed: allowed in normal, reduce_only, wind_down', () => {
   assert.strictEqual(tradingModes.isManagementAllowed().allowed, true);
 
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:reduce',
     mode: 'reduce_only',
     sourceModule: 'test',
@@ -535,7 +538,7 @@ test('isManagementAllowed: allowed in normal, reduce_only, wind_down', () => {
   });
   assert.strictEqual(tradingModes.isManagementAllowed().allowed, true);
 
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:wind',
     mode: 'wind_down',
     sourceModule: 'test',
@@ -561,7 +564,7 @@ test('getModeStatus returns complete status object', () => {
 });
 
 test('getModeStatus shows active causes', () => {
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:stale_data',
     mode: 'reduce_only',
     sourceModule: 'data-feed',
@@ -586,7 +589,7 @@ test('getModeStatus shows active causes', () => {
 
 test('mode persists across database reconnect (simulated restart)', () => {
   // Raise a cause
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:persistent_cause',
     mode: 'reduce_only',
     sourceModule: 'test',
@@ -611,7 +614,7 @@ test('mode persists across database reconnect (simulated restart)', () => {
 // ===========================================================================
 
 test('getModeHistory returns mode change events', () => {
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:cause',
     mode: 'reduce_only',
     sourceModule: 'test',
@@ -619,7 +622,7 @@ test('getModeHistory returns mode change events', () => {
     clearCondition: 'Test'
   });
 
-  tradingModes.clearCause({
+  modeCauses.clearCause({
     causeKey: 'test:cause',
     clearedBy: 'operator:test',
     reason: 'Resolved'
@@ -717,7 +720,7 @@ test('willTriggerModeChange identifies mode-changing detectors', () => {
 
 test('raiseCause can reactivate a previously cleared cause', () => {
   // Raise
-  tradingModes.raiseCause({
+  modeCauses.raiseCause({
     causeKey: 'test:reactivate',
     mode: 'reduce_only',
     sourceModule: 'test',
@@ -726,7 +729,7 @@ test('raiseCause can reactivate a previously cleared cause', () => {
   });
 
   // Clear
-  tradingModes.clearCause({
+  modeCauses.clearCause({
     causeKey: 'test:reactivate',
     clearedBy: 'operator:test',
     reason: 'Cleared'
@@ -735,7 +738,7 @@ test('raiseCause can reactivate a previously cleared cause', () => {
   assert.strictEqual(tradingModes.getCurrentMode(), 'normal');
 
   // Raise again
-  const result = tradingModes.raiseCause({
+  const result = modeCauses.raiseCause({
     causeKey: 'test:reactivate',
     mode: 'reduce_only',
     sourceModule: 'test',

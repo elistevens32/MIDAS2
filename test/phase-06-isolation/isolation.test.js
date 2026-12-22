@@ -34,6 +34,9 @@ const accountRegistry = require('../../src/core/account-registry');
 const adapterRegistry = require('../../src/broker/adapter-registry');
 const exposureLedger = require('../../src/risk/exposure-ledger');
 const tradingModes = require('../../src/safety/trading-modes');
+// raiseCause/clearCause were removed from trading-modes (now enforcer.raiseModeCause);
+// tests set up arbitrary causes through this helper.
+const modeCauses = require('../helpers/mode-causes');
 const fillBarrier = require('../../src/safety/fill-barrier');
 const accountRouter = require('../../src/orders/account-router');
 const routingAssertion = require('../../src/orders/routing-assertion');
@@ -345,7 +348,7 @@ test(
   '4. Reconciliation break isolation',
   () => {
     // Raise an account-scoped cause on test account
-    tradingModes.raiseCause({
+    modeCauses.raiseCause({
       causeKey: 'reconciliation_break:TEST001',
       mode: 'reduce_only',
       sourceModule: 'reconciler',
@@ -373,7 +376,7 @@ test(
   '5. Account-scoped trading mode isolation',
   () => {
     // Raise account-scoped cause on paper
-    tradingModes.raiseCause({
+    modeCauses.raiseCause({
       causeKey: 'daily_loss_limit:DU1234567',
       mode: 'wind_down',
       sourceModule: 'risk',
@@ -398,7 +401,7 @@ test(
   '6. Global trading mode affects all accounts',
   () => {
     // Raise a global cause
-    tradingModes.raiseCause({
+    modeCauses.raiseCause({
       causeKey: 'market_data_stale:global',
       mode: 'reduce_only',
       sourceModule: 'market-data',
@@ -429,7 +432,7 @@ test(
     };
 
     // Raise global reduce_only
-    tradingModes.raiseCause({
+    modeCauses.raiseCause({
       causeKey: 'test:global-low',
       mode: 'reduce_only',
       sourceModule: 'test',
@@ -438,7 +441,7 @@ test(
     });
 
     // Raise account wind_down (more restrictive)
-    tradingModes.raiseCause({
+    modeCauses.raiseCause({
       causeKey: 'test:account-high',
       mode: 'wind_down',
       sourceModule: 'test',
