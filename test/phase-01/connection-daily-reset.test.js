@@ -36,7 +36,13 @@ describe('connection_daily_reset task', () => {
     db.initDb({ path: dbPath });
     migrations.migrateUp(path.join(__dirname, '../../migrations'));
     bell.injectProvider({
-      getSession: () => ({ open: OPEN, close: CLOSE, isHoliday: false, isHalfDay: false }),
+      // Same times every weekday (OPEN/CLOSE are on Wednesday 2026-12-23).
+      getSession: (symbol, ts) => {
+        const d = new Date(ts);
+        if (d.getUTCDay() === 0 || d.getUTCDay() === 6) return { isHoliday: false, open: null, close: null };
+        const shift = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(2026, 11, 23);
+        return { open: OPEN + shift, close: CLOSE + shift, isHoliday: false, isHalfDay: false };
+      },
       getHolidays: () => []
     });
     for (const id of ['DUTEST1', 'DUTEST2']) {
@@ -92,5 +98,16 @@ describe('connection_daily_reset task', () => {
     }
     const ev = db.queryOne("SELECT detail FROM events WHERE type = 'connection_daily_counters_reset' ORDER BY id DESC LIMIT 1");
     assert.strictEqual(JSON.parse(ev.detail).accounts, 2);
+  });
+
+  it('runs once per day, not on every later tick (2026-12-22 regression)', async () => {
+    const count = () => db.queryOne(
+      "SELECT COUNT(*) AS n FROM events WHERE type = 'connection_daily_counters_reset'").n;
+    const before = count();
+    await recurringTasks.evaluateTick(OPEN - 58 * MIN);
+    await recurringTasks.evaluateTick(OPEN + 60 * MIN);
+    assert.strictEqual(count(), before, 'no re-run the same day');
+    assert.ok(recurringTasks.getTask('connection_daily_reset').next_run_at > OPEN,
+      'next run is the next session');
   });
 });

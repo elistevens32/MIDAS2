@@ -3,8 +3,14 @@
 # MIDAS v2 Scheduled Tasks Configuration
 # ═══════════════════════════════════════════════════════════════════════════════
 #
-# This file defines all 30 MVP recurring tasks. Each task has a schedule
+# This file defines the MVP recurring tasks. Each task has a schedule
 # expression, a catch-up policy, and an optional failure policy.
+#
+# LOADING (src/scheduler/task-config.js): copied into the scheduled_tasks
+# table at every startup. This file is the only switch: a task runs ONLY if it
+# says `enabled: true`. Policy (Eli, 2026-12-22): everything is off by
+# default and is switched on as its use case arrives. Restart MIDAS to apply.
+# end_of_day_flatten stays off: swing strategies will hold overnight.
 #
 # ───────────────────────────────────────────────────────────────────────────────
 # SCHEDULE EXPRESSION FORMS
@@ -121,13 +127,13 @@ tasks:
     description: Pre-open readiness check - verify connections, warm caches
     schedule: "open-15m"
     catch_up_policy: skip
-    enabled: true
+    enabled: false
 
   - id: session_open
     name: session_open
     description: Market open - enable trading, start bar subscriptions
     schedule: "open+0m"
-    catch_up_policy: run_late
+    catch_up_policy: skip  # a missed open is handled by the missed-transition catch-up (in-session only)
     enabled: true
 
   - id: session_close_warning
@@ -135,14 +141,14 @@ tasks:
     description: Market close approaching - 30 minute warning
     schedule: "close-30m"
     catch_up_policy: skip
-    enabled: true
+    enabled: false
 
   - id: end_of_day_flatten
     name: end_of_day_flatten
     description: Cancel working orders and close day positions before the bell (safety net; strategies close earlier)
     schedule: "close-3m"
     catch_up_policy: run_late
-    enabled: true
+    enabled: false
 
   - id: session_close
     name: session_close
@@ -156,14 +162,14 @@ tasks:
     description: Post-close reconciliation against broker
     schedule: "close+5m"
     catch_up_policy: run_late
-    enabled: true
+    enabled: false
 
   - id: daily_summary
     name: daily_summary
     description: Generate and send daily trading summary
     schedule: "close+30m"
     catch_up_policy: run_late
-    enabled: true
+    enabled: false
 
   # ─────────────────────────────────────────────────────────────────────────────
   # RECONCILIATION (4 tasks)
@@ -174,28 +180,28 @@ tasks:
     description: Position reconciliation - first check of session
     schedule: "open+30m"
     catch_up_policy: reduce_only
-    enabled: true
+    enabled: false
 
   - id: reconcile_positions_2
     name: reconcile_positions
     description: Position reconciliation - midday check
     schedule: "open+3h"
     catch_up_policy: reduce_only
-    enabled: true
+    enabled: false
 
   - id: reconcile_positions_3
     name: reconcile_positions
     description: Position reconciliation - afternoon check
     schedule: "close-60m"
     catch_up_policy: reduce_only
-    enabled: true
+    enabled: false
 
   - id: reconcile_orders
     name: reconcile_orders
     description: Order state reconciliation against broker
     schedule: "*/30 13-21 * * 1-5"
     catch_up_policy: run_late
-    enabled: true
+    enabled: false
 
   # ─────────────────────────────────────────────────────────────────────────────
   # HEALTH AND MONITORING (6 tasks)
@@ -213,42 +219,42 @@ tasks:
     description: Ping all healthchecks.io endpoints
     schedule: "*/5 * * * *"
     catch_up_policy: skip
-    enabled: true
+    enabled: false
 
   - id: connection_health
     name: connection_health
     description: Verify broker connection is alive and responsive
     schedule: "*/1 * * * *"
     catch_up_policy: skip
-    enabled: true
+    enabled: false
 
   - id: system_metrics
     name: system_metrics
     description: Record system metrics (memory, event loop lag)
     schedule: "*/5 * * * *"
     catch_up_policy: skip
-    enabled: true
+    enabled: false
 
   - id: account_snapshot
     name: account_snapshot
     description: Snapshot account values (equity, margin, P&L)
     schedule: "*/15 13-21 * * 1-5"
     catch_up_policy: skip
-    enabled: true
+    enabled: false
 
   - id: memory_check
     name: memory_check
     description: Check memory usage, alert if threshold exceeded
     schedule: "*/10 * * * *"
     catch_up_policy: skip
-    enabled: true
+    enabled: false
 
   - id: stale_data_check
     name: stale_data_check
     description: Check for stale market data, escalate if detected
     schedule: "*/1 13-21 * * 1-5"
     catch_up_policy: reduce_only
-    enabled: true
+    enabled: false
 
   # ─────────────────────────────────────────────────────────────────────────────
   # DATA MAINTENANCE (6 tasks)
@@ -259,28 +265,28 @@ tasks:
     description: Fetch and validate exchange calendar data
     schedule: "0 6 * * 0"
     catch_up_policy: run_late
-    enabled: true
+    enabled: false
 
   - id: contract_refresh
     name: contract_refresh
     description: Refresh contract details for all instruments
     schedule: "0 6 * * 1-5"
     catch_up_policy: run_late
-    enabled: true
+    enabled: false
 
   - id: bar_retention_cleanup
     name: bar_retention_cleanup
     description: Purge bars older than retention window
     schedule: "0 7 * * 0"
     catch_up_policy: skip
-    enabled: true
+    enabled: false
 
   - id: journal_cleanup
     name: journal_cleanup
     description: Purge completed journal entries older than retention
     schedule: "0 7 * * 0"
     catch_up_policy: skip
-    enabled: true
+    enabled: false
 
   - id: decision_log_rollup
     name: decision_log_rollup
@@ -294,7 +300,7 @@ tasks:
     description: Purge old notification log entries
     schedule: "0 7 1 * *"
     catch_up_policy: skip
-    enabled: true
+    enabled: false
 
   # ─────────────────────────────────────────────────────────────────────────────
   # BACKUP AND DURABILITY (3 tasks)
@@ -305,7 +311,7 @@ tasks:
     description: Hourly database backup during trading hours
     schedule: "0 13-21 * * 1-5"
     catch_up_policy: skip
-    enabled: true
+    enabled: false
 
   - id: database_backup_daily
     name: database_backup
@@ -330,21 +336,21 @@ tasks:
     description: Drain pending notifications from outbox
     schedule: "*/1 * * * *"
     catch_up_policy: skip
-    enabled: true
+    enabled: false
 
   - id: escalation_check
     name: escalation_check
     description: Check for unacknowledged alerts needing escalation
     schedule: "*/5 * * * *"
     catch_up_policy: skip
-    enabled: true
+    enabled: false
 
   - id: weekly_report
     name: weekly_report
     description: Generate and send weekly trading report
     schedule: "0 18 * * 5"
     catch_up_policy: run_late
-    enabled: true
+    enabled: false
 
   # ─────────────────────────────────────────────────────────────────────────────
   # GATEWAY LIFECYCLE (3 tasks) - Phase 1, v1.6
@@ -360,7 +366,7 @@ tasks:
       Fires at 23:40 UTC, 5 minutes before AutoRestartTime (23:45).
     schedule: "40 23 * * *"
     catch_up_policy: skip
-    enabled: true
+    enabled: false
 
   - id: gateway_restart_verify
     name: gateway_restart_verify
@@ -369,7 +375,7 @@ tasks:
       Fires at 23:55 UTC, 10 minutes after AutoRestartTime.
     schedule: "55 23 * * *"
     catch_up_policy: run_late
-    enabled: true
+    enabled: false
 
   - id: cold_restart_pending
     name: cold_restart_pending
@@ -379,7 +385,7 @@ tasks:
       ColdRestartTime is 07:00 UTC.
     schedule: "35 6 * * 0"
     catch_up_policy: skip
-    enabled: true
+    enabled: false
 
   # ─────────────────────────────────────────────────────────────────────────────
   # CREDENTIAL AND MAINTENANCE WINDOWS (2 tasks)
@@ -401,14 +407,14 @@ tasks:
       intervention is expected during this window.
     schedule: "0 6 * * 0"
     catch_up_policy: run_late
-    enabled: true
+    enabled: false
 
   - id: credential_window_end
     name: credential_window_end
     description: Credential maintenance window ends - verify connection restored
     schedule: "0 8 * * 0"
     catch_up_policy: reduce_only
-    enabled: true
+    enabled: false
 
   # ─────────────────────────────────────────────────────────────────────────────
   # AUTONOMY METRICS (1 task)
@@ -419,4 +425,4 @@ tasks:
     description: Calculate and record daily autonomy metrics
     schedule: "0 22 * * 1-5"
     catch_up_policy: run_late
-    enabled: true
+    enabled: false

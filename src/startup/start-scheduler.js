@@ -171,6 +171,10 @@ async function startScheduler(options = {}) {
   const stats = getStats();
   console.log(`[STARTUP] Registered ${stats.tier1Count} TIER 1 handlers, ${stats.tier2Count} TIER 2 handlers`);
 
+  // 2b. Load config/scheduled-tasks.yaml into scheduled_tasks. Only tasks
+  // with `enabled: true` run. Needs Bell's provider (step 1) for open/close.
+  require('../scheduler/task-config').loadFromConfig({ handlers: taskHandlers });
+
   // 3. Register missed transition recovery handler
   phaseEvents.on('phase:initial', async (context) => {
     try {
