@@ -42,6 +42,7 @@ function parseArgs(argv) {
     if (argv[i] === '--send') out.send = true;
     else if (argv[i] === '--price') out.price = Number(argv[++i]);
     else if (argv[i] === '--account') out.account = argv[++i];
+    else if (argv[i] === '--instance') out.instance = argv[++i];
     else if (argv[i] === '--timeout-ms') out.timeoutMs = Number(argv[++i]);
   }
   return out;
@@ -92,7 +93,7 @@ async function waitFor(pred, timeoutMs, pollMs = 250) {
  * Run the test. `connectApi(account)` returns a connected-or-connecting
  * IBApi-like client (real IBApi from the CLI, the mock in tests).
  */
-async function run({ priceDollars, accountId, connectApi, timeoutMs = 20000, log = console.log, instanceId = 'test-harness-SPY-paper' }) {
+async function run({ priceDollars, accountId, connectApi, timeoutMs = 20000, log = console.log, instanceId = null }) {
   const db = require('../src/core/db');
   const paperGuard = require('../src/broker/paper-guard');
   const accountRegistry = require('../src/core/account-registry');
@@ -109,6 +110,20 @@ async function run({ priceDollars, accountId, connectApi, timeoutMs = 20000, log
   const check = paperGuard.checkAccount(account);
   if (!check.ok) return { code: 1, error: `paper-only guard: ${check.reasons.join('; ')}` };
   accountRegistry.invalidateCache();
+
+  // Orders reference strategy_instances (FK). Migration 304 names the harness
+  // 'test-harness-SPY-paper', but databases where 304 was applied by hand have
+  // 'harness-SPY' (Eli's data/midas.db). Use --instance, else whichever exists.
+  if (!instanceId) {
+    const inst = db.queryOne(
+      "SELECT id FROM strategy_instances WHERE id IN ('test-harness-SPY-paper', 'harness-SPY') ORDER BY id = 'test-harness-SPY-paper' DESC LIMIT 1"
+    ) || db.queryOne('SELECT id FROM strategy_instances WHERE account_id = ? ORDER BY enabled DESC, id LIMIT 1', [row.id]);
+    if (!inst) return { code: 1, error: `no strategy instance to attach the test orders to for ${row.id}; pass --instance` };
+    instanceId = inst.id;
+  } else if (!db.queryOne('SELECT id FROM strategy_instances WHERE id = ?', [instanceId])) {
+    return { code: 1, error: `strategy instance not found: ${instanceId}` };
+  }
+  log(`Account ${row.id}, instance ${instanceId}`);
 
   const masked = paperGuard.maskAccountId(account.id);
   log(`Account ${masked} on ${account.gatewayHost}:${account.gatewayPort}`);
@@ -183,6 +198,7 @@ async function main() {
   const res = await run({
     priceDollars: args.price,
     accountId: args.account,
+    instanceId: args.instance || null,
     timeoutMs: args.timeoutMs,
     connectApi: (account) => {
       api = new IBApi({ host: account.gatewayHost || '127.0.0.1', port: account.gatewayPort, clientId: CLIENT_ID });
