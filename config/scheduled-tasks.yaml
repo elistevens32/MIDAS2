@@ -355,28 +355,29 @@ tasks:
   - id: gateway_restart_pending
     name: gateway_restart_pending
     description: |
-      Gateway daily restart in 5 minutes. Log warning; future: drain orders.
-      Fires at 23:40 UTC, 5 minutes before AutoRestartTime (23:45).
-    schedule: "40 23 * * *"
+      Gateway daily restart within 5 minutes. Log warning; future: drain orders.
+      IBC AutoRestartTime is LOCAL time (23:45); runs every 5 minutes and asks
+      broker/restart-window (H4.6).
+    schedule: "*/5 * * * *"
     catch_up_policy: skip
     enabled: false
 
   - id: gateway_restart_verify
     name: gateway_restart_verify
     description: |
-      Verify Gateway returned from daily restart. Alert if not connected.
-      Fires at 23:55 UTC, 10 minutes after AutoRestartTime.
-    schedule: "55 23 * * *"
-    catch_up_policy: run_late
+      Record whether Gateway returned after a restart window ended (the alert
+      itself comes from the alert policy). Runs every 5 minutes (H4.6).
+    schedule: "*/5 * * * *"
+    catch_up_policy: skip
     enabled: false
 
   - id: cold_restart_pending
     name: cold_restart_pending
     description: |
       Sunday cold restart in 30 minutes - 2FA REQUIRED on phone.
-      Sends Telegram alert. Fires at 06:35 UTC every Sunday.
-      ColdRestartTime is 07:00 UTC.
-    schedule: "35 6 * * 0"
+      Sends a Telegram alert. ColdRestartTime is LOCAL time; runs every 5
+      minutes and asks broker/restart-window (H4.6).
+    schedule: "*/5 * * * *"
     catch_up_policy: skip
     enabled: false
 

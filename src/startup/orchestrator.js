@@ -45,45 +45,21 @@ let startupError = null;
 /**
  * Check if system is in a Gateway restart window.
  *
- * Gateway restarts:
- * - Daily: 23:45-23:50 ET (brief credential refresh)
- * - Sunday: 12:00-17:00 ET (cold restart requiring 2FA)
+ * H4.6: delegates to broker/restart-window, which knows that IBC restarts
+ * Gateway at local time (daily 23:45, Sunday cold restart with 2FA). The old
+ * copy here assumed fixed ET offsets.
  *
- * @returns {Object} Window status
+ * @returns {Object} { inWindow, type: 'daily_restart'|'sunday_cold_restart', endsAt }
  */
 function isInRestartWindow() {
-  const now = clock.now();
-  const date = clock.toDate(now);
-
-  // Get hour and minute in ET (approximate - assumes EST, adjust for EDT)
-  const utcHour = date.getUTCHours();
-  const utcMinute = date.getUTCMinutes();
-  const dayOfWeek = date.getUTCDay(); // 0 = Sunday
-
-  // Convert to ET (assume EST = UTC-5, EDT = UTC-4)
-  // For safety, use the more conservative EST offset
-  const etHour = (utcHour - 5 + 24) % 24;
-  const etMinute = utcMinute;
-
-  // Daily restart window: 23:45-23:50 ET
-  if (etHour === 23 && etMinute >= 45 && etMinute < 50) {
-    return {
-      inWindow: true,
-      type: 'daily_restart',
-      endsAt: now + (50 - etMinute) * 60 * 1000
-    };
-  }
-
-  // Sunday cold restart: 12:00-17:00 ET
-  if (dayOfWeek === 0 && etHour >= 12 && etHour < 17) {
-    return {
-      inWindow: true,
-      type: 'sunday_cold_restart',
-      endsAt: now + ((17 - etHour) * 60 - etMinute) * 60 * 1000
-    };
-  }
-
-  return { inWindow: false };
+  const restartWindow = require('../broker/restart-window');
+  const w = restartWindow.getWindowStatus(clock.now());
+  if (!w.inWindow) return { inWindow: false };
+  return {
+    inWindow: true,
+    type: w.type === restartWindow.WINDOW_TYPE.COLD ? 'sunday_cold_restart' : 'daily_restart',
+    endsAt: w.windowEnd
+  };
 }
 
 /**
