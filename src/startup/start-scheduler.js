@@ -221,6 +221,9 @@ async function startScheduler(options = {}) {
 
       // Evaluate and execute due tasks
       await recurringTasks.evaluateTick(timestamp);
+
+      // One-shot deferred tasks that survive a restart (H5.7)
+      await require('../data/data-quality').processDeferred(timestamp);
     },
 
     onOverrun: (info) => {

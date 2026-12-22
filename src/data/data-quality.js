@@ -35,6 +35,7 @@ const gapDetector = require('./gap-detector');
 const backfill = require('./backfill');
 const adjustmentDetector = require('./adjustment-detector');
 const retention = require('./retention');
+const deferredTasks = require('../scheduler/deferred-tasks');
 
 // Default symbol for market-hours questions (the scheduler uses the same one)
 const DEFAULT_CALENDAR_SYMBOL = 'SPY';
@@ -215,6 +216,11 @@ function wire(options = {}) {
   if (isEnabled('adjustments')) {
     adjustmentDetector.init({ sendAlert: dedupedAlert });
     require('./subscription-manager').setBackfillReviewer(reviewBackfillBar);
+  }
+
+  if (isEnabled('deferred')) {
+    deferredTasks.registerHandler(DEFERRED_GAP_REPAIR, ({ payload }) =>
+      repairGaps({ reason: 'retry', attempt: (payload && payload.attempt) || 1 }));
   }
 
   wired = true;
@@ -617,7 +623,7 @@ async function repairGaps(options = {}) {
   return repairInProgress;
 }
 
-async function doRepairGaps({ timestamp, reason = 'manual', symbols } = {}) {
+async function doRepairGaps({ timestamp, reason = 'manual', symbols, attempt = 0 } = {}) {
   const now = timestamp ?? clock.now();
   if (!wired) wire();
   if (!isEnabled('gaps')) return { ran: false, reason: 'switched_off' };
@@ -688,6 +694,9 @@ async function doRepairGaps({ timestamp, reason = 'manual', symbols } = {}) {
       });
     }
   }
+
+  const unresolved = Object.values(summary.symbols).some(x => x.unresolved > 0);
+  if (unresolved) summary.retry = scheduleGapRetry(attempt + 1);
 
   eventLog.logEvent('bar_gap_repair', 'data-quality', { timestamp: now, ...summary });
   if (needsRepair) {
@@ -1196,6 +1205,54 @@ async function fetchCalendars({ timestamp, reason = 'scheduled' } = {}) {
   return out;
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// H5.7 DEFERRED TASKS
+// One-shot tasks in the deferred_tasks table ("re-check this at 10:05") are
+// run on every scheduler tick and survive a restart. Other phases register
+// their own task types with scheduler/deferred-tasks.registerHandler().
+// Data quality uses one: retry an unresolved gap repair in 5 minutes.
+// ═══════════════════════════════════════════════════════════════════════════
+
+const DEFERRED_GAP_REPAIR = 'data_quality.gap_repair';
+const GAP_RETRY_DELAY_MS = 5 * MIN_MS;
+const GAP_RETRY_MAX_ATTEMPTS = 12; // an hour of retries, then the alert stands
+
+function scheduleGapRetry(attempt) {
+  if (!isEnabled('deferred')) return null;
+  if (attempt > GAP_RETRY_MAX_ATTEMPTS) return { scheduled: false, reason: 'max_attempts' };
+  const pending = deferredTasks.getAllPending().some(t => t.task_type === DEFERRED_GAP_REPAIR);
+  if (pending) return { scheduled: false, reason: 'already_pending' };
+  const id = deferredTasks.scheduleAfter(DEFERRED_GAP_REPAIR, { attempt }, GAP_RETRY_DELAY_MS);
+  return { scheduled: true, id, attempt };
+}
+
+/**
+ * Run the deferred tasks that are due. Called on every scheduler tick.
+ * A task type nobody registered is logged and consumed (never retried).
+ *
+ * @param {number} [timestamp]
+ * @returns {Promise<Array<Object>>} execution log entries
+ */
+async function processDeferred(timestamp) {
+  if (!isEnabled('deferred')) return [];
+  if (!wired) wire();
+  try {
+    const results = await deferredTasks.processPending(timestamp ?? clock.now());
+    for (const r of results) {
+      if (r.outcome !== 'success') {
+        console.warn(`[DataQuality] deferred task ${r.taskId} (${r.taskType}): ${r.outcome} ${r.error || ''}`);
+      }
+      eventLog.logEvent('deferred_task_run', 'scheduler', {
+        taskId: r.taskId, taskType: r.taskType, outcome: r.outcome, missedByMs: r.missedBy, error: r.error
+      });
+    }
+    return results;
+  } catch (err) {
+    console.error(`[DataQuality] deferred tasks failed: ${err.message}`);
+    return [];
+  }
+}
+
 module.exports = {
   // switches
   isEnabled,
@@ -1237,6 +1294,10 @@ module.exports = {
   staticCalendarEntries,
   ibkrCalendarEntries,
   CALENDAR_EXCHANGE,
+
+  // H5.7
+  processDeferred,
+  DEFERRED_GAP_REPAIR,
 
   // scheduler
   loadScheduledTasks,
