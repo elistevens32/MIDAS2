@@ -147,6 +147,7 @@ function useFixedSession({ openUtc = [14, 30], closeUtc = [21, 0] } = {}) {
 
 function stopHarness(h) {
   try { require('../../src/scheduler/bell').clearProvider(); } catch (e) { /* ignore */ }
+  try { require('../../src/startup/account-readiness').resetGates(); } catch (e) { /* ignore */ }
   if (h.alive) unwireMidas(h);
   db.closeDb();
   clock.resetToLive();

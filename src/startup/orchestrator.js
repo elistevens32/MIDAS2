@@ -175,6 +175,10 @@ async function startup(options = {}) {
         require('../broker/order-gateway').getGateway(account.id);
         require('../orders/order-manager').wireAccount(account.id);
 
+        // Entry gate (H1.10): no new positions until crash recovery and
+        // reconciliation have passed for this account (exits always pass).
+        require('./account-readiness').closeGate(account.id, 'startup: waiting for the IBKR connection');
+
         // Get adapter (creates supervisor on demand)
         const adapter = adapterRegistry.getAdapter(account.id);
 
@@ -348,6 +352,11 @@ async function startup(options = {}) {
     console.log(tradingEnabled
       ? '[STARTUP] Step 10: Trading gate UP for paper accounts (orders still checked at the adapter boundary)'
       : '[STARTUP] Step 10: Trading gate remains DOWN (MIDAS_NO_TRADE=true)');
+    // Per-account entry gate (H1.10): opened by step 9 when it passed
+    for (const { accountId } of connectionPromises) {
+      const g = accountReadiness.getGate(accountId);
+      console.log(`[STARTUP] Step 10: ${accountId} entries ${g.open ? 'OPEN' : 'CLOSED'} (${g.reason})`);
+    }
 
     // ═══════════════════════════════════════════════════════════
     // STARTUP COMPLETE
