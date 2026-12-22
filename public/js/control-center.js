@@ -988,6 +988,10 @@ function refreshHarness() {
 }
 
 function updateHarnessUI(data) {
+  if (!data || data.error || !data.metrics) {
+    if (data && data.error) console.error('Harness metrics error:', data.error);
+    return;
+  }
   const statusBadge = document.getElementById('harness-status-badge');
   const startBtn = document.getElementById('btn-harness-start');
   const stopBtn = document.getElementById('btn-harness-stop');
@@ -1117,7 +1121,7 @@ function setupHarnessEventHandlers() {
       startHarness()
         .then(result => {
           if (result.success) {
-            showAlert('success', 'Harness started with seed: ' + result.state.seed);
+            showAlert('success', 'Harness ' + result.instanceId + ' started with seed: ' + result.seed);
             refreshHarness();
           } else {
             showAlert('danger', result.error || 'Failed to start harness');
@@ -1141,7 +1145,8 @@ function setupHarnessEventHandlers() {
       stopHarness()
         .then(result => {
           if (result.success) {
-            showAlert('info', 'Harness stopped');
+            const holding = result.openPositions && result.openPositions.length;
+            showAlert(holding ? 'warning' : 'info', result.message || 'Harness stopped');
             refreshHarness();
           } else {
             showAlert('danger', result.error || 'Failed to stop harness');

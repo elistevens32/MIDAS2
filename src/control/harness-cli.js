@@ -19,6 +19,38 @@ const db = require('../core/db');
 const clock = require('../core/clock');
 
 const INSTANCE_ID = 'test-harness-SPY-paper';
+// Migration 304 names the SPY instance INSTANCE_ID; the real database had it
+// applied by hand as 'harness-SPY' (plus QQQ/IWM/TLT). Tried in this order.
+const DEFAULT_INSTANCE_IDS = [INSTANCE_ID, 'harness-SPY'];
+
+/**
+ * Which test-harness instance to act on.
+ * @param {string} [instanceId] - explicit id; must be a test-harness instance
+ * @returns {string}
+ */
+function resolveInstanceId(instanceId) {
+  const database = db.getDb();
+  if (instanceId) {
+    const row = database.prepare('SELECT strategy_name FROM strategy_instances WHERE id = ?').get(instanceId);
+    if (!row) throw new Error(`instance ${instanceId} not found`);
+    if (row.strategy_name !== 'test-harness') throw new Error(`instance ${instanceId} is not a test-harness instance`);
+    return instanceId;
+  }
+  for (const id of DEFAULT_INSTANCE_IDS) {
+    if (database.prepare('SELECT 1 FROM strategy_instances WHERE id = ?').get(id)) return id;
+  }
+  const first = database.prepare(
+    "SELECT id FROM strategy_instances WHERE strategy_name = 'test-harness' ORDER BY id LIMIT 1"
+  ).get();
+  return first ? first.id : INSTANCE_ID;
+}
+
+/** All test-harness instances (for pickers). */
+function listInstances() {
+  return db.getDb().prepare(
+    "SELECT id, account_id, symbols, enabled FROM strategy_instances WHERE strategy_name = 'test-harness' ORDER BY id"
+  ).all().map(r => ({ id: r.id, accountId: r.account_id, symbols: r.symbols, enabled: r.enabled === 1 }));
+}
 
 /**
  * Enable the test-harness instance.
@@ -28,9 +60,10 @@ const INSTANCE_ID = 'test-harness-SPY-paper';
  * @param {Object} config - Optional config overrides
  * @returns {Object} Result
  */
-function enable(config = {}) {
+function enable(config = {}, instanceId) {
   const database = db.getDb();
   const now = clock.now();
+  const INSTANCE_ID = resolveInstanceId(instanceId);
 
   // Update params if config provided
   if (Object.keys(config).length > 0) {
@@ -65,8 +98,9 @@ function enable(config = {}) {
  * @param {string} reason - Reason for disabling
  * @returns {Object} Result
  */
-function disable(reason = 'manual') {
+function disable(reason = 'manual', instanceId) {
   const database = db.getDb();
+  const INSTANCE_ID = resolveInstanceId(instanceId);
 
   database.prepare(`
     UPDATE strategy_instances SET enabled = 0 WHERE id = ?
@@ -82,8 +116,9 @@ function disable(reason = 'manual') {
  *
  * @returns {Object} Status
  */
-function getStatus() {
+function getStatus(instanceId) {
   const database = db.getDb();
+  const INSTANCE_ID = resolveInstanceId(instanceId);
 
   const instance = database.prepare(`
     SELECT id, enabled, circuit_state, params
@@ -118,8 +153,9 @@ function getStatus() {
  * @param {number} options.limit - Max results (default 10)
  * @returns {Array<Object>} Cycle results
  */
-function getCycles({ limit = 10 } = {}) {
+function getCycles({ limit = 10, instanceId } = {}) {
   const database = db.getDb();
+  const INSTANCE_ID = resolveInstanceId(instanceId);
 
   const cycles = database.prepare(`
     SELECT
@@ -150,8 +186,9 @@ function getCycles({ limit = 10 } = {}) {
  *
  * @returns {Object} Summary
  */
-function getSummary() {
+function getSummary(instanceId) {
   const database = db.getDb();
+  const INSTANCE_ID = resolveInstanceId(instanceId);
 
   const total = database.prepare(`
     SELECT COUNT(*) as count FROM control_cycles WHERE instance_id = ?
@@ -184,9 +221,10 @@ function getSummary() {
  * @param {string} config.runId - Run ID for grouping cycles
  * @returns {Object} Result
  */
-function initializeState(config = {}) {
+function initializeState(config = {}, instanceId) {
   const database = db.getDb();
   const now = clock.now();
+  const INSTANCE_ID = resolveInstanceId(instanceId);
 
   const seed = config.seed || `harness-${now}`;
   const runId = config.runId || `run-${now}`;
@@ -235,8 +273,9 @@ function initializeState(config = {}) {
  * @param {string} [accountId]
  * @returns {{ instanceId: string, accountId: string, previous: string }}
  */
-function assignAccount(accountId) {
+function assignAccount(accountId, instanceId) {
   const database = db.getDb();
+  const INSTANCE_ID = resolveInstanceId(instanceId);
   const paperGuard = require('../broker/paper-guard');
 
   let account;
@@ -270,6 +309,8 @@ function assignAccount(accountId) {
 module.exports = {
   assignAccount,
   INSTANCE_ID,
+  resolveInstanceId,
+  listInstances,
   enable,
   disable,
   getStatus,

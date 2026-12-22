@@ -930,83 +930,122 @@ router.post('/test-notification', async (req, res) => {
 // HARNESS ENDPOINTS - Phase 2.3
 // ═══════════════════════════════════════════════════════════════════════════
 
-// Load harness module for initial state creation
-let testHarness;
+// Harness routes (rewritten 2026-12-22 for the current schema).
+//
+// The Control harness is a normal strategy instance (strategy_name
+// 'test-harness') evaluated by the session runner. These routes only do what
+// src/control/harness-cli.js does: write its starting state, flip its
+// enabled flag, and read control_cycles. They never evaluate the strategy or
+// submit orders. Each takes an optional instanceId (default: the SPY harness
+// instance, see harnessCli.resolveInstanceId).
+
+let harnessCli;
 try {
-  testHarness = require('../src/strategies/test-harness');
+  harnessCli = require('../src/control/harness-cli');
 } catch (err) {
-  testHarness = null;
+  harnessCli = null;
+}
+
+const HARNESS_STOPPED_PHASES = new Set(['STUCK', 'SESSION_END']);
+
+function readHarnessState(database, instanceId) {
+  const row = database.prepare('SELECT state, updated_at FROM strategy_state WHERE instance_id = ?').get(instanceId);
+  if (!row) return { state: null, updatedAt: null };
+  try {
+    return { state: JSON.parse(row.state), updatedAt: row.updated_at };
+  } catch (e) {
+    return { state: null, updatedAt: row.updated_at };
+  }
+}
+
+function harnessRunning(enabled, state) {
+  return !!enabled && !!state && !HARNESS_STOPPED_PHASES.has(state.phase);
+}
+
+function parseJsonList(text) {
+  if (!text) return [];
+  try {
+    const v = JSON.parse(text);
+    return Array.isArray(v) ? v : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+// Adverse slippage in basis points (positive = worse than the decision price).
+function slippageBps(decisionCents, fillCents, side) {
+  if (!decisionCents || !fillCents) return null;
+  const raw = (fillCents - decisionCents) / decisionCents * 10000;
+  return side === 'buy' ? raw : -raw;
+}
+
+function harnessInstanceFromRequest(req) {
+  return (req.body && req.body.instanceId) || (req.query && req.query.instanceId) || undefined;
 }
 
 /**
- * Start the test harness.
- *
- * CRITICAL: This endpoint writes to strategy_state ONLY.
- * It NEVER invokes the strategy. The strategy is a pure function.
+ * Start the test harness: fresh state (new seed and run id), then enable.
  *
  * POST /controls/harness/start
- * Body: { seed?: string, cooldownMs?: number, flipEveryN?: number, ... }
+ * Body: { instanceId?, seed?, cooldownMs?, flipEveryN?, stateTimeoutMs?,
+ *         noNewCyclesBeforeCloseMin?, forceCloseBeforeCloseMin? }
  */
 router.post('/harness/start', (req, res) => {
   try {
+    if (!harnessCli) {
+      return res.status(500).json({ error: 'Harness module not available' });
+    }
     const user = getUserInfo(req);
     const database = db.getDb();
-    const { seed, cooldownMs, flipEveryN, stateTimeoutMs, noNewCyclesBeforeCloseMin, forceCloseBeforeCloseMin } = req.body;
+    const instanceId = harnessCli.resolveInstanceId(harnessInstanceFromRequest(req));
+    const { seed, cooldownMs, flipEveryN, stateTimeoutMs, noNewCyclesBeforeCloseMin, forceCloseBeforeCloseMin } = req.body || {};
 
-    if (!testHarness) {
-      return res.status(500).json({ error: 'Test harness module not available' });
+    const instance = database.prepare('SELECT enabled, account_id FROM strategy_instances WHERE id = ?').get(instanceId);
+    if (!instance) {
+      return res.status(404).json({ error: `Harness instance ${instanceId} not found` });
     }
 
-    // Check if harness is already running
-    const existing = database.prepare(`
-      SELECT * FROM strategy_state WHERE strategy_name = 'test-harness'
-    `).get();
-
-    if (existing) {
-      const state = JSON.parse(existing.state_json);
-      if (state.phase !== 'IDLE' && state.phase !== 'STUCK' && state.phase !== 'SESSION_END') {
-        return res.status(409).json({
-          error: 'Harness already running',
-          phase: state.phase,
-          cycleNumber: state.cycleNumber
-        });
-      }
+    // Paper only: the harness opens and closes real (paper) positions.
+    const account = database.prepare('SELECT type, enabled FROM accounts WHERE id = ?').get(instance.account_id);
+    if (!account || account.type !== 'paper') {
+      return res.status(400).json({ error: `Harness instance ${instanceId} is not on a paper account; refusing to start` });
     }
 
-    // Create initial state
-    const initialState = testHarness.createInitialState({
-      seed: seed || `harness-${Date.now()}`,
-      timestamp: Date.now(),
-      cooldownMs,
-      flipEveryN,
-      stateTimeoutMs,
-      noNewCyclesBeforeCloseMin,
-      forceCloseBeforeCloseMin
-    });
+    const { state } = readHarnessState(database, instanceId);
+    if (harnessRunning(instance.enabled === 1, state) && state.phase !== 'IDLE') {
+      return res.status(409).json({
+        error: 'Harness already running (mid-cycle)',
+        instanceId,
+        phase: state.phase,
+        cycleNumber: state.cycleNumber
+      });
+    }
 
-    // Write to strategy_state
-    database.prepare(`
-      INSERT OR REPLACE INTO strategy_state (strategy_name, state_json, updated_at)
-      VALUES ('test-harness', ?, ?)
-    `).run(JSON.stringify(initialState), Date.now());
+    const init = harnessCli.initializeState({
+      seed, cooldownMs, flipEveryN, stateTimeoutMs, noNewCyclesBeforeCloseMin, forceCloseBeforeCloseMin
+    }, instanceId);
+    harnessCli.enable({}, instanceId);
 
-    // Log the action
     logControlAction(database, {
       actor: user,
       action: 'harness-start',
-      target: 'test-harness',
-      previousState: existing ? 'stopped' : 'none',
-      newState: 'IDLE',
-      reason: `Started with seed: ${initialState.seed}`,
-      result: 'success'
+      target: instanceId,
+      previousState: instance.enabled === 1 ? 'enabled' : 'disabled',
+      newState: 'IDLE (enabled)',
+      reason: `Started with seed: ${init.seed}, run: ${init.runId}`,
+      result: 'success',
+      accountId: instance.account_id
     });
 
-    console.log(`[Harness] Started by ${user} with seed: ${initialState.seed}`);
+    console.log(`[Harness] ${instanceId} started by ${user} with seed: ${init.seed}`);
 
     res.json({
       success: true,
-      message: 'Harness started',
-      state: initialState
+      message: 'Harness started; the session runner picks it up on the next bar close while the paper account is connected',
+      instanceId,
+      seed: init.seed,
+      runId: init.runId,
+      state: init.state
     });
   } catch (err) {
     console.error('Harness start error:', err.message);
@@ -1015,64 +1054,58 @@ router.post('/harness/start', (req, res) => {
 });
 
 /**
- * Stop the test harness.
- *
- * CRITICAL: This endpoint writes to strategy_state ONLY.
- * Setting phase to STUCK will halt the harness.
+ * Stop the test harness: disable the instance (no new evaluations).
+ * A position already open is NOT closed here: use Flatten for that.
  *
  * POST /controls/harness/stop
- * Body: { reason?: string }
+ * Body: { instanceId?, reason? }
  */
 router.post('/harness/stop', (req, res) => {
   try {
+    if (!harnessCli) {
+      return res.status(500).json({ error: 'Harness module not available' });
+    }
     const user = getUserInfo(req);
     const database = db.getDb();
-    const { reason } = req.body;
+    const instanceId = harnessCli.resolveInstanceId(harnessInstanceFromRequest(req));
+    const reason = (req.body && req.body.reason) || 'Manual stop';
 
-    // Get current state
-    const existing = database.prepare(`
-      SELECT * FROM strategy_state WHERE strategy_name = 'test-harness'
-    `).get();
-
-    if (!existing) {
-      return res.status(404).json({ error: 'Harness not found' });
+    const instance = database.prepare('SELECT enabled, account_id FROM strategy_instances WHERE id = ?').get(instanceId);
+    if (!instance) {
+      return res.status(404).json({ error: `Harness instance ${instanceId} not found` });
     }
+    const { state } = readHarnessState(database, instanceId);
 
-    const state = JSON.parse(existing.state_json);
-    const previousPhase = state.phase;
+    harnessCli.disable(reason, instanceId);
 
-    // Mark as stopped (set to STUCK with manual stop reason)
-    const stoppedState = {
-      ...state,
-      phase: 'STUCK',
-      phaseEnteredAt: Date.now(),
-      lastOutcome: 'manual_stop',
-      stuckInPhase: previousPhase
-    };
+    const open = database.prepare(`
+      SELECT symbol, SUM(quantity) AS qty FROM positions
+      WHERE instance_id = ? AND closed_at IS NULL
+      GROUP BY symbol HAVING SUM(quantity) != 0
+    `).all(instanceId);
 
-    database.prepare(`
-      UPDATE strategy_state SET state_json = ?, updated_at = ?
-      WHERE strategy_name = 'test-harness'
-    `).run(JSON.stringify(stoppedState), Date.now());
-
-    // Log the action
     logControlAction(database, {
       actor: user,
       action: 'harness-stop',
-      target: 'test-harness',
-      previousState: previousPhase,
-      newState: 'STUCK',
-      reason: reason || 'Manual stop',
-      result: 'success'
+      target: instanceId,
+      previousState: state ? state.phase : (instance.enabled === 1 ? 'enabled' : 'disabled'),
+      newState: 'disabled',
+      reason,
+      result: 'success',
+      accountId: instance.account_id
     });
 
-    console.log(`[Harness] Stopped by ${user}, was in phase: ${previousPhase}`);
+    console.log(`[Harness] ${instanceId} stopped by ${user}${state ? `, was in phase: ${state.phase}` : ''}`);
 
     res.json({
       success: true,
-      message: 'Harness stopped',
-      previousPhase,
-      cycleNumber: state.cycleNumber
+      message: open.length
+        ? 'Harness stopped. It still holds a position: flatten it from Control Center if needed'
+        : 'Harness stopped',
+      instanceId,
+      previousPhase: state ? state.phase : null,
+      cycleNumber: state ? state.cycleNumber : null,
+      openPositions: open
     });
   } catch (err) {
     console.error('Harness stop error:', err.message);
@@ -1081,57 +1114,41 @@ router.post('/harness/stop', (req, res) => {
 });
 
 /**
- * Get test harness status.
- *
- * GET /controls/harness/status
+ * GET /controls/harness/status?instanceId=
  */
 router.get('/harness/status', (req, res) => {
   try {
-    const database = db.getDb();
-
-    const existing = database.prepare(`
-      SELECT * FROM strategy_state WHERE strategy_name = 'test-harness'
-    `).get();
-
-    if (!existing) {
-      return res.json({
-        running: false,
-        message: 'Harness not initialized'
-      });
+    if (!harnessCli) {
+      return res.status(500).json({ error: 'Harness module not available' });
     }
-
-    const state = JSON.parse(existing.state_json);
-    const isRunning = state.phase !== 'STUCK' && state.phase !== 'SESSION_END';
-
-    // Get cycle history if available
-    let recentCycles = [];
-    try {
-      recentCycles = database.prepare(`
-        SELECT * FROM control_cycles
-        WHERE strategy_name = 'test-harness'
-        ORDER BY cycle_number DESC
-        LIMIT 10
-      `).all();
-    } catch (e) { /* table may not exist */ }
-
+    const instanceId = harnessCli.resolveInstanceId(harnessInstanceFromRequest(req));
+    const status = harnessCli.getStatus(instanceId);
+    if (!status.found) {
+      return res.json({ running: false, instanceId, message: 'Harness instance not found' });
+    }
+    const state = status.harnessState;
     res.json({
-      running: isRunning,
-      phase: state.phase,
-      cycleNumber: state.cycleNumber,
-      seed: state.seed,
-      direction: state.direction,
-      isFlip: state.isFlip,
-      lastOutcome: state.lastOutcome,
-      phaseEnteredAt: state.phaseEnteredAt,
-      updatedAt: existing.updated_at,
-      config: {
+      running: harnessRunning(status.enabled, state),
+      instanceId,
+      enabled: status.enabled,
+      circuitState: status.circuitState,
+      phase: state ? state.phase : null,
+      cycleNumber: state ? state.cycleNumber : null,
+      seed: state ? state.seed : null,
+      runId: state ? state.runId : null,
+      direction: state ? state.direction : null,
+      isFlip: state ? state.isFlip : null,
+      lastOutcome: state ? state.lastOutcome : null,
+      phaseEnteredAt: state ? state.phaseEnteredAt : null,
+      config: state ? {
         cooldownMs: state.cooldownMs,
         flipEveryN: state.flipEveryN,
         stateTimeoutMs: state.stateTimeoutMs,
         noNewCyclesBeforeCloseMin: state.noNewCyclesBeforeCloseMin,
         forceCloseBeforeCloseMin: state.forceCloseBeforeCloseMin
-      },
-      recentCycles
+      } : null,
+      recentCycles: harnessCli.getCycles({ limit: 10, instanceId }),
+      instances: harnessCli.listInstances()
     });
   } catch (err) {
     console.error('Harness status error:', err.message);
@@ -1140,170 +1157,124 @@ router.get('/harness/status', (req, res) => {
 });
 
 /**
- * Get test harness metrics.
+ * Harness metrics for the Control Center panel (and the diagnostic page).
+ * Aggregates cover the current run (state.runId) when there is one.
  *
- * GET /controls/harness/metrics
- *
- * Returns aggregated metrics for both the operational panel and diagnostic page.
- * Designed so both can consume the same feed without duplicating queries.
+ * GET /controls/harness/metrics?instanceId=
  */
 router.get('/harness/metrics', (req, res) => {
   try {
+    if (!harnessCli) {
+      return res.status(500).json({ error: 'Harness module not available' });
+    }
     const database = db.getDb();
     const now = Date.now();
+    const instanceId = harnessCli.resolveInstanceId(harnessInstanceFromRequest(req));
 
-    // Get current harness state
-    const stateRow = database.prepare(`
-      SELECT * FROM strategy_state WHERE strategy_name = 'test-harness'
-    `).get();
+    const instance = database.prepare('SELECT enabled FROM strategy_instances WHERE id = ?').get(instanceId);
+    const { state } = readHarnessState(database, instanceId);
+    const running = harnessRunning(instance && instance.enabled === 1, state);
+    const runId = state && state.runId ? state.runId : null;
 
-    let currentState = null;
-    let running = false;
+    const where = runId ? 'instance_id = ? AND run_id = ?' : 'instance_id = ?';
+    const params = runId ? [instanceId, runId] : [instanceId];
 
-    if (stateRow) {
-      currentState = JSON.parse(stateRow.state_json);
-      running = currentState.phase !== 'STUCK' && currentState.phase !== 'SESSION_END';
-    }
-
-    // Get aggregate metrics from control_cycles
-    let metrics = {
+    const metrics = {
+      runId,
       totalCycles: 0,
       passed: 0,
       failed: 0,
+      inProgress: 0,
       outcomes: {},
-      avgFillLatencyMs: null,
+      avgFillLatencyMs: null, // not recorded in control_cycles
       avgSlippageBps: null,
       tradesPerHour: 0,
       sessionStartedAt: null
     };
 
-    try {
-      // Count cycles by outcome
-      const outcomeCounts = database.prepare(`
-        SELECT outcome, COUNT(*) as count
-        FROM control_cycles
-        WHERE strategy_name = 'test-harness'
-        GROUP BY outcome
-      `).all();
-
-      outcomeCounts.forEach(row => {
-        metrics.outcomes[row.outcome] = row.count;
+    database.prepare(`SELECT outcome, COUNT(*) AS count FROM control_cycles WHERE ${where} GROUP BY outcome`)
+      .all(...params)
+      .forEach(row => {
+        const outcome = row.outcome || 'unknown';
+        metrics.outcomes[outcome] = row.count;
         metrics.totalCycles += row.count;
-        if (row.outcome === 'completed' || row.outcome === 'stopped_out') {
-          metrics.passed += row.count;
-        } else if (row.outcome !== 'in_progress') {
-          metrics.failed += row.count;
-        }
+        if (outcome === 'completed' || outcome === 'stopped_out') metrics.passed += row.count;
+        else if (outcome === 'in_progress') metrics.inProgress += row.count;
+        else metrics.failed += row.count;
       });
 
-      // Get average fill latency
-      const latency = database.prepare(`
-        SELECT AVG(entry_latency_ms) as avg_entry, AVG(exit_latency_ms) as avg_exit
-        FROM control_cycles
-        WHERE strategy_name = 'test-harness'
-          AND entry_latency_ms IS NOT NULL
-      `).get();
+    const rows = database.prepare(`
+      SELECT cycle_number, direction, outcome, checks_passed, checks_failed, failure_stage,
+             intended_hold_ms, actual_hold_ms, entry_decision_price_cents, entry_fill_price_cents,
+             exit_decision_price_cents, exit_fill_price_cents, entry_filled, flip_leg,
+             opened_at, closed_at, created_at
+      FROM control_cycles WHERE ${where}
+      ORDER BY cycle_number DESC
+    `).all(...params);
 
-      if (latency && latency.avg_entry) {
-        metrics.avgFillLatencyMs = Math.round((latency.avg_entry + (latency.avg_exit || 0)) / 2);
-      }
-
-      // Get average slippage
-      const slippage = database.prepare(`
-        SELECT AVG(entry_slippage_bps) as avg_entry, AVG(exit_slippage_bps) as avg_exit
-        FROM control_cycles
-        WHERE strategy_name = 'test-harness'
-          AND entry_slippage_bps IS NOT NULL
-      `).get();
-
-      if (slippage && slippage.avg_entry !== null) {
-        metrics.avgSlippageBps = Math.round(((slippage.avg_entry || 0) + (slippage.avg_exit || 0)) / 2 * 100) / 100;
-      }
-
-      // Calculate trades per hour
-      const firstCycle = database.prepare(`
-        SELECT MIN(created_at) as first_at
-        FROM control_cycles
-        WHERE strategy_name = 'test-harness'
-      `).get();
-
-      if (firstCycle && firstCycle.first_at && metrics.totalCycles > 0) {
-        metrics.sessionStartedAt = firstCycle.first_at;
-        const hoursElapsed = (now - firstCycle.first_at) / (1000 * 60 * 60);
-        if (hoursElapsed > 0) {
-          metrics.tradesPerHour = Math.round(metrics.totalCycles / hoursElapsed * 10) / 10;
-        }
-      }
-    } catch (e) {
-      // control_cycles table may not exist yet
+    // direction is long/short: entry buys for long, exit sells for long.
+    const slips = [];
+    rows.forEach(c => {
+      const long = c.direction === 'long';
+      const e = slippageBps(c.entry_decision_price_cents, c.entry_fill_price_cents, long ? 'buy' : 'sell');
+      const x = slippageBps(c.exit_decision_price_cents, c.exit_fill_price_cents, long ? 'sell' : 'buy');
+      if (e !== null) slips.push(e);
+      if (x !== null) slips.push(x);
+    });
+    if (slips.length) {
+      metrics.avgSlippageBps = Math.round(slips.reduce((a, b) => a + b, 0) / slips.length * 100) / 100;
     }
 
-    // Get last 10 cycles for recent history
-    let recentCycles = [];
-    try {
-      recentCycles = database.prepare(`
-        SELECT
-          cycle_number,
-          direction,
-          outcome,
-          checks_passed,
-          checks_failed,
-          failure_stage,
-          entry_latency_ms,
-          exit_latency_ms,
-          entry_slippage_bps,
-          exit_slippage_bps,
-          hold_duration_ms,
-          created_at
-        FROM control_cycles
-        WHERE strategy_name = 'test-harness'
-        ORDER BY cycle_number DESC
-        LIMIT 10
-      `).all();
-
-      // Parse JSON fields and compute derived fields
-      recentCycles = recentCycles.map(cycle => ({
-        cycleNumber: cycle.cycle_number,
-        direction: cycle.direction,
-        outcome: cycle.outcome,
-        checksPassed: cycle.checks_passed ? JSON.parse(cycle.checks_passed) : [],
-        checksFailed: cycle.checks_failed ? JSON.parse(cycle.checks_failed) : [],
-        failureStage: cycle.failure_stage,
-        entryLatencyMs: cycle.entry_latency_ms,
-        exitLatencyMs: cycle.exit_latency_ms,
-        entrySlippageBps: cycle.entry_slippage_bps,
-        exitSlippageBps: cycle.exit_slippage_bps,
-        holdDurationMs: cycle.hold_duration_ms,
-        createdAt: cycle.created_at,
-        passed: !cycle.checks_failed || JSON.parse(cycle.checks_failed).length === 0
-      }));
-    } catch (e) {
-      // control_cycles table may not exist yet
+    const first = rows.length ? Math.min(...rows.map(c => c.created_at).filter(Boolean)) : null;
+    if (first && Number.isFinite(first)) {
+      metrics.sessionStartedAt = first;
+      const hours = (now - first) / 3600000;
+      if (hours > 0) metrics.tradesPerHour = Math.round(metrics.totalCycles / hours * 10) / 10;
     }
 
-    // Build response - same shape for panel and diagnostic page
+    const recentCycles = rows.slice(0, 10).map(c => {
+      const checksFailed = parseJsonList(c.checks_failed);
+      const long = c.direction === 'long';
+      return {
+        cycleNumber: c.cycle_number,
+        direction: c.direction,
+        outcome: c.outcome,
+        checksPassed: parseJsonList(c.checks_passed),
+        checksFailed,
+        failureStage: c.failure_stage,
+        entryLatencyMs: null,
+        entrySlippageBps: slippageBps(c.entry_decision_price_cents, c.entry_fill_price_cents, long ? 'buy' : 'sell'),
+        exitSlippageBps: slippageBps(c.exit_decision_price_cents, c.exit_fill_price_cents, long ? 'sell' : 'buy'),
+        holdDurationMs: c.actual_hold_ms,
+        intendedHoldMs: c.intended_hold_ms,
+        entryFilled: c.entry_filled === 1,
+        isFlip: !!c.flip_leg,
+        openedAt: c.opened_at,
+        closedAt: c.closed_at,
+        createdAt: c.created_at,
+        passed: checksFailed.length === 0
+      };
+    });
+
     res.json({
-      // Current state
+      instanceId,
+      enabled: !!(instance && instance.enabled === 1),
       running,
-      currentCycle: currentState ? {
-        cycleNumber: currentState.cycleNumber,
-        phase: currentState.phase,
-        direction: currentState.direction,
-        isFlip: currentState.isFlip || false,
-        seed: currentState.seed,
-        phaseEnteredAt: currentState.phaseEnteredAt,
-        holdDurationMs: currentState.holdDurationMs,
-        entryFilled: currentState.entryFilled || false,
-        lastOutcome: currentState.lastOutcome
+      currentCycle: state ? {
+        cycleNumber: state.cycleNumber,
+        phase: state.phase,
+        direction: state.direction,
+        isFlip: state.isFlip || false,
+        seed: state.seed,
+        runId: state.runId || null,
+        phaseEnteredAt: state.phaseEnteredAt,
+        holdDurationMs: state.holdDurationMs,
+        entryFilled: state.entryFilled || false,
+        lastOutcome: state.lastOutcome
       } : null,
-
-      // Aggregate metrics
       metrics,
-
-      // Recent cycles (last 10)
       recentCycles,
-
-      // Timestamp for freshness checking
+      instances: harnessCli.listInstances(),
       timestamp: now
     });
   } catch (err) {
