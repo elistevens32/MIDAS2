@@ -42,10 +42,16 @@ function init(options) {
 
   const { db, config } = options;
 
-  // Initialize Telegram if configured
+  // Initialize Telegram if configured. Without a token and chat id, a
+  // stand-in 'telegram' channel logs each alert and reports it undelivered
+  // (permanent), so MIDAS runs normally and nothing looks sent (H4.1).
   if (config.telegram?.botToken && config.telegram?.chatId) {
     telegram.init(config.telegram);
     channel.register(telegram.createChannel());
+    telegramConfigured = true;
+  } else {
+    channel.register(createLogOnlyChannel('telegram'));
+    telegramConfigured = false;
   }
 
   // Initialize outbox
@@ -74,6 +80,52 @@ function init(options) {
   const pending = outbox.loadPending();
   if (pending > 0) {
     console.log(`Loaded ${pending} pending notifications from previous run`);
+  }
+  initialized = true;
+}
+
+let initialized = false;
+let telegramConfigured = false;
+
+/**
+ * A channel that only logs. Used in place of Telegram when it is not
+ * configured; the outbox marks the message failed at once (`permanent`).
+ */
+function createLogOnlyChannel(name) {
+  return {
+    name,
+    send: async (message) => {
+      console.warn(`[ALERT ${String(message.severity || 'info').toUpperCase()}] ${message.text} (not sent: Telegram not configured)`);
+      return { success: false, permanent: true, timestamp: Date.now(), error: 'Telegram not configured; alert logged only' };
+    },
+    healthCheck: async () => ({ healthy: true, note: 'log only (Telegram not configured)' })
+  };
+}
+
+function isInitialized() {
+  return initialized;
+}
+
+function isTelegramConfigured() {
+  return telegramConfigured;
+}
+
+/**
+ * Send an alert from anywhere, never throwing. Before init (or with H4 off)
+ * the alert is only logged.
+ *
+ * @returns {{queued: boolean, suppressed: boolean, reason: string}}
+ */
+function alert(alertKey, text, severity = 'warning') {
+  if (!initialized) {
+    console.warn(`[ALERT ${String(severity).toUpperCase()}] ${text} (notifications not started)`);
+    return { queued: false, suppressed: false, reason: 'not_initialized' };
+  }
+  try {
+    return router.route({ alertKey, text, severity });
+  } catch (err) {
+    console.error(`[Notifications] could not queue alert ${alertKey}: ${err.message}`);
+    return { queued: false, suppressed: false, reason: 'error' };
   }
 }
 
@@ -182,6 +234,8 @@ async function drain() {
  * Reset all notification state (for testing).
  */
 function reset() {
+  initialized = false;
+  telegramConfigured = false;
   outbox.reset();
   dedup.reset();
   router.reset();
@@ -191,6 +245,9 @@ function reset() {
 
 module.exports = {
   init,
+  isInitialized,
+  isTelegramConfigured,
+  alert,
   send,
   sendDirect,
   start,

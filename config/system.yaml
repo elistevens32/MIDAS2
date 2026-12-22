@@ -43,6 +43,9 @@ durability:
 hookup:
   # H0: act on IBKR 1100/1101/1102 (reduce_only, re-subscribe, reconcile)
   h0: true
+  # H4: alerts (Telegram, Healthchecks.io), Gateway probe, restart window,
+  # clock drift, request tracking, market-hours-aware health
+  h4: true
 
 strategyState:
   # Maximum size of strategy state JSON (bytes) - 64KB limit enforced in code

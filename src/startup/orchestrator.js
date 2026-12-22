@@ -140,6 +140,9 @@ async function startup(options = {}) {
       ? `[STARTUP] Step 2-3: Database and state store ready (schema current: ${schema.files} migrations)`
       : '[STARTUP] Step 2-3: Database and state store ready, but the SCHEMA IS NOT CURRENT (entries blocked)');
 
+    // H4 (Hookup Plan V2): alerts and connection visibility. Off with hookup.h4=false.
+    try { require('./h4-wiring').start(); } catch (err) { console.error('[STARTUP] H4 start failed (continuing):', err.message); }
+
     // ═══════════════════════════════════════════════════════════
     // STEP 4: Start ConnectionSupervisors (non-blocking)
     // ═══════════════════════════════════════════════════════════
@@ -198,6 +201,9 @@ async function startup(options = {}) {
     }
 
     console.log(`[STARTUP] Step 4: Started ${connectionPromises.length} connection supervisor(s)`);
+
+    // H4: connection alerts, probe, clock drift, request tracking per supervisor
+    try { require('./h4-wiring').attachSupervisors(connectionPromises); } catch (err) { console.error('[STARTUP] H4 attach failed (continuing):', err.message); }
 
     // Kill switch acts on the real order path from now on
     require('../safety/kill-switch-wiring').wire();
@@ -378,6 +384,9 @@ async function shutdown() {
   try {
     // Stop scheduler
     stopScheduler();
+
+    // H4: stop alert delivery, probe and Telegram polling
+    require('./h4-wiring').stop();
 
     // Stop supervising Gateway (Gateway itself keeps running)
     require('../broker/gateway-launcher').stop();

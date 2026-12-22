@@ -221,9 +221,29 @@ async function healthCheck() {
 function createChannel() {
   return {
     name: 'telegram',
-    send,
+    send: (message) => send({ ...message, text: formatAlert(message), parseMode: 'HTML' }),
     healthCheck
   };
+}
+
+const SEVERITY_ICON = { critical: '🔴', error: '🟠', warning: '🟡', info: 'ℹ️', recovery: '🟢' };
+
+/**
+ * Escape text for Telegram's HTML parse mode (alert texts contain <, >, &).
+ */
+function escapeHtml(text) {
+  return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/**
+ * Format an outbox message for the phone: severity icon, MIDAS tag, the text
+ * (HTML-escaped) and how many repeats were suppressed.
+ */
+function formatAlert(message) {
+  const icon = SEVERITY_ICON[message.recovery ? 'recovery' : message.severity] || '';
+  const body = escapeHtml(message.text || '');
+  const repeats = message.suppressedCount > 0 ? `\n<i>(${message.suppressedCount} similar suppressed)</i>` : '';
+  return `${icon ? icon + ' ' : ''}<b>MIDAS</b> ${body}${repeats}`.slice(0, 4000);
 }
 
 /**
@@ -267,6 +287,8 @@ module.exports = {
   send,
   healthCheck,
   createChannel,
+  formatAlert,
+  escapeHtml,
   getStats,
   reset,
   isInitialized
