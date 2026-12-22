@@ -50,6 +50,12 @@ async function calendarFetch(context) {
  * Runs daily on weekdays to ensure contract details are current.
  */
 async function contractRefresh(context) {
+  // H5.5: contract details from IBKR through contract-details / contract-ref
+  const dataQuality = require('../../data/data-quality');
+  if (dataQuality.isEnabled('contracts')) {
+    return dataQuality.refreshContracts({ timestamp: context.timestamp });
+  }
+
   const { timestamp } = context;
 
   console.log('[CONTRACT] Refreshing contract details');

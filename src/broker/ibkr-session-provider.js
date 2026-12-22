@@ -24,20 +24,32 @@ const instrumentSpec = require('./instrument-spec');
 /**
  * Parse IBKR trading hours string.
  *
- * Format: "20241223:0930-1600;20241224:0930-1300;20241225:CLOSED"
+ * Two formats, both accepted:
+ *   old:     "20241223:0930-1600;20241224:0930-1300;20241225:CLOSED"
+ *   current: "20261223:0930-20261223:1600;20261224:0930-20261224:1300;20261225:CLOSED"
+ * A day may have several ranges separated by "," (first open, last close).
  *
  * @param {string} tradingHours - Trading hours string from IBKR
  * @returns {Object} Map of date -> { open, close, closed, halfDay }
  */
 function parseTradingHours(tradingHours) {
-  if (!tradingHours) return {};
+  if (!tradingHours || typeof tradingHours !== 'string') return {};
 
   const result = {};
   const entries = tradingHours.split(';');
 
+  // "0930" or "20261224:0930" -> "0930"
+  const timeOf = part => {
+    const t = part.includes(':') ? part.slice(part.indexOf(':') + 1) : part;
+    return /^\d{4}$/.test(t) ? t : null;
+  };
+
   for (const entry of entries) {
-    const [dateStr, timeRange] = entry.split(':');
-    if (!dateStr || !timeRange) continue;
+    const sep = entry.indexOf(':');
+    if (sep < 0) continue;
+    const dateStr = entry.slice(0, sep);
+    const timeRange = entry.slice(sep + 1);
+    if (!/^\d{8}$/.test(dateStr) || !timeRange) continue;
 
     // Convert YYYYMMDD to YYYY-MM-DD
     const dateKey = `${dateStr.slice(0, 4)}-${dateStr.slice(4, 6)}-${dateStr.slice(6, 8)}`;
@@ -47,7 +59,10 @@ function parseTradingHours(tradingHours) {
       continue;
     }
 
-    const [openStr, closeStr] = timeRange.split('-');
+    const ranges = timeRange.split(',').map(r => r.split('-')).filter(r => r.length === 2);
+    if (ranges.length === 0) continue;
+    const openStr = timeOf(ranges[0][0]);
+    const closeStr = timeOf(ranges[ranges.length - 1][1]);
     if (!openStr || !closeStr) continue;
 
     const openHour = parseInt(openStr.slice(0, 2), 10);
@@ -55,19 +70,39 @@ function parseTradingHours(tradingHours) {
     const closeHour = parseInt(closeStr.slice(0, 2), 10);
     const closeMin = parseInt(closeStr.slice(2, 4), 10);
 
-    // Regular session is 0930-1600, half day is early close
-    const isHalfDay = closeHour < 16 || (closeHour === 16 && closeMin === 0);
-
     result[dateKey] = {
       openHour,
       openMin,
       closeHour,
       closeMin,
-      halfDay: isHalfDay && closeHour < 16
+      // Regular session closes at 16:00; an earlier close is a half day
+      halfDay: closeHour < 16
     };
   }
 
   return result;
+}
+
+/**
+ * The stored instruments.trading_hours value, as the hours of the regular
+ * session. Contract refresh (H5.5) stores { liquidHours, tradingHours,
+ * timeZoneId }: liquidHours is the regular session (tradingHours of a stock
+ * includes pre- and post-market). Older rows hold the hours string itself.
+ *
+ * @param {string|null} stored - JSON text from instruments.trading_hours
+ * @returns {string|null} hours string
+ */
+function regularHoursString(stored) {
+  if (!stored) return null;
+  let value;
+  try {
+    value = JSON.parse(stored);
+  } catch (err) {
+    return null;
+  }
+  if (typeof value === 'string') return value;
+  if (value && typeof value === 'object') return value.liquidHours || value.tradingHours || null;
+  return null;
 }
 
 /**
@@ -159,7 +194,7 @@ function createIBKRProvider() {
     // Check if we have parsed trading hours
     const cacheKey = `${symbol}:${instrument.last_updated}`;
     if (!tradingHoursCache.has(cacheKey)) {
-      const hours = instrument.trading_hours ? JSON.parse(instrument.trading_hours) : null;
+      const hours = regularHoursString(instrument.trading_hours);
       tradingHoursCache.set(cacheKey, hours ? parseTradingHours(hours) : null);
     }
 
@@ -257,8 +292,7 @@ function createIBKRProvider() {
       return [];
     }
 
-    const hours = JSON.parse(instrument.trading_hours);
-    const parsed = parseTradingHours(hours);
+    const parsed = parseTradingHours(regularHoursString(instrument.trading_hours));
 
     const holidays = [];
     for (const [dateKey, dayHours] of Object.entries(parsed)) {
@@ -328,6 +362,7 @@ function getDiscrepancies(limit = 100) {
 module.exports = {
   createIBKRProvider,
   parseTradingHours,
+  regularHoursString,
   getEasternOffset,
   logDiscrepancy,
   getDiscrepancies

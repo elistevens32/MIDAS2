@@ -216,23 +216,57 @@ function wire(options = {}) {
   wired = true;
   console.log(`[DataQuality] wired: ${STEPS.filter(s => isEnabled(s)).join(', ')}`);
 
-  if (options.startup && isEnabled('gaps')) scheduleStartupRepair();
+  if (options.startup) {
+    loadScheduledTasks();
+    if (isEnabled('gaps') || isEnabled('contracts')) scheduleStartupRun();
+  }
 
   return { wired: true };
 }
 
+// The recurring tasks data quality relies on, and the step that owns each.
+// Nothing loaded config/scheduled-tasks.yaml before H1.3, and task-config
+// loads only the safety tasks by default, so these are loaded here.
+const DATA_QUALITY_TASKS = Object.freeze({
+  stale_data_check: 'staleness',     // H5.1 every minute 13-21 UTC
+  preopen_check: 'gaps',             // H5.2 gap repair 15 min before the open
+  contract_refresh: 'contracts',     // H5.5 daily 06:00 UTC
+  calendar_fetch: 'calendar',        // H5.6 weekly
+  bar_retention_cleanup: 'retention' // H5.4 weekly
+});
+
+function loadScheduledTasks() {
+  const ids = Object.entries(DATA_QUALITY_TASKS).filter(([, step]) => isEnabled(step)).map(([id]) => id);
+  if (ids.length === 0) return { loaded: [], skipped: [] };
+  try {
+    const { handlers } = require('../scheduler/handlers');
+    const r = require('../scheduler/task-config').loadFromConfig({ only: ids, handlers });
+    console.log(`[DataQuality] scheduled tasks loaded: ${r.loaded.join(', ')}`);
+    return r;
+  } catch (err) {
+    console.error(`[DataQuality] could not load scheduled tasks: ${err.message}`);
+    return { loaded: [], skipped: [], error: err.message };
+  }
+}
+
 /**
- * Repair gaps once at startup: now if a connection is ready, otherwise on
- * the first connection that becomes ready.
+ * Once at startup, on the first ready connection: refresh contract details
+ * that are missing or older than a day (H5.5), then repair gaps (H5.2).
  */
-function scheduleStartupRepair() {
+function scheduleStartupRun() {
   let started = false;
   const run = () => {
     if (started) return;
     started = true;
-    backfill.recordRestart(); // restart-loop guard: N startups in M minutes escalate
-    repairGaps({ reason: 'startup' }).catch(err =>
-      console.error(`[DataQuality] startup gap repair failed: ${err.message}`));
+    (async () => {
+      if (isEnabled('contracts') && contractsNeedRefresh()) {
+        await refreshContracts({ reason: 'startup' });
+      }
+      if (isEnabled('gaps')) {
+        backfill.recordRestart(); // restart-loop guard: N startups in M minutes escalate
+        await repairGaps({ reason: 'startup' });
+      }
+    })().catch(err => console.error(`[DataQuality] startup run failed: ${err.message}`));
   };
 
   if (adapters.getIbkr()) {
@@ -863,6 +897,161 @@ function barRetention(context = {}) {
   return result;
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// H5.5 CONTRACT DETAILS
+// contract_refresh (daily) asks IBKR for the contract details of every symbol
+// MIDAS uses; broker/contract-details stores them through core/contract-ref.
+// The regular-session hours (liquidHours) feed the session provider and so
+// the Bell: half days and holidays come from IBKR.
+// ═══════════════════════════════════════════════════════════════════════════
+
+const CONTRACT_REQ_ID_BASE = 910000000;
+const CONTRACT_TIMEOUT_MS = 20 * 1000;
+const CONTRACT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+let nextContractReqId = CONTRACT_REQ_ID_BASE;
+
+/** IBKR ContractDetails -> the flat shape contract-details expects. */
+function flattenContractDetails(cd) {
+  const c = (cd && cd.contract) || {};
+  return {
+    conId: c.conId,
+    symbol: c.symbol,
+    secType: c.secType,
+    exchange: c.exchange,
+    primaryExchange: c.primaryExch || c.primaryExchange,
+    currency: c.currency,
+    multiplier: c.multiplier,
+    minTick: cd.minTick,
+    tradingHours: cd.tradingHours,
+    liquidHours: cd.liquidHours,
+    timeZoneId: cd.timeZoneId
+  };
+}
+
+/**
+ * One reqContractDetails, answered through the event dispatcher.
+ * @returns {Promise<Array<Object>>} IBKR ContractDetails objects
+ */
+function requestContractDetails({ accountId, ib, contract, timeoutMs = CONTRACT_TIMEOUT_MS }) {
+  const { dispatcher, EventType } = require('../broker/event-dispatcher');
+  const reqId = nextContractReqId++;
+  const list = [];
+  return new Promise((resolve, reject) => {
+    let timer = null;
+    const done = (err) => {
+      clearTimeout(timer);
+      dispatcher.off(accountId, EventType.CONTRACT_DETAILS, onDetails);
+      dispatcher.off(accountId, EventType.CONTRACT_DETAILS_END, onEnd);
+      dispatcher.off(accountId, EventType.ERROR, onError);
+      return err ? reject(err) : resolve(list);
+    };
+    function onDetails(e) { if (e.reqId === reqId) list.push(e.contractDetails); }
+    function onEnd(e) { if (e.reqId === reqId) done(null); }
+    function onError(e) {
+      if (e.reqId !== reqId) return;
+      // 200 "No security definition has been found": an empty answer
+      if (Number(e.code) === 200) return done(null);
+      const message = e.error && e.error.message ? e.error.message : String(e.error || '');
+      done(new Error(`IBKR ${e.code}: ${message}`));
+    }
+    dispatcher.on(accountId, EventType.CONTRACT_DETAILS, onDetails);
+    dispatcher.on(accountId, EventType.CONTRACT_DETAILS_END, onEnd);
+    dispatcher.on(accountId, EventType.ERROR, onError);
+    timer = setTimeout(() => done(new Error(`contract details for ${contract.symbol} timed out after ${timeoutMs}ms`)), timeoutMs);
+    try {
+      ib.reqContractDetails(reqId, contract);
+    } catch (err) {
+      done(err);
+    }
+  });
+}
+
+/**
+ * Symbols MIDAS uses: the enabled watchlist, enabled instances, open positions.
+ * @returns {Array<{symbol, conId}>} conId when known
+ */
+function contractSymbols() {
+  const bySymbol = new Map();
+  const add = (symbol, conId) => {
+    if (!symbol) return;
+    const prev = bySymbol.get(symbol);
+    bySymbol.set(symbol, { symbol, conId: (prev && prev.conId) || conId || null });
+  };
+  for (const r of db.query('SELECT symbol, con_id FROM watchlist WHERE enabled = 1')) add(r.symbol, r.con_id);
+  for (const r of db.query('SELECT symbols FROM strategy_instances WHERE enabled = 1')) {
+    for (const sym of parseJsonList(r.symbols)) add(sym, null);
+  }
+  for (const r of db.query('SELECT DISTINCT symbol, con_id FROM positions WHERE quantity != 0')) add(r.symbol, r.con_id);
+  for (const entry of bySymbol.values()) {
+    if (!entry.conId) {
+      const row = db.queryOne('SELECT con_id FROM instruments WHERE symbol = ?', [entry.symbol]);
+      if (row) entry.conId = row.con_id;
+    }
+  }
+  return Array.from(bySymbol.values()).sort((a, b) => a.symbol.localeCompare(b.symbol));
+}
+
+/** True when a symbol in use has no stored hours or details older than a day. */
+function contractsNeedRefresh(now = clock.now()) {
+  for (const { symbol } of contractSymbols()) {
+    const row = db.queryOne('SELECT trading_hours, last_updated FROM instruments WHERE symbol = ?', [symbol]);
+    if (!row || !row.trading_hours || now - row.last_updated > CONTRACT_MAX_AGE_MS) return true;
+  }
+  return false;
+}
+
+/**
+ * The contract_refresh task.
+ *
+ * @param {Object} [options] - { timestamp, reason, symbols }
+ * @returns {Promise<Object>} { ran, results: { SYMBOL: {result, conId, error} } }
+ */
+async function refreshContracts({ timestamp, reason = 'scheduled', symbols } = {}) {
+  if (!wired) wire();
+  if (!isEnabled('contracts')) return { ran: false, reason: 'switched_off' };
+  const now = timestamp ?? clock.now();
+  const contractDetails = require('../broker/contract-details');
+  const targets = symbols || contractSymbols();
+
+  const conn = adapters.getIbkr();
+  if (!conn) {
+    eventLog.logEvent('contract_refresh', 'scheduler', { timestamp: now, reason, ran: false, error: 'no IBKR connection', symbolCount: targets.length });
+    return { ran: false, reason: 'no_connection' };
+  }
+
+  const results = {};
+  for (const t of targets) {
+    const contract = { ...contractDetails.buildContractRequest({ symbol: t.symbol }) };
+    if (t.conId) contract.conId = t.conId;
+    try {
+      const list = await requestContractDetails({ accountId: conn.accountId, ib: conn.ib, contract });
+      const r = contractDetails.processContractDetails(t.symbol, list.map(flattenContractDetails));
+      results[t.symbol] = { result: r.result, conId: r.conId || null, error: r.error || null };
+    } catch (err) {
+      const r = contractDetails.handleContractDetailsError(t.symbol, err);
+      results[t.symbol] = { result: r.result, conId: null, error: r.error };
+    }
+  }
+
+  // New hours: the session provider re-reads them, the Bell must too
+  try {
+    require('../scheduler/bell').clearCache();
+  } catch (err) { /* Bell not loaded */ }
+
+  const failed = Object.entries(results).filter(([, r]) => r.result !== 'success');
+  if (failed.length > 0) {
+    sendAlert({
+      severity: 'warning',
+      alertKey: 'contracts:refresh_failed',
+      message: `CONTRACT REFRESH: ${failed.length} of ${targets.length} symbol(s) not refreshed\n\n${failed.map(([sym, r]) => `  ${sym}: ${r.result} ${r.error || ''}`).join('\n')}\n\nThe last stored details (and hours) stay in use.`
+    });
+  }
+
+  eventLog.logEvent('contract_refresh', 'scheduler', { timestamp: now, reason, ran: true, symbolCount: targets.length, results });
+  console.log(`[CONTRACT] Refreshed ${targets.length - failed.length}/${targets.length} symbol(s) (${reason})`);
+  return { ran: true, results };
+}
+
 module.exports = {
   // switches
   isEnabled,
@@ -892,6 +1081,16 @@ module.exports = {
   // H5.4
   barRetention,
   retentionRequirements,
+
+  // H5.5
+  refreshContracts,
+  contractSymbols,
+  contractsNeedRefresh,
+  flattenContractDetails,
+
+  // scheduler
+  loadScheduledTasks,
+  DATA_QUALITY_TASKS,
 
   // constants
   OPEN_GRACE_MS
