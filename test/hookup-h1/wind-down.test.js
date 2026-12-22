@@ -19,7 +19,7 @@ const windDownWiring = require('../../src/safety/wind-down-wiring');
 const recurringTasks = require('../../src/scheduler/recurring-tasks');
 const taskConfig = require('../../src/scheduler/task-config');
 const handlers = require('../../src/scheduler/handlers');
-const { startHarness, stopHarness, useFixedSession } = require('../mocks/hookup-harness');
+const { startHarness, stopHarness, useFixedSession, taskYamlWith } = require('../mocks/hookup-harness');
 
 // Monday 2026-12-21: session 14:30-21:00 UTC (09:30-16:00 New York)
 const AT = (h, m) => Date.UTC(2026, 11, 21, h, m, 0);
@@ -30,13 +30,22 @@ async function tickAt(h, ts) {
   return recurringTasks.evaluateTick(ts);
 }
 
+// The scheduler ticks every minute (a missed every-minute run is skipped, not caught up).
+async function ticksUntil(h, ts) {
+  for (let t = h.now + 60000; t <= ts; t += 60000) await tickAt(h, t);
+}
+
 describe('H1.4 wind-down', () => {
   let h;
   beforeEach(async () => {
     h = await startHarness({ startUtc: AT(20, 40) });
     useFixedSession();
     for (const [name, fn] of Object.entries(handlers.handlers)) recurringTasks.registerHandler(name, fn);
-    taskConfig.loadFromConfig({ handlers: handlers.handlers, now: AT(20, 40) });
+    // Off in the repo YAML until Eli switches them on; enabled here.
+    const r = taskConfig.loadFromConfig({
+      file: taskYamlWith(['wind_down_start', 'wind_down_tick']), handlers: handlers.handlers, now: AT(20, 40)
+    });
+    assert.ok(r.ok, r.error);
   });
   afterEach(() => {
     delete process.env.MIDAS_HOOKUP_H1_WIND_DOWN;
@@ -58,11 +67,11 @@ describe('H1.4 wind-down', () => {
     const exitGate = riskGate.check({ instanceId: h.instance, position: { quantity: 10 } }, { normalizedTarget: 0 });
     assert.strictEqual(exitGate.passed, true, 'exits pass');
 
-    await tickAt(h, AT(20, 50));
+    await ticksUntil(h, AT(20, 50));
     assert.strictEqual(windDown.isActive(), true, 'grace period still running');
     assert.strictEqual(h.position(), 10);
 
-    await tickAt(h, AT(20, 57)); // close-3m: grace over, and end_of_day_flatten
+    await ticksUntil(h, AT(20, 57)); // close-3m: grace over, wind_down_tick force-flattens
     assert.strictEqual(h.position(), 0, 'force-flattened');
     assert.strictEqual(h.mock.workingOrders().length, 0, 'stop and target cancelled at IBKR');
     assert.strictEqual(windDown.isActive(), false, 'wind-down complete');
@@ -98,9 +107,9 @@ describe('H1.4 wind-down', () => {
     await tickAt(h, AT(20, 47));
     const starts = db.query("SELECT 1 FROM events WHERE type = 'wind_down' AND detail LIKE '%wind_down_initiated%'");
     assert.strictEqual(starts.length, 1, 'wind_down_start did not run again');
-    // A task loaded after its time today is not overdue: open-15m resolves to tomorrow
-    const pre = db.queryOne("SELECT next_run_at FROM scheduled_tasks WHERE id = 'end_of_day_flatten'");
-    assert.strictEqual(pre.next_run_at, AT(20, 57));
+    // end_of_day_flatten stays off (swing strategies hold overnight; Eli 2026-12-22)
+    const eod = db.queryOne("SELECT enabled, next_run_at FROM scheduled_tasks WHERE id = 'end_of_day_flatten'");
+    assert.strictEqual(eod.enabled, 0);
   });
 
   it('switch off: no wind-down', async () => {

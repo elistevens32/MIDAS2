@@ -49,7 +49,6 @@ hookup:
   h1_shutdown: true            # H1.2 graceful shutdown on SIGTERM/SIGINT
   h1_policy: true              # H1.5 detectors raise causes through config/trading-mode-policy.yaml
   h1_watchdog: true            # H1.3 watchdog every 30 s (naked positions, unacknowledged orders)
-  h1_scheduled_tasks: true     # load the safety tasks from config/scheduled-tasks.yaml
   h1_wind_down: true           # H1.4 wind-down at close-15m and from the Control Center
   h1_expectations: true        # H1.6 fills register expectations; reconciliation's 'expected' classifier
   h1_scheduled_reconcile: true # H1.7 reconcile_* tasks compare with IBKR, not just count local rows
@@ -66,10 +65,6 @@ hookup:
   h2_inactive: true            # H2.7 IBKR Inactive classified (rejected, held, terminated); rejections alerted
   h2_modifications: true       # H2.8 order changes through orders/replace-tracker (one in flight, confirmed by IBKR)
   h2_chaser: true              # H2.9 chase_orders task reprices or abandons unfilled entry limits
-  # Load EVERY task in config/scheduled-tasks.yaml (session_open, backups,
-  # reports, Gateway restart handling...). Off until Eli decides: before H1
-  # nothing loaded the file and no recurring task ever ran.
-  scheduler_all_tasks: false
 
 strategyState:
   # Maximum size of strategy state JSON (bytes) - 64KB limit enforced in code

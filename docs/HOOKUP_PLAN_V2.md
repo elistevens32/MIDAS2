@@ -298,7 +298,7 @@ All ten steps are committed, one per step, with integration tests in `test/hooku
 | H1.10 entry gate | per-account gate in `account-readiness.js`, enforced by the order gateway | `entry-gate.test.js` |
 
 **Found and fixed on the way** (they affect every phase):
-- `config/scheduled-tasks.yaml` was never loaded: the `scheduled_tasks` table was empty and no recurring task had ever run. `src/scheduler/task-config.js` now loads the SAFETY tasks only (`h1_scheduled_tasks`). `scheduler_all_tasks` (off) would load all of them, including `session_open`: **decision for Eli**.
+- `config/scheduled-tasks.yaml` was never loaded: the `scheduled_tasks` table was empty and no recurring task had ever run. Settled on main (Eli, 2026-12-22): main's `src/scheduler/task-config.js` loads the YAML at startup and `enabled: true` is the only switch. The H1/H2 tasks (`watchdog_check`, `wind_down_start`, `wind_down_tick`, `chase_orders`) are in the YAML as `enabled: false` until Eli switches them on; `end_of_day_flatten` stays off (swing strategies hold overnight).
 - Session-relative schedules (`close-3m`) re-ran on every tick after their time (`calculateNextRun` returned today's time when it had passed).
 - The risk gate let entries through in `wind_down` and `flatten` mode.
 - `crashRecovery.performRecovery` would have flagged every working GTC stop as an orphan at each restart.

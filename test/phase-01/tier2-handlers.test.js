@@ -70,7 +70,7 @@ try {
   const stats = handlers.getStats();
 
   if (stats.tier1Count === 14) { // +watchdog_check, wind_down_start, wind_down_tick (H1), chase_orders (H2.9)
-    pass('TIER 1 has 9 handlers');
+    pass('TIER 1 has 14 handlers');
   } else {
     fail(`TIER 1 has ${stats.tier1Count} handlers, expected 14 (end_of_day_flatten, watchdog_check, wind_down_start, wind_down_tick, chase_orders added)`);
   }
@@ -85,8 +85,6 @@ try {
     pass('Total handlers: 37');
   } else {
     fail(`Total handlers: ${stats.totalCount}, expected 37`);
-  } else {
-    fail(`Total handlers: ${stats.totalCount}, expected 36`);
   }
 
 } catch (err) {

@@ -121,6 +121,24 @@ async function startHarness({ startUtc = Date.UTC(2026, 11, 21, 15, 0, 0), price
 }
 
 /**
+ * A copy of config/scheduled-tasks.yaml with exactly these task ids enabled
+ * (every task is off in the repo YAML until Eli switches it on). Returns the
+ * file path for taskConfig.loadFromConfig({ file }).
+ */
+function taskYamlWith(enabledIds) {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const yaml = require('js-yaml');
+  const src = path.join(__dirname, '..', '..', 'config', 'scheduled-tasks.yaml');
+  const doc = yaml.load(fs.readFileSync(src, 'utf8'));
+  for (const t of doc.tasks) t.enabled = enabledIds.includes(t.id);
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'midas-tasks-')), 'scheduled-tasks.yaml');
+  fs.writeFileSync(file, yaml.dump(doc));
+  return file;
+}
+
+/**
  * Regular session 14:30-21:00 UTC on weekdays (09:30-16:00 New York in
  * winter), injected into the Bell so session-relative tasks resolve.
  */
@@ -155,4 +173,5 @@ function stopHarness(h) {
   fs.rmSync(h.tmp, { recursive: true, force: true });
 }
 
-module.exports = { startHarness, stopHarness, useFixedSession, ACCOUNT, INSTANCE, SPY };
+module.exports = {
+  taskYamlWith, startHarness, stopHarness, useFixedSession, ACCOUNT, INSTANCE, SPY };

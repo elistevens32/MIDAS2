@@ -17,7 +17,7 @@ const orderManager = require('../../src/orders/order-manager');
 const watchdogWiring = require('../../src/safety/watchdog-wiring');
 const taskConfig = require('../../src/scheduler/task-config');
 const handlers = require('../../src/scheduler/handlers');
-const { startHarness, stopHarness, useFixedSession, ACCOUNT, SPY } = require('../mocks/hookup-harness');
+const { startHarness, stopHarness, useFixedSession, taskYamlWith, ACCOUNT, SPY } = require('../mocks/hookup-harness');
 
 function nakedCause() {
   return db.queryOne("SELECT * FROM mode_causes WHERE cause_key = 'naked_position' AND cleared_at IS NULL");
@@ -88,14 +88,19 @@ describe('H1.3 watchdog', () => {
     assert.strictEqual(r.skipped, true);
   });
 
-  it('task loader: safety tasks loaded with a next run time, session_open is not', () => {
+  it('task loader: watchdog_check is off in the repo YAML; enabled, it gets a next run time', () => {
     useFixedSession();
-    const { loaded, skipped } = taskConfig.loadFromConfig({ handlers: handlers.handlers });
-    assert.ok(loaded.includes('watchdog_check'), JSON.stringify({ loaded, skipped }));
-    assert.ok(loaded.includes('end_of_day_flatten'));
+    const repo = taskConfig.readTasks().find(t => t.id === 'watchdog_check');
+    assert.strictEqual(repo.enabled, false, 'off until Eli switches it on');
+
+    const file = taskYamlWith(['watchdog_check']);
+    const r = taskConfig.loadFromConfig({ file, handlers: handlers.handlers });
+    assert.ok(r.ok, r.error);
+    assert.deepStrictEqual(r.enabled, ['watchdog_check']);
+    assert.deepStrictEqual(r.noHandler, []);
     const row = db.queryOne("SELECT * FROM scheduled_tasks WHERE id = 'watchdog_check'");
+    assert.strictEqual(row.enabled, 1);
     assert.ok(row.next_run_at > clock.now() - 1, 'next run time set, not overdue');
-    assert.strictEqual(db.queryOne("SELECT 1 FROM scheduled_tasks WHERE id = 'session_open'"), undefined);
   });
 
   it('watchdog_check task handler runs one pass (no repeat in tests)', async () => {

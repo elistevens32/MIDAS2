@@ -436,7 +436,7 @@ tasks:
     description: Reprice unfilled entry limits toward the market within the slippage cap, or abandon them (Hookup H2.9)
     schedule: "*/1 * * * *"
     catch_up_policy: skip
-    enabled: true
+    enabled: false
 
   - id: wind_down_start
     name: wind_down_start
