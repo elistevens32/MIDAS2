@@ -272,9 +272,26 @@ class MockIBGateway extends EventEmitter {
     // transmit=true: release this order and any held orders of its group
     const group = [...this.pendingGroup, orderId];
     this.pendingGroup = [];
+    if (this.holdAcks) {
+      // IBKR has not answered yet (tests: order in flight)
+      this.heldGroups = this.heldGroups || [];
+      this.heldGroups.push(group);
+      return;
+    }
     // IBKR accepts the whole group, then works the parent
     for (const id of group) this._accept(this.orders.get(id));
     for (const id of group) this._work(this.orders.get(id));
+  }
+
+  /** Answer every group held by holdAcks. */
+  releaseAcks() {
+    this.holdAcks = false;
+    const groups = this.heldGroups || [];
+    this.heldGroups = [];
+    for (const group of groups) {
+      for (const id of group) this._accept(this.orders.get(id));
+      for (const id of group) this._work(this.orders.get(id));
+    }
   }
 
   _accept(rec) {

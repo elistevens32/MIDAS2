@@ -263,13 +263,23 @@ app.listen(PORT, () => {
     });
 });
 
-// Graceful shutdown
-process.on('SIGTERM', () => {
-  console.log('SIGTERM received, shutting down...');
-  orchestrator.shutdown().finally(() => process.exit(0));
-});
+// Graceful shutdown (Hookup Plan H1.2): stop new entries, wait for orders in
+// flight, close connections and the database, then exit. See
+// src/safety/shutdown-wiring.js. Switch: hookup.h1 / h1_shutdown.
+const hookup = require('./src/core/hookup');
+if (hookup.isEnabled('h1') && hookup.isEnabled('h1_shutdown')) {
+  require('./src/safety/shutdown-wiring').install({
+    stopIntake: () => require('./src/startup/start-scheduler').stopScheduler(),
+    closeConnections: () => orchestrator.shutdown()
+  });
+} else {
+  process.on('SIGTERM', () => {
+    console.log('SIGTERM received, shutting down...');
+    orchestrator.shutdown().finally(() => process.exit(0));
+  });
 
-process.on('SIGINT', () => {
-  console.log('SIGINT received, shutting down...');
-  orchestrator.shutdown().finally(() => process.exit(0));
-});
+  process.on('SIGINT', () => {
+    console.log('SIGINT received, shutting down...');
+    orchestrator.shutdown().finally(() => process.exit(0));
+  });
+}
