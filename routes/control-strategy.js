@@ -552,11 +552,16 @@ router.get('/api/tripwires', (req, res) => {
     let midasPosition = null;
     let ibkrPosition = null;
 
+    // Hookup H3.3: the armed tripwires come from the tripwire registry
+    // (src/safety/tripwires never existed). ?instanceId= narrows the list.
     try {
-      const tripwires = require('../src/safety/tripwires');
-      currentTripwires = tripwires.getArmedTripwires ? tripwires.getArmedTripwires() : [];
+      const registry = require('../src/tripwire/registry');
+      currentTripwires = registry.getAllActive();
+      if (req.query && req.query.instanceId) {
+        currentTripwires = currentTripwires.filter(t => t.instanceId === req.query.instanceId);
+      }
     } catch (e) {
-      // Tripwires module not available
+      console.error('Error reading tripwire registry:', e.message);
     }
 
     res.json({
