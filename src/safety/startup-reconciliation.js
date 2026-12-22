@@ -179,6 +179,7 @@ async function reconcileAccount(accountId, ib, { trigger = 'startup', timeoutMs 
 module.exports = {
   reconcileAccount,
   fetchBrokerState,
+  collectUntilEnd,
   getLocalPositions,
   DEFAULT_TIMEOUT_MS
 };

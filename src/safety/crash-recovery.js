@@ -28,23 +28,59 @@ const RECOVERY_OUTCOMES = Object.freeze({
  * Looks for journal entries that were in-flight when process terminated.
  * These represent orders that may or may not have been submitted to the broker.
  *
+ * Without a resolver every in-flight entry is an orphan (marked unknown,
+ * alert raised). With one (Hookup Plan H1.1, src/startup/account-readiness.js)
+ * each entry is first checked against what IBKR reports; only entries the
+ * resolver cannot explain become orphans.
+ *
+ * @param {Object} [options]
+ * @param {string} [options.accountId] - Only this account's entries
+ * @param {Function} [options.resolve] - entry -> { outcome, detail } | null.
+ *   outcome is a journal outcome; 'submitted' means the order is alive at the
+ *   broker (stays in flight, no longer unknown). null = cannot tell (orphan).
  * @returns {Object} Recovery result
  */
-function performRecovery() {
+function performRecovery({ accountId = null, resolve = null } = {}) {
   const now = clock.now();
-  const orphans = journal.getInFlight();
+  let entries = journal.getInFlight();
+  if (accountId) entries = entries.filter(e => e.account_id === accountId);
+
+  const resolved = [];
+  const orphans = [];
+  for (const entry of entries) {
+    let verdict = null;
+    if (resolve) {
+      try {
+        verdict = resolve(entry);
+      } catch (err) {
+        verdict = null;
+        console.error(`[crash-recovery] resolver failed for ${entry.client_order_id}: ${err.message}`);
+      }
+    }
+    if (verdict && verdict.outcome) {
+      journal.confirmOutcome({ clientOrderId: entry.client_order_id, outcome: verdict.outcome });
+      resolved.push({ clientOrderId: entry.client_order_id, outcome: verdict.outcome, detail: verdict.detail || null });
+    } else {
+      orphans.push(entry);
+    }
+  }
 
   if (orphans.length === 0) {
     logRecoveryEvent({
       type: 'recovery_clean',
       timestamp: now,
-      message: 'No orphaned journal entries found'
+      accountId,
+      message: resolved.length > 0
+        ? `${resolved.length} in-flight journal entr${resolved.length === 1 ? 'y' : 'ies'} resolved against the broker`
+        : 'No orphaned journal entries found',
+      resolved
     });
 
     return {
       outcome: RECOVERY_OUTCOMES.CLEAN,
       orphansFound: 0,
-      orphans: []
+      orphans: [],
+      resolved
     };
   }
 
@@ -68,11 +104,13 @@ function performRecovery() {
   logRecoveryEvent({
     type: 'recovery_orphans_found',
     timestamp: now,
+    accountId,
     orphanCount: orphans.length,
     orphans: processed.map(o => ({
       clientOrderId: o.clientOrderId,
       ageMs: o.ageMs
-    }))
+    })),
+    resolved
   });
 
   // Raise alert for each orphan
@@ -83,7 +121,8 @@ function performRecovery() {
   return {
     outcome: RECOVERY_OUTCOMES.ORPHANS_FOUND,
     orphansFound: orphans.length,
-    orphans: processed
+    orphans: processed,
+    resolved
   };
 }
 
@@ -207,8 +246,9 @@ function getRecoveryHistory({ limit = 10 } = {}) {
  *
  * @returns {Object} Orphan status
  */
-function getOrphanStatus() {
-  const orphans = journal.getInFlight().filter(e => e.outcome === 'unknown');
+function getOrphanStatus({ accountId = null } = {}) {
+  const orphans = journal.getInFlight()
+    .filter(e => e.outcome === 'unknown' && (!accountId || e.account_id === accountId));
 
   return {
     hasUnresolved: orphans.length > 0,

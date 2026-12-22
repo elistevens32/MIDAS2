@@ -21,7 +21,7 @@
  * 6. Wire session-provider into Bell
  * 7. Start scheduler (phase emission begins)
  * 8. Emit phase:initial
- * 9. Run initial reconciliation (requires connection)
+ * 9. Crash recovery, then reconciliation (requires connection)
  * 10. Enable trading gate (NOT in this phase - MIDAS_NO_TRADE=true)
  */
 
@@ -311,29 +311,38 @@ async function startup(options = {}) {
     console.log('[STARTUP] Step 8: phase:initial emitted');
 
     // ═══════════════════════════════════════════════════════════
-    // STEP 9: Initial Reconciliation
+    // STEP 9: Crash recovery, then reconciliation
     // ═══════════════════════════════════════════════════════════
-    // Compare MIDAS's positions with IBKR for every READY account, and again
-    // on every later READY (reconnect after a Gateway drop, or an account
-    // that connects after startup). Read-only: a break is recorded and, if
-    // genuine, puts that account in reduce_only; local state is never changed.
-    const startupReconciliation = require('../safety/startup-reconciliation');
+    // For every READY account, and again on every later READY (reconnect
+    // after a Gateway drop, or an account that connects after startup):
+    //   a. crash recovery (H1.1): IBKR's open orders and today's executions
+    //      are replayed into the order manager, then every in-flight journal
+    //      entry is resolved against them; unresolvable ones are orphans.
+    //   b. reconciliation: MIDAS's positions vs IBKR. Read-only: a genuine
+    //      break puts that account in reduce_only; local state is unchanged.
+    // See src/startup/account-readiness.js.
+    const accountReadiness = require('./account-readiness');
     let reconciledNow = 0;
     for (const { accountId, adapter } of connectionPromises) {
       const supervisor = adapter.supervisor;
       supervisor.on('ready', () => {
         if (!supervisor.ib) return;
-        startupReconciliation.reconcileAccount(accountId, supervisor.ib, { trigger: 'reconnect' });
+        accountReadiness.prepareAccount(accountId, supervisor.ib, { trigger: 'reconnect' })
+          .catch(err => console.error(`[STARTUP] ${accountId} readiness after reconnect failed: ${err.message}`));
       });
       if (supervisor.connectionManager.isReady() && supervisor.ib) {
-        const r = await startupReconciliation.reconcileAccount(accountId, supervisor.ib, { trigger: 'startup' });
+        const r = await accountReadiness.prepareAccount(accountId, supervisor.ib, { trigger: 'startup' });
         reconciledNow++;
-        if (!r.ok) console.warn(`[STARTUP] ${accountId} reconciliation failed: ${r.error}`);
+        if (r.recovery && !r.recovery.ok) {
+          console.warn(`[STARTUP] ${accountId} crash recovery: ${r.recovery.orphans} orphan order(s)` +
+            (r.recovery.error ? ` (${r.recovery.error})` : ''));
+        }
+        if (!r.reconciliation.ok) console.warn(`[STARTUP] ${accountId} reconciliation failed: ${r.reconciliation.error}`);
       }
     }
     console.log(reconciledNow > 0
-      ? `[STARTUP] Step 9: Reconciled ${reconciledNow} account(s) with IBKR (others reconcile when they connect)`
-      : '[STARTUP] Step 9: No account ready yet; each reconciles with IBKR when it connects');
+      ? `[STARTUP] Step 9: Recovered and reconciled ${reconciledNow} account(s) with IBKR (others when they connect)`
+      : '[STARTUP] Step 9: No account ready yet; each recovers and reconciles with IBKR when it connects');
 
     // ═══════════════════════════════════════════════════════════
     // STEP 10: Trading Gate
