@@ -38,6 +38,13 @@ durability:
   # Maximum time between flushes (milliseconds)
   flushIntervalMs: 5000
 
+# Hookup Plan V2 (docs/HOOKUP_PLAN_V2.md): one switch per phase, so a
+# misbehaving hookup can be cut out without a code change. Restart to apply.
+hookup:
+  # H6: attribution on the strategies page, nightly decision-log rollup,
+  # leak detection around Control harness runs, close-position button
+  h6: true
+
 strategyState:
   # Maximum size of strategy state JSON (bytes) - 64KB limit enforced in code
   maxSizeBytes: 65536

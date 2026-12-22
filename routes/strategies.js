@@ -18,6 +18,8 @@ const router = express.Router();
 const db = require('../src/core/db');
 const accountRegistry = require('../src/core/account-registry');
 const adapterRegistry = require('../src/broker/adapter-registry');
+const attribution = require('../src/logging/attribution');
+const hookup = require('../src/core/hookup');
 
 /**
  * Get strategy instances for an account type.
@@ -474,33 +476,57 @@ router.get('/api/:accountType/:instanceId/stats', (req, res) => {
     const todayMs = todayStart.getTime();
 
     let todayStats = { trades: 0, pnl: 0, wins: 0, losses: 0 };
-    try {
-      const todayFills = db.query(`
-        SELECT * FROM fills
-        WHERE instance_id = ?
-          AND timestamp >= ?
-          AND is_entry = 0
-      `, [instanceId, todayMs]);
-
-      todayStats.trades = todayFills.length;
-      // P&L calculation would require more complex logic
-    } catch (e) {
-      // fills table may not exist or have different schema
-    }
-
-    // Get all-time stats
     let allTimeStats = { trades: 0, wins: 0, losses: 0, winRate: 0 };
-    try {
-      const allFills = db.query(`
-        SELECT COUNT(*) as count FROM fills
-        WHERE instance_id = ?
-          AND is_entry = 0
-      `, [instanceId]);
+    let attributionSource = 'fills';
 
-      allTimeStats.trades = allFills[0]?.count || 0;
-      // Win rate calculation would require P&L tracking
-    } catch (e) {
-      // fills table may not exist
+    if (hookup.isEnabled('h6')) {
+      // H6.1: round trips, P&L, drawdown from logging/attribution
+      const today = attribution.getForInstance(instanceId, { since: todayMs });
+      const all = attribution.getForInstance(instanceId);
+      todayStats = {
+        trades: today.tradeCount,
+        pnl: today.netPnLCents / 100,
+        pnlCents: today.netPnLCents,
+        wins: today.winCount,
+        losses: today.lossCount
+      };
+      allTimeStats = {
+        trades: all.tradeCount,
+        wins: all.winCount,
+        losses: all.lossCount,
+        winRate: all.winRate,
+        grossPnLCents: all.grossPnLCents,
+        commissionCents: all.commissionCents,
+        netPnLCents: all.netPnLCents,
+        expectancyCents: all.expectancyCents,
+        maxDrawdownCents: all.maxDrawdownCents,
+        currentDrawdownCents: all.currentDrawdownCents,
+        marginBps: all.marginBps,
+        turnoverCents: all.turnoverCents
+      };
+      attributionSource = 'attribution';
+    } else {
+      try {
+        const todayFills = db.query(`
+          SELECT * FROM fills
+          WHERE instance_id = ?
+            AND timestamp >= ?
+            AND is_entry = 0
+        `, [instanceId, todayMs]);
+        todayStats.trades = todayFills.length;
+      } catch (e) {
+        // fills table may not exist or have different schema
+      }
+      try {
+        const allFills = db.query(`
+          SELECT COUNT(*) as count FROM fills
+          WHERE instance_id = ?
+            AND is_entry = 0
+        `, [instanceId]);
+        allTimeStats.trades = allFills[0]?.count || 0;
+      } catch (e) {
+        // fills table may not exist
+      }
     }
 
     res.json({
@@ -511,7 +537,8 @@ router.get('/api/:accountType/:instanceId/stats', (req, res) => {
         side: position.side
       } : null,
       today: todayStats,
-      allTime: allTimeStats
+      allTime: allTimeStats,
+      source: attributionSource
     });
   } catch (err) {
     console.error('[Strategies] Stats error:', err);

@@ -107,6 +107,13 @@
         }
       }
     },
+    "hookup": {
+      "type": "object",
+      "description": "Hookup Plan V2 switches, one per phase (docs/HOOKUP_PLAN_V2.md)",
+      "properties": {
+        "h6": { "type": "boolean", "default": true, "description": "H6: attribution, rollup, harness leak detection, close-position button" }
+      }
+    },
     "strategyState": {
       "type": "object",
       "description": "Strategy state storage limits",
