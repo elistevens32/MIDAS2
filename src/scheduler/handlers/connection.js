@@ -272,7 +272,32 @@ async function credentialWindowEnd(context) {
   }
 }
 
+/**
+ * Reset daily connection counters (disconnectsToday, error 326 count) on
+ * every ConnectionSupervisor. Runs at session open minus 60 minutes
+ * (config/scheduled-tasks.yaml, Hookup Plan H0.4).
+ */
+async function resetDailyCounters(context = {}) {
+  const adapterRegistry = require('../../broker/adapter-registry');
+  const supervisors = adapterRegistry.getAllSupervisors();
+  const accounts = [];
+  for (const [accountId, supervisor] of supervisors) {
+    try {
+      supervisor.resetDailyCounters();
+      accounts.push(accountId);
+    } catch (err) {
+      console.error(`[CONNECTION] resetDailyCounters failed for ${accountId}: ${err.message}`);
+    }
+  }
+  eventLog.logEvent('connection_daily_counters_reset', 'scheduler', {
+    timestamp: context.timestamp,
+    accounts: accounts.length
+  });
+  return { reset: accounts.length };
+}
+
 module.exports = {
+  resetDailyCounters,
   heartbeat,
   connectionHealth,
   gatewayRestartPending,
