@@ -47,6 +47,7 @@ const tier1 = {
 
   // Safety handlers (Hookup Plan H1)
   'watchdog_check': safety.watchdogCheck,
+  'chase_orders': safety.chaseOrders,
   'wind_down_start': safety.windDownStart,
   'wind_down_tick': safety.windDownTick
 };

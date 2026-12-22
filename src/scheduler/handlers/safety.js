@@ -35,6 +35,54 @@ async function watchdogCheck(context = {}) {
   return result;
 }
 
+const CHASE_INTERVAL_MS = 60 * 1000;
+
+/**
+ * chase_orders (every minute, Hookup H2.9): reprice unfilled entry limits
+ * toward the market within the slippage cap, or cancel and abandon them.
+ * Not while the instance may not open positions (reduce_only, wind_down):
+ * then nothing is repriced (the entry blockers refuse it anyway).
+ */
+async function chaseOrders() {
+  const hookup = require('../../core/hookup');
+  if (!(hookup.isEnabled('h2') && hookup.isEnabled('h2_chaser'))) {
+    return { skipped: true, reason: 'hookup.h2_chaser is off' };
+  }
+  const chaser = require('../../orders/chaser');
+  const orderManager = require('../../orders/order-manager');
+  const tradingModes = require('../../safety/trading-modes');
+  const db = require('../../core/db');
+  chaser.configure({ chaseIntervalMs: CHASE_INTERVAL_MS });
+
+  const mayOpen = (order) => {
+    try {
+      return tradingModes.isActionAllowed('open', {
+        id: order.instance_id, accountId: order.account_id, symbols: [order.symbol]
+      }).allowed !== false;
+    } catch (err) {
+      return false;
+    }
+  };
+
+  const results = chaser.chaseOnce({
+    marketPrice: (conId) => orderManager.lastPriceCents(conId),
+    modify: (clientOrderId, changes, reason) => {
+      const order = orderManager.getOrder(clientOrderId);
+      if (!mayOpen(order)) return { success: false, reason: 'entries_not_allowed' };
+      return orderManager.modifyWorkingOrder(clientOrderId, changes, reason);
+    },
+    cancel: (order, reason) => {
+      const children = db.query(
+        `SELECT * FROM orders WHERE parent_id = ? AND account_id = ?
+           AND status IN ('pending', 'submitted', 'presubmitted', 'chasing', 'unknown')`,
+        [order.client_order_id, order.account_id]);
+      orderManager.requestCancel(order.account_id, [order, ...children], reason);
+    }
+  });
+  return { results, repriced: results.filter(r => r.action === 'reprice').length,
+    abandoned: results.filter(r => r.action === 'abandon').length };
+}
+
 /**
  * wind_down_start (close-15m): no new entries; force flatten at close-3m.
  */
@@ -99,6 +147,7 @@ const reconcileOrders = withIbkr('scheduled_orders', reconciliation.orders);
 const postSessionReconcile = withIbkr('post_session', reconciliation.postSessionReconcile);
 
 module.exports = {
+  chaseOrders,
   watchdogCheck,
   windDownStart,
   windDownTick,

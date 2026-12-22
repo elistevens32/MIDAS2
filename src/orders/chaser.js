@@ -374,6 +374,110 @@ function getOrdersDueForChase() {
   `, [config.maxChaseAttempts, cutoff]);
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// Hookup H2.9: the 'chase_orders' task. Unfilled ENTRY limit orders (not
+// stops, targets or exits) are repriced toward the market within the
+// slippage cap through the order manager (modification tracked by the
+// replace tracker), or cancelled and abandoned when the market has moved
+// past the cap or the attempts are used up. Status stays with the order
+// manager (no 'chasing' status); chase_count / chase_initiated_at record it.
+// ═══════════════════════════════════════════════════════════════════════════
+
+/** Entry limits that have waited at least chaseIntervalMs since sent or last repriced. */
+function getEntryOrdersDueForChase() {
+  const cutoff = clock.now() - config.chaseIntervalMs;
+  return db.query(`
+    SELECT * FROM orders
+    WHERE status IN ('submitted', 'presubmitted')
+      AND order_type = 'LMT'
+      AND COALESCE(is_protective, 0) = 0
+      AND COALESCE(is_exit, 0) = 0
+      AND parent_id IS NULL
+      AND broker_order_id IS NOT NULL
+      AND pending_replace_id IS NULL
+      AND pending_cancel_at IS NULL
+      AND COALESCE(chase_initiated_at, submitted_at, last_updated) <= ?
+    ORDER BY COALESCE(chase_initiated_at, submitted_at, last_updated) ASC
+  `, [cutoff]);
+}
+
+/**
+ * One chase pass.
+ *
+ * @param {Object} deps
+ * @param {Function} deps.marketPrice - (conId) => cents or null
+ * @param {Function} deps.modify - (clientOrderId, {limitPriceCents}, reason) => {success, reason}
+ * @param {Function} deps.cancel - (orderRow, reason) => void (cancels the order and its children)
+ * @returns {Object[]} what happened per order
+ */
+function chaseOnce({ marketPrice, modify, cancel }) {
+  const now = clock.now();
+  const results = [];
+  for (const order of getEntryOrdersDueForChase()) {
+    const market = marketPrice(order.con_id);
+    if (!market) {
+      results.push({ clientOrderId: order.client_order_id, action: 'skipped', reason: 'no_market_price' });
+      continue;
+    }
+    const chaseCount = order.chase_count || 0;
+    const price = calculateChasePrice(order, market);
+
+    let abandonReason = null;
+    if (!price.canReprice && price.action === 'abandon') abandonReason = price.reason;
+    else if (chaseCount >= config.maxChaseAttempts) abandonReason = 'max_attempts_exceeded';
+
+    if (abandonReason) {
+      cancel(order, `chase_abandoned:${abandonReason}`);
+      logChaseAbandon(order, abandonReason, { market, chaseCount, ...price });
+      results.push({ clientOrderId: order.client_order_id, action: 'abandon', reason: abandonReason });
+      continue;
+    }
+    if (!price.canReprice) {
+      // Limit already at (or through) the market: wait for the next pass.
+      db.run('UPDATE orders SET chase_initiated_at = ? WHERE id = ?', [now, order.id]);
+      results.push({ clientOrderId: order.client_order_id, action: 'wait', reason: price.reason });
+      continue;
+    }
+
+    const r = modify(order.client_order_id, { limitPriceCents: price.newPrice }, 'chase');
+    if (!r.success) {
+      results.push({ clientOrderId: order.client_order_id, action: 'skipped', reason: r.reason });
+      continue;
+    }
+    db.run(`
+      UPDATE orders SET chase_count = ?, chase_initiated_at = ?, chase_target_price_cents = ?
+      WHERE id = ?
+    `, [chaseCount + 1, now, price.newPrice, order.id]);
+    db.run(`INSERT INTO events (type, source, detail, created_at) VALUES (?, ?, ?, ?)`, [
+      'chase_initiated', 'chaser',
+      JSON.stringify({
+        accountId: order.account_id, clientOrderId: order.client_order_id, chaseCount: chaseCount + 1,
+        originalPrice: price.originalPrice, currentLimit: order.limit_price_cents,
+        newPrice: price.newPrice, market, slippage: price.slippage, maxSlippage: price.maxSlippage
+      }),
+      now
+    ]);
+    results.push({ clientOrderId: order.client_order_id, action: 'reprice', newPrice: price.newPrice });
+  }
+  return results;
+}
+
+function logChaseAbandon(order, reason, details) {
+  const now = clock.now();
+  db.run(`INSERT INTO events (type, source, detail, created_at) VALUES (?, ?, ?, ?)`, [
+    'order_abandoned', 'chaser',
+    JSON.stringify({ accountId: order.account_id, clientOrderId: order.client_order_id, reason, ...details }),
+    now
+  ]);
+  db.run(`INSERT INTO outbox (channel, severity, message, alert_key, created_at) VALUES (?, ?, ?, ?, ?)`, [
+    'telegram', 'info',
+    `Entry abandoned: ${order.symbol} ${order.action} ${order.quantity} @ ${(order.limit_price_cents / 100).toFixed(2)} ` +
+      `(${order.client_order_id}) - ${reason}`,
+    `order_abandoned:${order.client_order_id}`,
+    now
+  ]);
+}
+
 /**
  * Reset module state (for testing).
  */
@@ -391,6 +495,9 @@ function getConfig() {
 }
 
 module.exports = {
+  // Hookup H2.9
+  getEntryOrdersDueForChase,
+  chaseOnce,
   // Configuration
   configure,
   getConfig,
