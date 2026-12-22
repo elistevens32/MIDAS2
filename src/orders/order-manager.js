@@ -44,6 +44,7 @@ const commission = require('./commission');
 const fillHandler = require('./fill-handler');
 const postTrade = require('../risk/post-trade');
 const routingAssertion = require('./routing-assertion');
+const inactiveClassifier = require('./inactive-classifier');
 
 // IBKR status -> orders.status (CHECK constraint values)
 const STATUS_MAP = Object.freeze({
@@ -91,6 +92,7 @@ function reset() {
   gatewayProvider = (accountId) => orderGateway.getGateway(accountId);
   legacyClient = null;
   pacer.reset();
+  lastOrderError.clear();
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -621,6 +623,10 @@ function handleOrderStatus(accountId, e) {
     return { matched: false };
   }
 
+  if (e.status === 'Inactive' && inactiveOn() && !TERMINAL_STATUSES.includes(order.status)) {
+    return handleInactive(accountId, order, e);
+  }
+
   const mapped = STATUS_MAP[e.status] || 'unknown';
   const now = clock.now();
 
@@ -659,6 +665,97 @@ function handleOrderStatus(accountId, e) {
 /**
  * IBKR openOrder: records the broker id mapping if we did not have it.
  */
+// ═══════════════════════════════════════════════════════════════════════════
+// Inactive and rejected orders (Hookup H2.7). IBKR 'Inactive' is not one
+// outcome: inactiveClassifier.classify() (whyHeld, then the last error code
+// and message for the order) decides between rejected, held (temporarily
+// inactive: still alive at IBKR, stays working), broker-terminated and
+// unclassifiable (fail closed: terminal 'inactive' plus an alert).
+// ═══════════════════════════════════════════════════════════════════════════
+
+const lastOrderError = new Map(); // `${accountId}:${brokerOrderId}` -> { code, message }
+
+function inactiveOn() {
+  return hookup.isEnabled('h2') && hookup.isEnabled('h2_inactive');
+}
+
+function outboxAlert(severity, message, alertKey) {
+  db.run(`INSERT INTO outbox (channel, severity, message, alert_key, created_at) VALUES (?, ?, ?, ?, ?)`,
+    ['telegram', severity, message, alertKey, clock.now()]);
+}
+
+/** A rejected order is always alerted; a rejected stop or target is critical. */
+function alertRejected(accountId, order, reason, classification) {
+  const protective = !!order.is_protective;
+  outboxAlert(
+    protective ? 'critical' : 'warning',
+    `${protective ? 'PROTECTIVE ORDER REJECTED' : 'Order rejected'}: ${order.symbol} ${order.action} ` +
+      `${order.quantity} ${order.order_type} (${order.client_order_id}) on ${accountId}. ${reason}` +
+      (classification ? ` [${classification}]` : ''),
+    `order_rejected:${order.client_order_id}`
+  );
+}
+
+function handleInactive(accountId, order, e) {
+  const err = lastOrderError.get(`${accountId}:${order.broker_order_id}`) || {};
+  const c = inactiveClassifier.classify({
+    clientOrderId: order.client_order_id,
+    whyHeld: e.whyHeld || null,
+    errorCode: err.code || null,
+    errorMessage: err.message || null
+  });
+  const now = clock.now();
+  const C = inactiveClassifier.CLASSIFICATION;
+
+  switch (c.classification) {
+    case C.REJECTED: {
+      const reason = `IBKR Inactive: ${c.reason}${err.message ? ` (${err.message})` : ''}`;
+      markRejected([order.client_order_id], reason);
+      const children = db.query(
+        'SELECT client_order_id FROM orders WHERE parent_id = ? AND account_id = ?',
+        [order.client_order_id, accountId]);
+      markRejected(children.map(ch => ch.client_order_id), `parent rejected (${reason})`);
+      alertRejected(accountId, order, reason, c.classification);
+      return { matched: true, clientOrderId: order.client_order_id, status: 'rejected', classification: c.classification };
+    }
+
+    case C.TEMPORARILY_INACTIVE: {
+      // Still alive at IBKR (locate, margin, halt): keep it working, record why.
+      if (order.status === 'pending') {
+        setStatus(order, 'submitted', 'ibkr:Inactive_held');
+        journal.confirmOutcome({ clientOrderId: order.client_order_id, outcome: 'submitted' });
+      }
+      db.run('UPDATE orders SET why_held = ?, last_updated = ? WHERE id = ?',
+        [e.whyHeld || c.reason, now, order.id]);
+      outboxAlert('info',
+        `Order held by IBKR: ${order.symbol} ${order.client_order_id} on ${accountId}. ${c.reason}`,
+        `order_held:${order.client_order_id}`);
+      return { matched: true, clientOrderId: order.client_order_id, status: getOrder(order.client_order_id).status, held: true, classification: c.classification };
+    }
+
+    case C.BROKER_TERMINATED: {
+      if (setStatus(order, 'cancelled', 'ibkr:Inactive_terminated').success) {
+        journal.confirmOutcome({ clientOrderId: order.client_order_id, outcome: 'cancelled' });
+      }
+      if (order.is_protective) {
+        outboxAlert('critical',
+          `PROTECTIVE ORDER TERMINATED by IBKR: ${order.symbol} ${order.client_order_id} on ${accountId}. ${c.reason}`,
+          `protective_terminated:${order.client_order_id}`);
+      }
+      return { matched: true, clientOrderId: order.client_order_id, status: 'cancelled', classification: c.classification };
+    }
+
+    default: {
+      // Unclassifiable: fail closed (terminal, as before H2.7). The classifier alerted.
+      if (setStatus(order, 'inactive', 'ibkr:Inactive_unclassified').success) {
+        journal.confirmOutcome({ clientOrderId: order.client_order_id, outcome: 'rejected' });
+      }
+      db.run('UPDATE orders SET why_held = ?, last_updated = ? WHERE id = ?', [e.whyHeld || null, now, order.id]);
+      return { matched: true, clientOrderId: order.client_order_id, status: 'inactive', classification: c.classification };
+    }
+  }
+}
+
 function handleOpenOrder(accountId, e) {
   const orderRef = e.order && e.order.orderRef;
   // Routing (Hookup H2.6): an open order reported for another account is not ours.
@@ -964,6 +1061,8 @@ function handleOrderError(accountId, e) {
   if (!order) return { matched: false };
 
   const message = e.error && e.error.message ? e.error.message : String(e.error || '');
+  // Kept for classifying an Inactive status that follows (Hookup H2.7).
+  lastOrderError.set(`${accountId}:${reqId}`, { code, message });
   if (ORDER_WARNING_CODES.has(code)) {
     logEvent('order_warning', { accountId, clientOrderId: order.client_order_id, code, message });
     return { matched: true, warning: true };
@@ -989,6 +1088,12 @@ function handleOrderError(accountId, e) {
     );
     markRejected(children.map(c => c.client_order_id), `parent rejected (${reason})`);
     logEvent('order_rejected', { accountId, clientOrderId: order.client_order_id, code, message });
+    if (inactiveOn()) {
+      const c = inactiveClassifier.classify({
+        clientOrderId: order.client_order_id, errorCode: code, errorMessage: message
+      });
+      alertRejected(accountId, order, reason, c.classification);
+    }
   }
   return { matched: true, status: 'rejected' };
 }
