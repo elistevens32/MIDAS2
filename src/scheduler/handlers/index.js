@@ -46,7 +46,9 @@ const tier1 = {
   'reconcile_positions': reconciliation.positions,
 
   // Safety handlers (Hookup Plan H1)
-  'watchdog_check': safety.watchdogCheck
+  'watchdog_check': safety.watchdogCheck,
+  'wind_down_start': safety.windDownStart,
+  'wind_down_tick': safety.windDownTick
 };
 
 /**

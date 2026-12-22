@@ -49,6 +49,7 @@ hookup:
   h1_policy: true              # H1.5 detectors raise causes through config/trading-mode-policy.yaml
   h1_watchdog: true            # H1.3 watchdog every 30 s (naked positions, unacknowledged orders)
   h1_scheduled_tasks: true     # load the safety tasks from config/scheduled-tasks.yaml
+  h1_wind_down: true           # H1.4 wind-down at close-15m and from the Control Center
   # Load EVERY task in config/scheduled-tasks.yaml (session_open, backups,
   # reports, Gateway restart handling...). Off until Eli decides: before H1
   # nothing loaded the file and no recurring task ever ran.

@@ -417,3 +417,17 @@ tasks:
     schedule: "*/1 * * * *"
     catch_up_policy: skip
     enabled: true
+
+  - id: wind_down_start
+    name: wind_down_start
+    description: End-of-day wind-down - no new entries, force flatten at close-3m (Hookup H1.4)
+    schedule: "close-15m"
+    catch_up_policy: run_late
+    enabled: true
+
+  - id: wind_down_tick
+    name: wind_down_tick
+    description: Wind-down progress - complete when flat, force flatten when the grace period ends
+    schedule: "*/1 * * * *"
+    catch_up_policy: skip
+    enabled: true

@@ -134,12 +134,20 @@ function calculateNextRun(task, afterTimestamp, options = {}) {
   const after = afterTimestamp ?? clock.now();
 
   if (expressionResolver.isSessionRelative(task.schedule)) {
-    const result = expressionResolver.resolveSessionRelative(
-      task.schedule,
-      options.symbol || 'SPY',
-      after
-    );
-    return result.resolved;
+    // The first session time strictly AFTER `after`, looking up to 10 days
+    // ahead (weekends, holidays). Before Hookup H1.4 this returned the same
+    // day's time even when it had passed, so a task re-ran on every tick
+    // after its time, and a task loaded late was overdue at once.
+    const DAY_MS = 86400000;
+    for (let day = 0; day <= 10; day++) {
+      const result = expressionResolver.resolveSessionRelative(
+        task.schedule,
+        options.symbol || 'SPY',
+        after + day * DAY_MS
+      );
+      if (result.resolved != null && result.resolved > after) return result.resolved;
+    }
+    return null;
   }
 
   const result = expressionResolver.getNextCronTime(task.schedule, after);

@@ -263,6 +263,13 @@ async function endOfDayFlatten(context = {}) {
   }
 
   eventLog.logEvent('end_of_day_flatten', 'scheduler', { timestamp, results });
+
+  // An active wind-down (H1.4) ends once the accounts are flat.
+  try {
+    require('../../safety/wind-down-wiring').completeIfFlat('scheduler:end_of_day_flatten');
+  } catch (err) {
+    console.error(`[SESSION] Could not complete wind-down: ${err.message}`);
+  }
   return results;
 }
 
