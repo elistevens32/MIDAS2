@@ -42,8 +42,8 @@ const tier1 = {
   'end_of_day_flatten': session.endOfDayFlatten,
   'preopen_check': session.preopenCheck,
 
-  // Reconciliation handlers
-  'reconcile_positions': reconciliation.positions,
+  // Reconciliation handlers (compare with IBKR first: Hookup H1.7)
+  'reconcile_positions': safety.reconcilePositions,
 
   // Safety handlers (Hookup Plan H1)
   'watchdog_check': safety.watchdogCheck,
@@ -65,8 +65,8 @@ const tier2 = {
   'session_close_warning': session.sessionCloseWarning,
 
   // Reconciliation handlers (additions)
-  'post_session_reconcile': reconciliation.postSessionReconcile,
-  'reconcile_orders': reconciliation.orders,
+  'post_session_reconcile': safety.postSessionReconcile,
+  'reconcile_orders': safety.reconcileOrders,
 
   // Health handlers
   'healthcheck_ping': health.healthcheckPing,

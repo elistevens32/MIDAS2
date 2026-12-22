@@ -51,6 +51,8 @@ hookup:
   h1_scheduled_tasks: true     # load the safety tasks from config/scheduled-tasks.yaml
   h1_wind_down: true           # H1.4 wind-down at close-15m and from the Control Center
   h1_expectations: true        # H1.6 fills register expectations; reconciliation's 'expected' classifier
+  h1_scheduled_reconcile: true # H1.7 reconcile_* tasks compare with IBKR, not just count local rows
+  h1_protective_check: true    # H1.7 after each (re)connect and reconcile: every position has a working stop
   # Load EVERY task in config/scheduled-tasks.yaml (session_open, backups,
   # reports, Gateway restart handling...). Off until Eli decides: before H1
   # nothing loaded the file and no recurring task ever ran.
