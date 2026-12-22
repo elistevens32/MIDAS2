@@ -219,14 +219,14 @@ tasks:
     description: Ping all healthchecks.io endpoints
     schedule: "*/5 * * * *"
     catch_up_policy: skip
-    enabled: false
+    enabled: true
 
   - id: connection_health
     name: connection_health
     description: Verify broker connection is alive and responsive
     schedule: "*/1 * * * *"
     catch_up_policy: skip
-    enabled: false
+    enabled: true
 
   - id: system_metrics
     name: system_metrics
@@ -336,7 +336,7 @@ tasks:
     description: Check for unacknowledged alerts needing escalation
     schedule: "*/5 * * * *"
     catch_up_policy: skip
-    enabled: false
+    enabled: true
 
   - id: weekly_report
     name: weekly_report
@@ -369,7 +369,7 @@ tasks:
       itself comes from the alert policy). Runs every 5 minutes (H4.6).
     schedule: "*/5 * * * *"
     catch_up_policy: skip
-    enabled: false
+    enabled: true
 
   - id: cold_restart_pending
     name: cold_restart_pending
@@ -379,7 +379,7 @@ tasks:
       minutes and asks broker/restart-window (H4.6).
     schedule: "*/5 * * * *"
     catch_up_policy: skip
-    enabled: false
+    enabled: true
 
   # ─────────────────────────────────────────────────────────────────────────────
   # CREDENTIAL AND MAINTENANCE WINDOWS (2 tasks)

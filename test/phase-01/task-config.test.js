@@ -41,9 +41,13 @@ function provider() {
 }
 
 // Approved 2026-12-22. Change this list together with the YAML.
+// H4 tasks approved by Eli 2026-12-22: cold_restart_pending, connection_health,
+// escalation_check, gateway_restart_verify, healthcheck_ping.
 const EXPECTED_ON = [
-  'backup_verify', 'connection_daily_reset', 'database_backup_daily',
-  'heartbeat', 'session_close', 'session_open'
+  'backup_verify', 'cold_restart_pending', 'connection_daily_reset',
+  'connection_health', 'database_backup_daily', 'escalation_check',
+  'gateway_restart_verify', 'healthcheck_ping', 'heartbeat',
+  'session_close', 'session_open'
 ];
 
 describe('scheduled tasks from config/scheduled-tasks.yaml', () => {
