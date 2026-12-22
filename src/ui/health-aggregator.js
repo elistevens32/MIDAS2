@@ -493,6 +493,21 @@ function getEventLoopHealth() {
 }
 
 /**
+ * Disk space where the database and logs live (Hookup H1.8, published by
+ * src/core/process-health.js).
+ */
+function getDiskHealth() {
+  const state = stateStore.getAll('disk') || {};
+  const map = { ok: STATUS.GREEN, warning: STATUS.AMBER, critical: STATUS.RED, emergency: STATUS.RED, error: STATUS.AMBER };
+  return {
+    organ: 'disk',
+    status: state.status ? (map[state.status] || STATUS.UNKNOWN) : STATUS.UNKNOWN,
+    paths: state.paths || [],
+    updatedAt: state.updatedAt || null
+  };
+}
+
+/**
  * Get all health statuses.
  *
  * @returns {Object} Complete health report
@@ -510,6 +525,8 @@ function getAllHealth() {
     autonomy: getAutonomyHealth(),
     eventloop: getEventLoopHealth()
   };
+  // Disk organ only once the disk monitor has reported (H1.8 switched on)
+  if (stateStore.get('disk', 'status')) organs.disk = getDiskHealth();
 
   // Compute overall status
   const statuses = Object.values(organs).map(o => o.status);
@@ -610,6 +627,7 @@ function reset() {
 }
 
 module.exports = {
+  getDiskHealth,
   // Constants
   STATUS,
   DEFAULT_THRESHOLDS,

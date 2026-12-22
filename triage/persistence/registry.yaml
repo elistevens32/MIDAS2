@@ -108,3 +108,20 @@ failure_modes:
     status: cataloged
     last_tested: null
     notes: "Lost bars affect strategy evaluation"
+
+  - id: PERS-010
+    tier: 2
+    scope: global
+    symptom: "Disk almost full where the database or logs live"
+    detection: "src/core/disk-monitor.js: free space at or below the critical threshold (5%), via src/core/process-health.js"
+    response: |
+      1. Alert with the path and free space
+      2. raiseModeCause('disk_space_critical') through the trading-mode policy
+      3. No new positions until space is freed (exits continue)
+    cause_key: disk_space_critical
+    ib_event: null
+    status: cataloged
+    last_tested: null
+    blocked_by: null
+    superseded_by: null
+    notes: "Hookup Plan V2 H1.8. Cleared automatically when free space recovers."

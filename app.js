@@ -234,8 +234,11 @@ app.listen(PORT, () => {
   console.log(`MIDAS V2 running on port ${PORT}`);
   console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
 
+  // Process health (Hookup H1.8): event-loop delay and disk space monitors
+  const processHealth = require('./src/core/process-health').start();
+
   // Start health data collection BEFORE orchestrator
-  healthCollector.init();
+  healthCollector.init({ eventLoopMonitor: processHealth.eventLoopMonitor || undefined });
   healthCollector.start(1000);
   console.log('Health collector started');
 
