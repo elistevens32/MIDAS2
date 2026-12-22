@@ -26,8 +26,13 @@ const yaml = require('js-yaml');
 
 const clock = require('../core/clock');
 const eventLog = require('../core/event-log');
+const db = require('../core/db');
 const staleness = require('./staleness');
 const barEvents = require('./bar-events');
+const barStore = require('./bar-store');
+const aggregator = require('./aggregator');
+const gapDetector = require('./gap-detector');
+const backfill = require('./backfill');
 
 // Default symbol for market-hours questions (the scheduler uses the same one)
 const DEFAULT_CALENDAR_SYMBOL = 'SPY';
@@ -35,6 +40,21 @@ const DEFAULT_CALENDAR_SYMBOL = 'SPY';
 // Do not judge freshness in the first minutes of a session: subscriptions
 // are still starting.
 const OPEN_GRACE_MS = 3 * 60 * 1000;
+
+const MIN_MS = 60 * 1000;
+
+// Gap repair: how many recent regular sessions to check, and the largest
+// gap repaired automatically (a full regular session is 390 one-minute bars).
+const GAP_REPAIR_SESSIONS = 2;
+const MAX_AUTO_REPAIR_BARS = 400;
+
+// IBKR historical requests made here use their own reqId range so they never
+// meet subscription-manager (1..), snapshot quotes (1000..), realtime bars
+// (2000..), account summary (9000..) or order ids.
+const HISTORICAL_REQ_ID_BASE = 900000000;
+const HISTORICAL_TIMEOUT_MS = 60 * 1000;
+// IBKR: 1-minute bars, at most one day per request
+const MAX_REQUEST_SECONDS = 86400;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // SWITCHES
@@ -87,8 +107,34 @@ function isEnabled(step) {
 const adapters = {
   raiseCause: defaultRaiseCause,
   clearCause: defaultClearCause,
-  sendAlert: defaultSendAlert
+  sendAlert: defaultSendAlert,
+  getIbkr: defaultGetIbkr,
+  sleep: defaultSleep
 };
+
+/**
+ * A ready IBKR connection: { accountId, ib } or null. Only enabled accounts
+ * have supervisors, and only paper accounts can be enabled.
+ */
+function defaultGetIbkr() {
+  let adapterRegistry;
+  try {
+    adapterRegistry = require('../broker/adapter-registry');
+  } catch (err) {
+    return null;
+  }
+  for (const [accountId, supervisor] of adapterRegistry.getAllSupervisors()) {
+    try {
+      const ib = supervisor.isReady() ? supervisor.getApi() : null;
+      if (ib) return { accountId, ib };
+    } catch (err) { /* not ready */ }
+  }
+  return null;
+}
+
+function defaultSleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
 
 function defaultRaiseCause(causeKey, { resource = null, detail = null } = {}) {
   const enforcer = require('../triage/enforcer');
@@ -167,9 +213,46 @@ function wire(options = {}) {
     barEvents.onBar(onBar);
   }
 
+  if (isEnabled('gaps')) {
+    gapDetector.init({ maxGapBars: MAX_AUTO_REPAIR_BARS, sendAlert });
+    backfill.init({
+      raiseCause: ({ causeId, detail }) => raiseCause(causeId, { detail }),
+      sendAlert
+    });
+  }
+
   wired = true;
   console.log(`[DataQuality] wired: ${STEPS.filter(s => isEnabled(s)).join(', ')}`);
+
+  if (options.startup && isEnabled('gaps')) scheduleStartupRepair();
+
   return { wired: true };
+}
+
+/**
+ * Repair gaps once at startup: now if a connection is ready, otherwise on
+ * the first connection that becomes ready.
+ */
+function scheduleStartupRepair() {
+  let started = false;
+  const run = () => {
+    if (started) return;
+    started = true;
+    backfill.recordRestart(); // restart-loop guard: N startups in M minutes escalate
+    repairGaps({ reason: 'startup' }).catch(err =>
+      console.error(`[DataQuality] startup gap repair failed: ${err.message}`));
+  };
+
+  if (adapters.getIbkr()) {
+    setImmediate(run);
+    return;
+  }
+  try {
+    const adapterRegistry = require('../broker/adapter-registry');
+    for (const supervisor of adapterRegistry.getAllSupervisors().values()) {
+      supervisor.once('ready', () => setImmediate(run));
+    }
+  } catch (err) { /* no registry: the pre-open run repairs */ }
 }
 
 /**
@@ -183,8 +266,13 @@ function reset() {
   adapters.raiseCause = defaultRaiseCause;
   adapters.clearCause = defaultClearCause;
   adapters.sendAlert = defaultSendAlert;
+  adapters.getIbkr = defaultGetIbkr;
+  adapters.sleep = defaultSleep;
   haltCauses.clear();
   feedDeathActive = false;
+  gapDetector.reset();
+  backfill.reset();
+  repairInProgress = null;
 }
 
 function isWired() {
@@ -296,6 +384,301 @@ function staleDataCheck(context = {}) {
   return out;
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// H5.2 GAPS AND BACKFILL
+// ═══════════════════════════════════════════════════════════════════════════
+
+let nextHistoricalReqId = HISTORICAL_REQ_ID_BASE;
+let repairInProgress = null;
+
+function toIbkrEndTime(timestamp) {
+  const d = clock.toDate(timestamp);
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}-${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
+}
+
+/**
+ * One reqHistoricalData (1-minute TRADES bars, all hours, no streaming),
+ * answered through the event dispatcher.
+ *
+ * @returns {Promise<Array<Object>>} bars in bar-store form (cents, UTC ms)
+ */
+function fetchBars({ accountId, ib, symbol, conId, endTime, durationSec, timeoutMs = HISTORICAL_TIMEOUT_MS }) {
+  const { dispatcher, EventType } = require('../broker/event-dispatcher');
+  const { normalizeTimestamp } = require('./subscription-manager');
+  const reqId = nextHistoricalReqId++;
+  const raw = [];
+
+  return new Promise((resolve, reject) => {
+    let timer = null;
+    const done = (err) => {
+      clearTimeout(timer);
+      dispatcher.off(accountId, EventType.HISTORICAL_DATA, onData);
+      dispatcher.off(accountId, EventType.HISTORICAL_DATA_END, onEnd);
+      dispatcher.off(accountId, EventType.ERROR, onError);
+      if (err) return reject(err);
+      const bars = [];
+      for (const b of raw) {
+        const openTime = normalizeTimestamp(b.time);
+        // IBKR ends a historical answer with a pseudo-bar ("finished-...")
+        if (openTime === null || !(b.open > 0)) continue;
+        bars.push({
+          symbol,
+          conId,
+          timeframe: '1m',
+          openTime,
+          open: Math.round(b.open * 100),
+          high: Math.round(b.high * 100),
+          low: Math.round(b.low * 100),
+          close: Math.round(b.close * 100),
+          volume: b.volume,
+          vwap: b.wap ? Math.round(b.wap * 100) : null,
+          barCount: b.count || null,
+          source: 'backfill'
+        });
+      }
+      resolve(bars);
+    };
+    function onData(e) { if (e.reqId === reqId) raw.push(e.bar); }
+    function onEnd(e) { if (e.reqId === reqId) done(null); }
+    function onError(e) {
+      if (e.reqId !== reqId) return;
+      // 162 "HMDS query returned no data": an honest empty answer
+      const message = e.error && e.error.message ? e.error.message : String(e.error || '');
+      if (Number(e.code) === 162 && /no data/i.test(message)) return done(null);
+      done(new Error(`IBKR ${e.code}: ${message}`));
+    }
+
+    dispatcher.on(accountId, EventType.HISTORICAL_DATA, onData);
+    dispatcher.on(accountId, EventType.HISTORICAL_DATA_END, onEnd);
+    dispatcher.on(accountId, EventType.ERROR, onError);
+    timer = setTimeout(() => {
+      try { ib.cancelHistoricalData(reqId); } catch (e) { /* ignore */ }
+      done(new Error(`historical data for ${symbol} timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+
+    try {
+      ib.reqHistoricalData(
+        reqId,
+        { conId, symbol, secType: 'STK', exchange: 'SMART', currency: 'USD' },
+        toIbkrEndTime(endTime),
+        `${durationSec} S`,
+        '1 min',
+        'TRADES',
+        0,      // all hours (same as the subscriptions)
+        2,      // epoch seconds
+        false   // no streaming
+      );
+    } catch (err) {
+      done(err);
+    }
+  });
+}
+
+/**
+ * The regular sessions to check: the most recent `count` sessions that have
+ * started, each as [open, min(close, now - 2 min)) aligned to the minute.
+ */
+function recentSessionWindows(timestamp, count = GAP_REPAIR_SESSIONS, symbol = DEFAULT_CALENDAR_SYMBOL) {
+  const bell = require('../scheduler/bell');
+  if (!bell.hasProvider()) return [];
+  const windows = [];
+  const lastClosedMinute = Math.floor((timestamp - 2 * MIN_MS) / MIN_MS) * MIN_MS;
+  for (let day = 0; day < 10 && windows.length < count; day++) {
+    const session = bell.getSession(symbol, timestamp - day * 24 * 60 * MIN_MS);
+    if (!session || session.isHoliday || !session.open || !session.close) continue;
+    if (session.open > lastClosedMinute) continue;
+    const end = Math.min(session.close, lastClosedMinute + MIN_MS);
+    windows.push({ start: session.open, end, isHalfDay: !!session.isHalfDay });
+  }
+  return windows;
+}
+
+/**
+ * Missing 1-minute bars in [start, end): interior gaps from the gap detector,
+ * plus missing bars at the start and end of the window.
+ */
+function findGaps(symbol, window) {
+  const lastOpen = window.end - MIN_MS;
+  const rows = db.query(
+    "SELECT MIN(open_time) AS first, MAX(open_time) AS last FROM bars WHERE symbol = ? AND timeframe = '1m' AND open_time >= ? AND open_time <= ?",
+    [symbol, window.start, lastOpen]
+  );
+  const first = rows[0] && rows[0].first;
+  const last = rows[0] && rows[0].last;
+
+  if (first === null || first === undefined) {
+    return [{ startTime: window.start, endTime: lastOpen, missingBars: (lastOpen - window.start) / MIN_MS + 1, edge: 'all' }];
+  }
+
+  const gaps = [];
+  if (first > window.start) {
+    gaps.push({ startTime: window.start, endTime: first - MIN_MS, missingBars: (first - window.start) / MIN_MS, edge: 'leading' });
+  }
+  const interior = gapDetector.detectRepairableGaps({ symbol, timeframe: '1m', startTime: first, endTime: last });
+  for (const g of interior.repairableGaps) gaps.push(g);
+  for (const g of interior.largeGaps) gaps.push({ ...g, large: true });
+  if (last < lastOpen) {
+    gaps.push({ startTime: last + MIN_MS, endTime: lastOpen, missingBars: (lastOpen - last) / MIN_MS, edge: 'trailing' });
+  }
+  return gaps;
+}
+
+/** Wait until backfill's pacing allows one more request, then count it. */
+async function pacedRequest(symbol, conId, fn) {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const r = await backfill.executeBackfill({ symbol, conId, subscribeCallback: fn, countRestart: false });
+    if (r.success) return r;
+    if (r.reason === 'rate_limit' || r.reason === 'min_interval') {
+      await adapters.sleep(Math.max(r.waitMs, 100));
+      continue;
+    }
+    return r;
+  }
+  return { success: false, reason: 'pacing_exhausted' };
+}
+
+/**
+ * Rebuild the higher timeframes that cover [startTime, endTime].
+ */
+function reaggregate(symbol, conId, startTime, endTime) {
+  for (const timeframe of Object.keys(aggregator.AGGREGATION_TARGETS)) {
+    const tfMs = barStore.getTimeframeMs(timeframe);
+    let t = aggregator.getAnchoredOpenTime(startTime, timeframe);
+    for (; t <= endTime; t += tfMs) {
+      aggregator.aggregateAndStore({ symbol, conId, targetTimeframe: timeframe, targetOpenTime: t });
+    }
+  }
+}
+
+/** Symbols whose 1-minute bars MIDAS keeps: the enabled watchlist. */
+function trackedSymbols() {
+  return db.query(
+    'SELECT DISTINCT symbol, con_id AS conId FROM watchlist WHERE enabled = 1 AND con_id IS NOT NULL ORDER BY symbol'
+  );
+}
+
+/**
+ * Find and repair missing 1-minute bars in the recent regular sessions.
+ *
+ * While a symbol has a gap, market_data_gap is raised for it (reduce_only):
+ * its bars are not used until repaired. Cleared when IBKR has answered for
+ * every gap (IBKR may legitimately have no bar for a minute without trades).
+ *
+ * @param {Object} [options]
+ * @param {number} [options.timestamp]
+ * @param {string} [options.reason] - startup | preopen | manual
+ * @param {Array<{symbol, conId}>} [options.symbols] - default: watchlist
+ * @returns {Promise<Object>} summary per symbol
+ */
+async function repairGaps(options = {}) {
+  if (repairInProgress) return repairInProgress;
+  repairInProgress = doRepairGaps(options).finally(() => { repairInProgress = null; });
+  return repairInProgress;
+}
+
+async function doRepairGaps({ timestamp, reason = 'manual', symbols } = {}) {
+  const now = timestamp ?? clock.now();
+  if (!wired) wire();
+  if (!isEnabled('gaps')) return { ran: false, reason: 'switched_off' };
+
+  const restartGuard = backfill.getRestartGuardStatus();
+  if (restartGuard.wouldEscalate) {
+    return { ran: false, reason: 'restart_loop' };
+  }
+
+  const windows = recentSessionWindows(now);
+  const targets = symbols || trackedSymbols();
+  const summary = { ran: true, reason, windows: windows.length, symbols: {} };
+
+  // Find all gaps first, so every affected symbol is blocked before any repair
+  const plan = [];
+  for (const t of targets) {
+    const gaps = [];
+    for (const w of windows) gaps.push(...findGaps(t.symbol, w));
+    plan.push({ ...t, gaps });
+    summary.symbols[t.symbol] = { gaps: gaps.length, missingBars: gaps.reduce((n, g) => n + g.missingBars, 0), fetched: 0, stored: 0, unresolved: 0 };
+    if (gaps.length > 0) {
+      raiseCause('market_data_gap', {
+        resource: t.symbol,
+        detail: `${t.symbol}: ${summary.symbols[t.symbol].missingBars} one-minute bars missing in the last ${windows.length} session(s)`
+      });
+    }
+  }
+
+  const needsRepair = plan.some(p => p.gaps.length > 0);
+  const conn = needsRepair ? adapters.getIbkr() : null;
+
+  for (const p of plan) {
+    const s = summary.symbols[p.symbol];
+    if (p.gaps.length === 0) {
+      clearCause('market_data_gap', { resource: p.symbol, reason: 'no missing bars' });
+      continue;
+    }
+    if (!conn) {
+      s.unresolved = p.gaps.length;
+      s.error = 'no IBKR connection';
+      continue;
+    }
+
+    for (const gap of p.gaps) {
+      const endTime = gap.endTime + MIN_MS;
+      const durationSec = Math.min(MAX_REQUEST_SECONDS, Math.max(300, (endTime - gap.startTime) / 1000));
+      let bars = null;
+      const r = await pacedRequest(p.symbol, p.conId, async () => {
+        bars = await fetchBars({ accountId: conn.accountId, ib: conn.ib, symbol: p.symbol, conId: p.conId, endTime, durationSec: Math.ceil(durationSec) });
+      });
+      if (!r.success || !bars) {
+        s.unresolved++;
+        s.error = r.error || r.reason;
+        continue;
+      }
+      s.fetched += bars.length;
+      s.stored += storeRepairBars(p.symbol, bars, gap);
+      reaggregate(p.symbol, p.conId, gap.startTime, gap.endTime);
+    }
+
+    if (s.unresolved === 0) {
+      clearCause('market_data_gap', { resource: p.symbol, reason: `gaps repaired (${s.stored} bars stored)` });
+    } else {
+      sendAlert({
+        severity: 'error',
+        alertKey: `gap:unrepaired:${p.symbol}`,
+        message: `MISSING BARS NOT REPAIRED: ${p.symbol}\n\n${s.unresolved} gap(s) could not be fetched from IBKR (${s.error}).\n${p.symbol} stays in reduce_only (market_data_gap) until repaired.`
+      });
+    }
+  }
+
+  eventLog.logEvent('bar_gap_repair', 'data-quality', { timestamp: now, ...summary });
+  if (needsRepair) {
+    console.log(`[DataQuality] gap repair (${reason}): ${Object.entries(summary.symbols).map(([k, v]) => `${k} ${v.missingBars} missing, ${v.stored} stored, ${v.unresolved} unresolved`).join('; ')}`);
+  }
+  return summary;
+}
+
+/**
+ * Store re-fetched bars that fall inside the gap. Bars outside it are left
+ * to H5.3 (comparison with what is stored).
+ * @returns {number} bars stored
+ */
+function storeRepairBars(symbol, bars, gap) {
+  let stored = 0;
+  for (const bar of bars) {
+    if (bar.openTime < gap.startTime || bar.openTime > gap.endTime) continue;
+    barStore.storeBar(bar);
+    stored++;
+  }
+  return stored;
+}
+
+/**
+ * The pre-open run (preopen_check task, 15 minutes before the open).
+ */
+async function repairGapsBeforeOpen(context = {}) {
+  if (!isEnabled('gaps')) return { ran: false, reason: 'switched_off' };
+  return repairGaps({ timestamp: context.timestamp, reason: 'preopen' });
+}
+
 module.exports = {
   // switches
   isEnabled,
@@ -309,6 +692,14 @@ module.exports = {
   // H5.1
   staleDataCheck,
   marketState,
+
+  // H5.2
+  repairGaps,
+  repairGapsBeforeOpen,
+  fetchBars,
+  findGaps,
+  recentSessionWindows,
+  toIbkrEndTime,
 
   // constants
   OPEN_GRACE_MS

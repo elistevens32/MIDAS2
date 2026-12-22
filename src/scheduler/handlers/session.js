@@ -394,6 +394,11 @@ async function sessionClose(context) {
 async function preopenCheck(context) {
   const { timestamp } = context;
 
+  // H5.2: repair missing bars before the open. Not awaited (IBKR pacing can
+  // take minutes); affected symbols are blocked (market_data_gap) at once.
+  require('../../data/data-quality').repairGapsBeforeOpen(context)
+    .catch(err => console.error(`[SESSION] Pre-open gap repair failed: ${err.message}`));
+
   const checks = {
     timestamp,
     connectionReady: false,

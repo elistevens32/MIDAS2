@@ -210,7 +210,7 @@ async function startScheduler(options = {}) {
   // (This is handled by recurring-tasks.js when evaluating)
 
   // 5b. Data quality (Hookup Plan V2, H5): staleness, gaps, adjustments
-  require('../data/data-quality').wire();
+  require('../data/data-quality').wire({ startup: true });
 
   // 6. Start the tick loop
   scheduler.start({
