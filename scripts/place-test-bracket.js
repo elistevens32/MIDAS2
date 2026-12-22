@@ -111,17 +111,22 @@ async function run({ priceDollars, accountId, connectApi, timeoutMs = 20000, log
   if (!check.ok) return { code: 1, error: `paper-only guard: ${check.reasons.join('; ')}` };
   accountRegistry.invalidateCache();
 
-  // Orders reference strategy_instances (FK). Migration 304 names the harness
-  // 'test-harness-SPY-paper', but databases where 304 was applied by hand have
-  // 'harness-SPY' (Eli's data/midas.db). Use --instance, else whichever exists.
+  // Orders reference strategy_instances (FK) and the instance must belong to
+  // this account (routing check, Hookup H2.6). Use --instance, else the
+  // harness instance on this account, else any instance on this account.
   if (!instanceId) {
     const inst = db.queryOne(
-      "SELECT id FROM strategy_instances WHERE id IN ('test-harness-SPY-paper', 'harness-SPY') ORDER BY id = 'test-harness-SPY-paper' DESC LIMIT 1"
+      "SELECT id FROM strategy_instances WHERE account_id = ? AND id IN ('harness-SPY', 'test-harness-SPY-paper') ORDER BY id = 'harness-SPY' DESC LIMIT 1",
+      [row.id]
     ) || db.queryOne('SELECT id FROM strategy_instances WHERE account_id = ? ORDER BY enabled DESC, id LIMIT 1', [row.id]);
-    if (!inst) return { code: 1, error: `no strategy instance to attach the test orders to for ${row.id}; pass --instance` };
+    if (!inst) return { code: 1, error: `no strategy instance on account ${row.id} to attach the test orders to; pass --instance` };
     instanceId = inst.id;
-  } else if (!db.queryOne('SELECT id FROM strategy_instances WHERE id = ?', [instanceId])) {
-    return { code: 1, error: `strategy instance not found: ${instanceId}` };
+  } else {
+    const inst = db.queryOne('SELECT id, account_id FROM strategy_instances WHERE id = ?', [instanceId]);
+    if (!inst) return { code: 1, error: `strategy instance not found: ${instanceId}` };
+    if (inst.account_id !== row.id) {
+      return { code: 1, error: `strategy instance ${instanceId} belongs to account ${inst.account_id}, not ${row.id}` };
+    }
   }
   log(`Account ${row.id}, instance ${instanceId}`);
 

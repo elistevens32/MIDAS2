@@ -24,6 +24,17 @@ const { dispatcher, EventType } = require('./event-dispatcher');
 const noTradeGuard = require('./no-trade-guard');
 const paperGuard = require('./paper-guard');
 const accountRegistry = require('../core/account-registry');
+const hookup = require('../core/hookup');
+
+/** Hookup H2.6: every order is checked against the gateway's account. */
+function routingOn() {
+  return hookup.isEnabled('h2') && hookup.isEnabled('h2_routing');
+}
+
+function assertRouting(o, gateway) {
+  if (!routingOn()) return;
+  require('../orders/routing-assertion').assertOrderRouting(o, gateway);
+}
 
 const gateways = new Map(); // accountId -> OrderGateway
 
@@ -194,6 +205,8 @@ class OrderGateway {
    */
   placeGroup(group) {
     if (!Array.isArray(group) || group.length === 0) throw new Error('placeGroup: empty group');
+    // Routing first: an order for another account never reaches the guards' "allowed" path.
+    for (const o of group) assertRouting(o, this);
     const api = this._assertCanPlace(group[0]);
     for (const o of group.slice(1)) this._assertCanPlace(o);
 
@@ -234,6 +247,7 @@ class OrderGateway {
    */
   modifyOrder(o, { parentBrokerOrderId } = {}) {
     if (!Number.isInteger(o.brokerOrderId)) throw new Error(`modifyOrder: ${o.clientOrderId} has no brokerOrderId`);
+    assertRouting(o, this);
     const api = this._assertCanPlace(o);
     const ibOrder = toIbOrder(o, {
       account: this.accountId,

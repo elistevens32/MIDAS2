@@ -43,6 +43,7 @@ const pacer = require('./pacer');
 const commission = require('./commission');
 const fillHandler = require('./fill-handler');
 const postTrade = require('../risk/post-trade');
+const routingAssertion = require('./routing-assertion');
 
 // IBKR status -> orders.status (CHECK constraint values)
 const STATUS_MAP = Object.freeze({
@@ -177,6 +178,20 @@ function submit(orders, context) {
   const instanceId = context.instanceId;
   const conId = orders[0].conId;
 
+  // Routing (Hookup H2.6): the instance's own account must be the account
+  // the orders are sent to.
+  if (routingOn()) {
+    const owner = accountForInstance(instanceId);
+    if (owner && owner !== accountId) {
+      try {
+        routingAssertion.assertOrderRouting(
+          { ...orders[0], accountId: owner, instanceId }, { accountId });
+      } catch (err) {
+        return { submitted: false, reason: 'routing_violation', error: err.message, clientOrderId: primaryId(orders) };
+      }
+    }
+  }
+
   // One working order at a time per instance+contract. The pipeline re-evaluates
   // every bar; without this it would stack duplicate entries/exits.
   const working = getWorkingOrders({ accountId, instanceId, conId, protective: false });
@@ -246,6 +261,8 @@ function submit(orders, context) {
   if (!adapterError) {
     const group = orders.map((o, i) => ({
       ...o,
+      accountId,
+      instanceId,
       brokerOrderId: ids[i],
       parentClientOrderId: o.parentId || null
     }));
@@ -301,6 +318,10 @@ function submit(orders, context) {
 // rate window has room the group goes out before submit() returns (same
 // result as unpaced). Switch hookup.h2_pacer off = direct placement.
 // ═══════════════════════════════════════════════════════════════════════════
+
+function routingOn() {
+  return hookup.isEnabled('h2') && hookup.isEnabled('h2_routing');
+}
 
 function pacerOn() {
   return hookup.isEnabled('h2') && hookup.isEnabled('h2_pacer');
@@ -399,6 +420,8 @@ function sendQueuedGroup(orders, { accountId, instanceId }, outcome) {
     });
     const group = orders.map((o, i) => ({
       ...o,
+      accountId,
+      instanceId,
       brokerOrderId: brokerIds[i],
       parentClientOrderId: o.parentId || null
     }));
@@ -625,6 +648,15 @@ function handleOrderStatus(accountId, e) {
  */
 function handleOpenOrder(accountId, e) {
   const orderRef = e.order && e.order.orderRef;
+  // Routing (Hookup H2.6): an open order reported for another account is not ours.
+  if (routingOn() && e.order && e.order.account && e.order.account !== accountId) {
+    try {
+      routingAssertion.assertOrderRouting(
+        { clientOrderId: orderRef || null, accountId: e.order.account }, { accountId });
+    } catch (err) {
+      return { matched: false, reason: 'routing_violation' };
+    }
+  }
   const order = findOrderForEvent(accountId, e.orderId, orderRef);
   if (!order) {
     logEvent('open_order_unmatched', { accountId, brokerOrderId: e.orderId, orderRef: orderRef || null });
@@ -649,6 +681,16 @@ function handleExecDetails(accountId, e) {
     return { matched: true, duplicate: true };
   }
 
+  // Routing (Hookup H2.6): IBKR's account on the execution must be ours.
+  if (routingOn() && x.acctNumber) {
+    try {
+      routingAssertion.assertFillRouting(
+        { accountId: x.acctNumber, orderId: x.orderId, executionId: x.execId }, accountId);
+    } catch (err) {
+      return { matched: false, reason: 'routing_violation', error: err.message };
+    }
+  }
+
   const order = findOrderForEvent(accountId, x.orderId, x.orderRef);
   if (!order) {
     logEvent('execution_unmatched', {
@@ -666,7 +708,17 @@ function handleExecDetails(accountId, e) {
   const priceCents = Math.round(Number(x.price) * 100);
   const action = order.action;
 
-  const result = db.transaction(() => {
+  let result;
+  try {
+    result = bookFill();
+  } catch (err) {
+    if (err.name === 'RoutingAssertionError') {
+      return { matched: false, reason: 'routing_violation', error: err.message };
+    }
+    throw err;
+  }
+
+  function bookFill() { return db.transaction(() => {
     db.run(`
       INSERT INTO fills (
         account_id, order_id, execution_id, instance_id, symbol, con_id, direction,
@@ -703,9 +755,11 @@ function handleExecDetails(accountId, e) {
       priceCents,
       orderId: order.id
     });
+    // A position booked to another account rolls the whole fill back.
+    if (routingOn()) routingAssertion.assertPositionRouting(pos.position, accountId);
 
     return { filled, status, position: pos.position, event: pos.event };
-  });
+  }); }
 
   // Reconciliation must not report a position change MIDAS caused as a break
   // (Hookup H1.6): the expected classifier consumes this within 30 s.
@@ -759,6 +813,8 @@ function fillsOn() {
 function rowToOrder(row) {
   return {
     clientOrderId: row.client_order_id,
+    accountId: row.account_id,
+    instanceId: row.instance_id,
     brokerOrderId: row.broker_order_id,
     symbol: row.symbol,
     conId: row.con_id,
