@@ -17,7 +17,7 @@ const db = require('../../src/core/db');
 const migrations = require('../../src/core/migrations');
 const registry = require('../../src/tripwire/registry');
 
-const INSTANCE = 'test-harness-SPY-paper';
+const INSTANCE = 'harness-SPY';
 let server;
 let base;
 

@@ -68,11 +68,11 @@ describe('H3.6 Control Center rules endpoints', () => {
   it('counts vetoes recorded today', async () => {
     const now = Date.now();
     db.run(`INSERT INTO rule_evaluations (id, signal_id, instance_id, symbol, direction, normalized_target, timestamp, vetoed, rules_evaluated, created_at)
-            VALUES (900, 's1', 'test-harness-SPY-paper', 'SPY', 'long', 1, ?, 1, 5, ?)`, [now, now]);
-    const acct = db.queryOne('SELECT account_id FROM strategy_instances WHERE id = ?', ['test-harness-SPY-paper']).account_id;
+            VALUES (900, 's1', 'harness-SPY', 'SPY', 'long', 1, ?, 1, 5, ?)`, [now, now]);
+    const acct = db.queryOne('SELECT account_id FROM strategy_instances WHERE id = ?', ['harness-SPY']).account_id;
     db.run(`INSERT INTO rule_blocks (id, account_id, eval_id, signal_id, instance_id, symbol, direction, normalized_target, timestamp,
               vetoing_rules_json, passing_rules_json, created_at)
-            VALUES (900, ?, 900, 's1', 'test-harness-SPY-paper', 'SPY', 'long', 1, ?, '[]', '[]', ?)`, [acct, now, now]);
+            VALUES (900, ?, 900, 's1', 'harness-SPY', 'SPY', 'long', 1, ?, '[]', '[]', ?)`, [acct, now, now]);
     db.run(`INSERT INTO rule_block_details (block_id, rule_id, rule_version, result, reason)
             VALUES (900, 'session-phase', '1.0.0', 'veto', 'blocked_session_phase')`);
     const r = await call('GET', '/control/rules');

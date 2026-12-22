@@ -85,7 +85,7 @@ describe('H3.4 rules runtime', () => {
         '    mode: sometimes',
         '    parameters: { maxTrades: 1000, nope: 1 }',
         'instances:',
-        '  test-harness-SPY-paper:',
+        '  harness-SPY:',
         '    session-phase: { colour: red }',
         'bogus: 1'
       ].join('\n')
@@ -127,13 +127,13 @@ describe('H3.4 rules runtime', () => {
         '    daily-trade-limit: { mode: log_only, parameters: { maxTrades: 50 } }',
         '    time-to-close: { enabled: false }',
         'instances:',
-        '  test-harness-SPY-paper:',
+        '  harness-SPY:',
         '    daily-trade-limit: { parameters: { maxTrades: 3 } }',
         '    time-to-close: { enabled: true }'
       ].join('\n')
     });
     runtime.load({ ...quiet, configDir: dir });
-    const eff = runtime.forInstance('test-harness-SPY-paper');
+    const eff = runtime.forInstance('harness-SPY');
     const dtl = eff.rules.find(r => r.id === 'daily-trade-limit');
     assert.strictEqual(dtl.mode, 'log_only');
     assert.strictEqual(eff.paramOverrides['daily-trade-limit'].maxTrades, 3);
@@ -145,7 +145,7 @@ describe('H3.4 rules runtime', () => {
 
   it('the shipped config makes the daily trade limit log-only for the Control harness', () => {
     runtime.load(quiet);
-    const eff = runtime.forInstance('test-harness-SPY-paper');
+    const eff = runtime.forInstance('harness-SPY');
     assert.strictEqual(eff.rules.find(r => r.id === 'daily-trade-limit').mode, 'log_only');
   });
 

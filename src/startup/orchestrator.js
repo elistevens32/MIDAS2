@@ -140,7 +140,7 @@ async function startup(options = {}) {
       ? `[STARTUP] Step 2-3: Database and state store ready (schema current: ${schema.files} migrations)`
       : '[STARTUP] Step 2-3: Database and state store ready, but the SCHEMA IS NOT CURRENT (entries blocked)');
 
-    // Hookup H3.4: load and validate the rules (rules/ + config/rules/*.yaml).
+    // Hookup H3.4: load and validate the rules (rules/ and the YAML in config/rules).
     // Not ready = the rules stage vetoes entries (exits always pass).
     if (require('../core/hookup').isEnabled('h3_rules')) {
       try {
