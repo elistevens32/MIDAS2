@@ -46,6 +46,7 @@ hookup:
   h1: true
   h1_crash_recovery: true      # H1.1 crash recovery before reconciliation
   h1_shutdown: true            # H1.2 graceful shutdown on SIGTERM/SIGINT
+  h1_policy: true              # H1.5 detectors raise causes through config/trading-mode-policy.yaml
 
 strategyState:
   # Maximum size of strategy state JSON (bytes) - 64KB limit enforced in code

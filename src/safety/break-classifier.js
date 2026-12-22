@@ -180,8 +180,10 @@ function processBreak(breakData) {
     // Registry RECON-008 is account-scoped: the resource is the ACCOUNT, so a
     // paper break never stops another account (it was the break id, which the
     // enforcer then stored as the account id).
-    enforcer.raiseModeCause(GENUINE_BREAK_CAUSE_KEY, {
+    require('./trading-mode-policy').applyPolicy({
+      detectorId: GENUINE_BREAK_CAUSE_KEY,
       resource: breakData.accountId,
+      sourceModule: 'break-classifier',
       detail: `Genuine break #${breakId} detected: ${breakData.type} - ${result.reason}`
     });
   }
@@ -338,8 +340,10 @@ function escalateTimingBreak(breakId) {
 
   // Raise cause (tier/scope from registry)
   const row = db.queryOne('SELECT account_id FROM reconciliation_breaks WHERE id = ?', [breakId]);
-  enforcer.raiseModeCause(GENUINE_BREAK_CAUSE_KEY, {
+  require('./trading-mode-policy').applyPolicy({
+    detectorId: GENUINE_BREAK_CAUSE_KEY,
     resource: row ? row.account_id : null,
+    sourceModule: 'break-classifier',
     detail: `Timing break #${breakId} escalated to genuine after persisting`
   });
 }

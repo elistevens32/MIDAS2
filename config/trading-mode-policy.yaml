@@ -21,6 +21,15 @@ detectors:
   # Genuine reconciliation break (not timing or expected)
   genuine_reconciliation_break: reduce_only
 
+  # Raised as reduce_only before Hookup Plan H1.5; kept the same
+  stale_account_data: reduce_only
+  market_data_delayed: reduce_only
+
+  # Reported by the watchdog (H1.3) and the protective-stop check (H1.7).
+  # The registry gives both reduce_only (tier 2) when switched on here.
+  # naked_position: alert
+  # protective_order_stuck: alert
+
   # === All others default to alert ===
   # Uncomment to override the default
 
