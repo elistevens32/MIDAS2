@@ -44,7 +44,11 @@ function setFireCallback(callback) {
 }
 
 /**
- * Evaluate all MIDAS-enforced tripwires.
+ * Evaluate all armed tripwires that have an evaluator.
+ *
+ * MIDAS-enforced types (elapsed_time) always have one. Broker-enforced
+ * types (stop, target) get one only when a backup evaluator is registered
+ * (src/tripwire/manager does, Hookup H3.2); without it they are skipped.
  *
  * Called from the tick loop. One loop over a FLAT LIST.
  *
@@ -54,8 +58,9 @@ function setFireCallback(callback) {
 function evaluate(context) {
   const now = clock.now();
 
-  // Get ALL MIDAS-enforced tripwires as a FLAT LIST
-  const tripwires = registry.getMIDASEnforced();
+  // ALL armed tripwires as a FLAT LIST; types without an evaluator are skipped
+  const tripwires = registry.getAllActive().filter(t =>
+    t.enforcedBy === 'midas' || typeEvaluators.has(t.type));
 
   const results = {
     evaluated: 0,
@@ -122,7 +127,7 @@ function evaluateElapsedTime(tripwire, context) {
   const expiresAt = params.expiresAt;
 
   if (context.now >= expiresAt) {
-    const holdDuration = context.now - tripwire.armed_at;
+    const holdDuration = context.now - (tripwire.armedAt ?? tripwire.armed_at);
     const holdDays = (holdDuration / (24 * 60 * 60 * 1000)).toFixed(2);
 
     return {

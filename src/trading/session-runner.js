@@ -33,6 +33,7 @@ const { dispatcher, EventType } = require('../broker/event-dispatcher');
 const { MarketDataGate } = require('./market-data-gate');
 const { SnapshotQuoteManager } = require('./snapshot-quote');
 const { MARKET_DATA_TYPES } = require('../broker/market-data-type');
+const tripwireManager = require('../tripwire/manager');
 
 // Session states
 const SessionState = {
@@ -390,6 +391,14 @@ class SessionRunner {
 
     this.metrics.barsReceived++;
 
+    // Hookup H3.2: tripwires before the strategy, so an exit is in flight
+    // before the pipeline evaluates this bar (switch: hookup.h3_tripwires).
+    try {
+      tripwireManager.onBar({ accountId: this.accountId, symbol, conId, close, high, low, barTimestamp: time * 1000 });
+    } catch (err) {
+      console.error(`[SessionRunner:${this.accountId}] Tripwire evaluation error for ${symbol}:`, err.message);
+    }
+
     // BAR CLOSE EVALUATION
     if (this.config.evaluateOnBarClose && this.pipeline) {
       try {
@@ -516,6 +525,9 @@ class SessionRunner {
     const { reqId, contract, execution } = event;
 
     console.log(`[SessionRunner:${this.accountId}] EXEC_DETAILS: execId=${execution?.execId} orderId=${execution?.orderId} shares=${execution?.shares}`);
+
+    // Hookup H3.1: arm / resize / disarm tripwires once the fill is applied
+    try { tripwireManager.onExecution(this.accountId); } catch (err) { /* logged by the manager */ }
 
     if (this._orderManagerSelfWired()) return;
 
