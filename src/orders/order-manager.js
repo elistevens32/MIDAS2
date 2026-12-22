@@ -42,6 +42,7 @@ const stateMachine = require('./state-machine');
 const pacer = require('./pacer');
 const commission = require('./commission');
 const fillHandler = require('./fill-handler');
+const postTrade = require('../risk/post-trade');
 
 // IBKR status -> orders.status (CHECK constraint values)
 const STATUS_MAP = Object.freeze({
@@ -724,6 +725,11 @@ function handleExecDetails(accountId, e) {
     resizeProtection(accountId, order, result.filled);
   }
 
+  // Post-trade checks (Hookup H2.5): fill price vs decision, position protected.
+  if (postTradeOn()) {
+    runPostTrade(accountId, order, priceCents, result.position);
+  }
+
   if (result.status === 'filled') {
     journal.confirmOutcome({ clientOrderId: order.client_order_id, outcome: 'filled' });
     slippage.recordFill({
@@ -798,6 +804,72 @@ function resizeProtection(accountId, entry, cumQty) {
     }
   }
   return adjusted;
+}
+
+function postTradeOn() {
+  return hookup.isEnabled('h2') && hookup.isEnabled('h2_post_trade');
+}
+
+/**
+ * Post-trade checks after one fill. Fill price tolerance only for orders
+ * priced at decision time (a stop or target fills away from the entry's
+ * decision price by design). A position left without a working stop or exit
+ * after its bracket stop died raises naked_position through the policy
+ * (reduce_only for the account; the watchdog clears it once a stop is back).
+ * An entry sent without a bracket is left to the watchdog (grace period).
+ */
+function runPostTrade(accountId, order, priceCents, position) {
+  const only = ['protective_stop'];
+  if (!order.is_protective) only.push('fill_price_tolerance');
+  let r;
+  try {
+    r = postTrade.check({
+      fill: { priceCents, decisionPriceCents: order.decision_price_cents },
+      instance: { id: order.instance_id },
+      position,
+      only
+    });
+  } catch (err) {
+    console.error(`[OrderManager] post-trade check failed for ${order.client_order_id}: ${err.message}`);
+    return null;
+  }
+  for (const issue of r.issues) {
+    if (issue.check === 'protective_stop') {
+      // An entry sent without broker children may be protected by a MIDAS
+      // tripwire armed right after this fill (H3): the watchdog, with its
+      // grace period, decides. An entry whose bracket stop is gone is naked now.
+      const isEntryFill = !order.is_protective && !order.is_exit;
+      const children = isEntryFill
+        ? db.queryOne('SELECT COUNT(*) AS n FROM orders WHERE parent_id = ? AND COALESCE(is_protective, 0) = 1',
+          [order.client_order_id]).n
+        : 0;
+      if (isEntryFill && children === 0) {
+        logEvent('post_trade_no_bracket', {
+          accountId, clientOrderId: order.client_order_id, symbol: order.symbol, quantity: position.quantity
+        });
+        continue;
+      }
+      require('../safety/trading-mode-policy').applyPolicy({
+        detectorId: 'naked_position',
+        resource: accountId,
+        sourceModule: 'post-trade',
+        detail: `${order.symbol} position ${position.quantity} (instance ${order.instance_id}) has no working stop ` +
+          `after fill of ${order.client_order_id}`,
+        clearCondition: 'Every open position has a working stop (watchdog clears it)'
+      });
+    } else if (issue.check === 'fill_price_tolerance') {
+      db.run(`
+        INSERT INTO outbox (channel, severity, message, alert_key, created_at)
+        VALUES (?, ?, ?, ?, ?)
+      `, [
+        'telegram', 'warning',
+        `${accountId} ${order.symbol}: ${issue.message} (order ${order.client_order_id})`,
+        `post_trade_price:${order.client_order_id}`,
+        clock.now()
+      ]);
+    }
+  }
+  return r;
 }
 
 /**
