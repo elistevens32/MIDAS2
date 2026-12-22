@@ -41,6 +41,9 @@ else
     echo "Xvfb already running"
 fi
 
-# Start IBC-Gateway
-echo "Starting IBC-Gateway in ${MODE} mode..."
-exec "${IBC_PATH}/scripts/ibcstart.sh" --gateway --mode="${MODE}"
+# Start IBC-Gateway through the login guard. The guard refuses to launch
+# after a recent failed login or too many launches, and stops Gateway at the
+# first failed login so IBC cannot burn IBKR's 10-failures-per-24h limit.
+echo "Starting IBC-Gateway in ${MODE} mode (via login guard)..."
+GUARD="$(cd "$(dirname "$0")" && pwd)/gateway-login-guard.sh"
+exec "$GUARD" launch -- "${IBC_PATH}/scripts/ibcstart.sh" --gateway --mode="${MODE}"

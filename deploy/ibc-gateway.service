@@ -13,6 +13,12 @@ Documentation=https://github.com/IbcAlpha/IBC
 After=network-online.target
 Wants=network-online.target
 
+# Every start of this unit is a fresh IBKR login. IBKR locks the username
+# after 10 failed logins in 24h, so allow at most 3 starts per 24h.
+# (StartLimit* belongs in [Unit]; in [Service] newer systemd ignores it.)
+StartLimitIntervalSec=86400
+StartLimitBurst=3
+
 [Service]
 Type=simple
 User=midas
@@ -25,16 +31,17 @@ Environment=TWS_PATH=/opt/Jts
 Environment=TWS_SETTINGS_PATH=/home/midas/Jts
 
 # Start Xvfb and IBC-Gateway via wrapper script
-# Wrapper handles Xvfb lifecycle and IBC startup
+# Wrapper handles Xvfb lifecycle and IBC startup, through
+# deploy/gateway-login-guard.sh (stops Gateway on the first failed login).
 ExecStart=/opt/midas/deploy/start-gateway.sh --mode=paper
 
-# Restart policy: always restart, but with rate limiting
-Restart=always
-RestartSec=30
-
-# Don't restart more than 5 times in 10 minutes
-StartLimitIntervalSec=600
-StartLimitBurst=5
+# Restart policy: only after a crash, slowly. Never after the login guard
+# refused a launch (75) or stopped Gateway after a failed login (76):
+# restarting then would just log in again with the same bad credentials.
+# IBC exits 0 after giving up on a login, so on-failure does not loop there.
+Restart=on-failure
+RestartSec=300
+RestartPreventExitStatus=75 76
 
 # Allow time for Gateway to shut down gracefully
 TimeoutStopSec=60

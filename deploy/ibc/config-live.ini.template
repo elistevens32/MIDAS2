@@ -112,3 +112,12 @@ LogComponents=never
 # Uncomment to override the default port. Live Gateway defaults to 4001.
 # Only change if you have a specific reason.
 # OverrideTwsApiPort=4001
+
+# ───────────────────────────────────────────────────────────────────────────
+# LOGIN RETRY SAFETY
+# ───────────────────────────────────────────────────────────────────────────
+# Do NOT re-login automatically after a second-factor (2FA) timeout. Each
+# automatic re-login counts against IBKR's 10-failed-logins-per-24h lockout.
+# IBC also re-tries failed logins on its own; deploy/gateway-login-guard.sh
+# stops Gateway at the first failure, so always launch through the guard.
+ReloginAfterSecondFactorAuthenticationTimeout=no

@@ -23,6 +23,12 @@ Documentation=https://github.com/IbcAlpha/IBC
 After=network-online.target
 Wants=network-online.target
 
+# Every start of this unit is a fresh IBKR login. IBKR locks the username
+# after 10 failed logins in 24h, so allow at most 3 starts per 24h.
+# (StartLimit* belongs in [Unit]; in [Service] newer systemd ignores it.)
+StartLimitIntervalSec=86400
+StartLimitBurst=3
+
 # Do NOT use Requires=midas.service — Gateway starting does not mean ready.
 # MIDAS must start, wait for connection, and retry.
 
@@ -52,21 +58,22 @@ Environment=IBC_INI=/opt/ibc/config-paper.ini
 # Start Xvfb and IBC-Gateway via wrapper script.
 # The wrapper handles Xvfb lifecycle and IBC startup.
 ExecStartPre=/usr/bin/Xvfb :99 -screen 0 1024x768x24 &
-ExecStart=/opt/ibc/scripts/ibcstart.sh --gateway --mode=paper --user=${IbLoginId} --pw=${IbPassword} --ini=${IBC_INI}
+# Launched through the login guard: it refuses to start after a recent failed
+# login or too many launches, and stops Gateway at the first failed login.
+ExecStart=/opt/midas/deploy/gateway-login-guard.sh launch -- /opt/ibc/scripts/ibcstart.sh --gateway --mode=paper --user=${IbLoginId} --pw=${IbPassword} --ini=${IBC_INI}
 
-# Alternative if using wrapper script:
+# Alternative if using wrapper script (also goes through the guard):
 # ExecStart=/opt/midas/deploy/start-gateway.sh --mode=paper
 
 # ───────────────────────────────────────────────────────────────────────────
 # Restart Policy
 # ───────────────────────────────────────────────────────────────────────────
-# Always restart, with rate limiting to prevent restart loops.
-Restart=always
-RestartSec=30
-
-# Don't restart more than 5 times in 10 minutes (restart loop protection).
-StartLimitIntervalSec=600
-StartLimitBurst=5
+# Only after a crash, slowly. Never after the login guard refused a launch
+# (75) or stopped Gateway after a failed login (76): restarting then would
+# just log in again with the same bad credentials. Start limits are in [Unit].
+Restart=on-failure
+RestartSec=300
+RestartPreventExitStatus=75 76
 
 # ───────────────────────────────────────────────────────────────────────────
 # Shutdown
