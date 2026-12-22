@@ -103,6 +103,9 @@ describe('H6.5 close-position button', () => {
     assert.strictEqual(close.status, 'filled');
     const trades = attribution.getTrades(fx.INSTANCE);
     assert.strictEqual(trades[trades.length - 1].grossPnLCents, 25 * 100);
+    // the close's decision price is the average entry: no artificial slippage
+    assert.strictEqual(trades[trades.length - 1].forcedExit, true);
+    assert.strictEqual(trades[trades.length - 1].slippageCents, 0);
     const action = db.queryOne("SELECT * FROM control_actions WHERE action = 'flatten_and_pause' ORDER BY rowid DESC LIMIT 1");
     assert.strictEqual(action.new_state, 'paused:flat');
   });

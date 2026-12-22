@@ -48,7 +48,8 @@ function loadFills(instanceId) {
       o.action, o.instance_id,
       COALESCE(f.symbol, o.symbol) AS symbol,
       COALESCE(f.con_id, o.con_id) AS con_id,
-      o.decision_price_cents
+      o.decision_price_cents,
+      o.client_order_id
     FROM fills f
     JOIN orders o ON f.order_id = o.id
     WHERE o.instance_id = ?
@@ -94,7 +95,12 @@ function buildLedger(fills) {
     const book = books.get(key);
 
     // Adverse slippage against the decision price (positive = cost).
-    const slip = fill.decision_price_cents
+    // Forced closes (kill switch closeAllPositions, strategies-page flatten:
+    // client ids MIDAS-flat-*) carry the average entry price as their
+    // decision price, so their "slippage" would be the whole move since
+    // entry. They are left out of slippage and the round trip is labelled.
+    const forced = isForcedClose(fill);
+    const slip = fill.decision_price_cents && !forced
       ? (price - fill.decision_price_cents) * qty * sign
       : 0;
 
@@ -123,6 +129,7 @@ function buildLedger(fills) {
       t.turnoverCents += price * closedQty;
       t.slippageCents += Math.round(slip * closedQty / qty);
       t.exitFillIds.push(fill.execution_id);
+      if (forced) t.forcedExit = true;
       // IBKR's realizedPNL (commissionReport) on a closing execution covers
       // its closing part, net of both commissions. NULL = not reported.
       if (fill.realized_pnl_cents == null) t.ibkrMissing = true;
@@ -152,7 +159,8 @@ function buildLedger(fills) {
           slippageCents: 0,
           turnoverCents: 0,
           ibkrRealizedCents: 0,
-          ibkrMissing: false
+          ibkrMissing: false,
+          forcedExit: false
         };
       }
       const t = book.trade;
@@ -181,6 +189,10 @@ function buildLedger(fills) {
   return { trades, open, totals };
 }
 
+function isForcedClose(fill) {
+  return typeof fill.client_order_id === 'string' && fill.client_order_id.startsWith('MIDAS-flat-');
+}
+
 function finishTrade(t, exitAt) {
   return {
     symbol: t.symbol,
@@ -200,6 +212,7 @@ function finishTrade(t, exitAt) {
     netPnLCents: t.grossPnLCents - t.commissionCents,
     // IBKR's own realized P&L for the round trip (null if any closing fill
     // has none) and the difference from netPnLCents (0 = agree to the cent).
+    forcedExit: t.forcedExit, // closed by kill switch / flatten (no slippage counted for that fill)
     ibkrRealizedPnLCents: t.ibkrMissing ? null : t.ibkrRealizedCents,
     ibkrDeltaCents: t.ibkrMissing ? null : (t.grossPnLCents - t.commissionCents) - t.ibkrRealizedCents,
     entryAt: t.entryAt,
