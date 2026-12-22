@@ -58,6 +58,7 @@ const WIRED = [
   'core/db',
   'core/event-log',
   'core/hookup', // H0.2: hookup.<phase> switches
+  'core/migration-check', // H0.5: startup schema check
   'core/logger',
   'core/resource-registry',
   'core/state-store',
@@ -135,6 +136,7 @@ const RETIRED = [];
 
 // Script-only on purpose; must stay unreachable from the app.
 const SCRIPT_ONLY = [
+  'core/migrations', // applying migrations stays script-only (H0.5)
   'control/control-scenario',
   'testing/chaos-injector',
 ];

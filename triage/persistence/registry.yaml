@@ -108,3 +108,21 @@ failure_modes:
     status: cataloged
     last_tested: null
     notes: "Lost bars affect strategy evaluation"
+
+  - id: PERS-010
+    tier: 2
+    scope: global
+    symptom: "Database schema not current at startup: pending migration, or an applied migration's file changed"
+    detection: "src/core/migration-check.js, run by orchestrator step 2 (Hookup Plan H0.5)"
+    response: |
+      1. Log an error naming each pending / changed migration
+      2. raiseModeCause('schema_not_current') -> reduce_only (no new entries; exits allowed)
+      3. Operator backs up the DB, runs node scripts/run-migrations.js, restarts MIDAS
+      4. Cleared automatically by the next startup that finds the schema current
+    cause_key: schema_not_current
+    ib_event: null
+    status: tested
+    last_tested: 2026-12-22
+    blocked_by: null
+    superseded_by: null
+    notes: "Known, reviewed checksum differences are listed in migrations/accepted-checksums.json"
