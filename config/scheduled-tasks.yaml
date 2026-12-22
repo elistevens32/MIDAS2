@@ -293,7 +293,9 @@ tasks:
     description: Summarise decision-log rows past 30 days into attribution_rollup (H6.2)
     schedule: "20 6 * * *"
     catch_up_policy: run_late
-    enabled: true
+    # Off until Eli switches it on (new tasks start disabled). Harmless to
+    # enable: marks rows and writes attribution_rollup, deletes nothing.
+    enabled: false
 
   - id: notification_log_cleanup
     name: notification_log_cleanup

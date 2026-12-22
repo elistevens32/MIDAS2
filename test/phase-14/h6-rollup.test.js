@@ -2,8 +2,9 @@
 
 /**
  * H6.2 nightly decision-log rollup, through the real scheduler path:
- * migration 380 seeds the task, the handler registry supplies the handler,
- * recurringTasks.evaluateTick runs it.
+ * config/scheduled-tasks.yaml declares the task (disabled until Eli switches
+ * it on), scheduler/task-config loads it, the handler registry supplies the
+ * handler, recurringTasks.evaluateTick runs it.
  *
  * Two runs a month apart must produce non-overlapping rollup windows whose
  * sums equal attribution over the whole history (no double counting), and
@@ -19,6 +20,11 @@ const clock = require('../../src/core/clock');
 const attribution = require('../../src/logging/attribution');
 const recurringTasks = require('../../src/scheduler/recurring-tasks');
 const { handlers } = require('../../src/scheduler/handlers');
+const taskConfig = require('../../src/scheduler/task-config');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const yaml = require('js-yaml');
 
 const DAY = 86400000;
 let evalSeq = 0;
@@ -42,7 +48,7 @@ describe('H6.2 decision-log rollup', () => {
     fx.setup();
     // Only the rollup task: others seeded by migrations (336
     // connection_daily_reset) need a market-session provider.
-    db.run("DELETE FROM scheduled_tasks WHERE id != 'decision_log_rollup'");
+    db.run('DELETE FROM scheduled_tasks');
     recurringTasks.clearHandlers();
     for (const [name, h] of Object.entries(handlers)) recurringTasks.registerHandler(name, h);
   });
@@ -51,11 +57,29 @@ describe('H6.2 decision-log rollup', () => {
     fx.teardown();
   });
 
-  it('migration 380 seeds the task', () => {
-    const t = db.queryOne("SELECT * FROM scheduled_tasks WHERE id = 'decision_log_rollup'");
+  it('the YAML declares the task, disabled (new tasks start off); a handler exists', () => {
+    const t = taskConfig.readTasks().find(x => x.id === 'decision_log_rollup');
     assert.ok(t);
     assert.strictEqual(t.schedule, '20 6 * * *');
-    assert.strictEqual(t.enabled, 1);
+    assert.strictEqual(t.enabled, false);
+    assert.strictEqual(typeof handlers[t.name], 'function');
+  });
+
+  it('switched on in the YAML, the loader schedules it', () => {
+    // Same file with only this task, enabled: what Eli's switch-on will look like
+    const doc = yaml.load(fs.readFileSync(taskConfig.DEFAULT_FILE, 'utf8'));
+    doc.tasks = doc.tasks.filter(x => x.id === 'decision_log_rollup').map(x => ({ ...x, enabled: true }));
+    const file = path.join(os.tmpdir(), `h6-tasks-${process.pid}.yaml`);
+    fs.writeFileSync(file, yaml.dump(doc));
+    try {
+      const r = taskConfig.loadFromConfig({ file, handlers, now: Date.UTC(2026, 9, 5, 6, 0) });
+      assert.deepStrictEqual(r.enabled, ['decision_log_rollup']);
+      assert.deepStrictEqual(r.noHandler, []);
+    } finally {
+      fs.unlinkSync(file);
+    }
+    const row = db.queryOne("SELECT * FROM scheduled_tasks WHERE id = 'decision_log_rollup'");
+    assert.strictEqual(row.next_run_at, Date.UTC(2026, 9, 5, 6, 20));
   });
 
   it('two nightly runs a month apart: chained windows, no double counting', async () => {
