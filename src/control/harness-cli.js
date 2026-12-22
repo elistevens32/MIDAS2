@@ -306,7 +306,151 @@ function assignAccount(accountId, instanceId) {
   return { instanceId: INSTANCE_ID, accountId: account.id, previous: row.account_id };
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// H6.4: run verification (leak detector + session-close verification)
+// ═══════════════════════════════════════════════════════════════════════════
+
+/**
+ * Default broker position source: read-only reqPositions on the account's
+ * connection (the same request startup reconciliation makes). Returns null
+ * when there is no connection; verification then reports the broker check as
+ * unavailable rather than guessing.
+ */
+async function defaultBrokerPositions(accountId) {
+  // Only an adapter that already exists and is connected: never create one
+  // (and so never open a Gateway connection) from here.
+  let ib = null;
+  try {
+    const registry = require('../broker/adapter-registry');
+    if (!registry.hasAdapter(accountId)) return null;
+    const adapter = registry.getAdapter(accountId);
+    if (typeof adapter.isConnected === 'function' && !adapter.isConnected()) return null;
+    ib = adapter.getApi();
+  } catch (err) {
+    return null;
+  }
+  if (!ib) return null;
+  const { fetchBrokerState } = require('../safety/startup-reconciliation');
+  const state = await fetchBrokerState(accountId, ib, { timeoutMs: 5000 });
+  return state.positions;
+}
+
+let brokerPositionsProvider = defaultBrokerPositions;
+
+/** Replace the broker position source (tests). Pass null to restore the default. */
+function setBrokerPositionsProvider(fn) {
+  brokerPositionsProvider = fn || defaultBrokerPositions;
+}
+
+function recordRunEvent(type, detail) {
+  try {
+    db.run('INSERT INTO events (type, source, detail, created_at) VALUES (?, ?, ?, ?)',
+      [type, 'harness', JSON.stringify(detail), clock.now()]);
+  } catch (err) {
+    console.warn(`[HarnessCLI] could not record ${type}: ${err.message}`);
+  }
+}
+
+/**
+ * Start leak detection for a harness run (call when the run starts).
+ */
+function beginRunVerification(instanceId, runId) {
+  const leakDetector = require('./leak-detector');
+  const id = resolveInstanceId(instanceId);
+  leakDetector.startSession({ instanceId: id, runId });
+  recordRunEvent('harness_run_started', { instanceId: id, runId, since: leakDetector.getScope().since });
+  return leakDetector.getScope();
+}
+
+/**
+ * Verify a harness run at its end:
+ *  - leaks: reservations and tripwires left open, protective orders still
+ *    working (leak-detector, scoped to the instance and the run)
+ *  - flat: the instance holds no position in MIDAS
+ *  - broker: MIDAS's positions for the instance's symbols match IBKR's
+ *    (session-verification SessionCloseVerifier), when IBKR can be asked
+ *
+ * Recorded as a 'harness_run_verified' event. Never throws on a mismatch.
+ *
+ * @param {string} [instanceId]
+ * @param {Object} [options] - { runId }
+ * @returns {Promise<Object>} { instanceId, runId, passed, leaks, totalLeaks, flat, openPositions, broker }
+ */
+async function endRunVerification(instanceId, options = {}) {
+  const leakDetector = require('./leak-detector');
+  const { SessionCloseVerifier } = require('./session-verification');
+  const database = db.getDb();
+  const id = resolveInstanceId(instanceId);
+
+  let leaks;
+  if (leakDetector.isActive(id)) {
+    leaks = leakDetector.stopSession();
+  } else {
+    // No session in memory (MIDAS restarted mid-run): check the instance's
+    // whole history so nothing open is missed.
+    const scoped = leakDetector.checkScope({ instanceId: id, since: 0, final: true });
+    leaks = {
+      reservationLeak: scoped.reservations,
+      tripwireLeak: scoped.tripwires,
+      protectiveOrderLeak: scoped.protectiveOrders,
+      protectiveOrderIds: scoped.protectiveOrderIds,
+      timestamp: clock.now(),
+      scope: { instanceId: id, since: 0, note: 'no session in memory' }
+    };
+  }
+
+  const instance = database.prepare('SELECT account_id, symbols FROM strategy_instances WHERE id = ?').get(id) || {};
+  const local = database.prepare(`
+    SELECT symbol, SUM(quantity) AS quantity, MAX(avg_entry_cents) AS avg_cents
+    FROM positions WHERE instance_id = ? GROUP BY symbol
+  `).all(id);
+  const openPositions = local.filter(p => p.quantity !== 0).map(p => ({ symbol: p.symbol, quantity: p.quantity }));
+
+  let broker = { available: false, reason: 'no broker connection' };
+  try {
+    const brokerPositions = await brokerPositionsProvider(instance.account_id);
+    if (brokerPositions) {
+      let symbols = [];
+      try { symbols = JSON.parse(instance.symbols || '[]'); } catch (e) { symbols = []; }
+      const watch = new Set([...symbols, ...local.map(p => p.symbol)]);
+      const localMap = {};
+      const brokerMap = {};
+      for (const sym of watch) {
+        const l = local.find(p => p.symbol === sym);
+        localMap[sym] = { quantity: l ? l.quantity : 0, avgCost: null };
+        const b = brokerPositions.filter(p => p.symbol === sym).reduce((q, p) => q + p.quantity, 0);
+        brokerMap[sym] = { quantity: b, avgCost: null };
+      }
+      const verifier = new SessionCloseVerifier({ attributionPrefix: '[HARNESS-VERIFY]' });
+      verifier.startVerification(options.runId || id);
+      verifier.verifyAllPositions(localMap, brokerMap);
+      const summary = verifier.finalize(false);
+      broker = { available: true, allMatch: summary.allMatch, mismatches: summary.mismatches, positionsChecked: summary.totalPositions };
+    }
+  } catch (err) {
+    broker = { available: false, reason: err.message };
+  }
+
+  const total = leakDetector.totalLeaks(leaks);
+  const result = {
+    instanceId: id,
+    runId: options.runId || null,
+    passed: total === 0 && openPositions.length === 0 && (!broker.available || broker.allMatch),
+    leaks,
+    totalLeaks: total,
+    flat: openPositions.length === 0,
+    openPositions,
+    broker
+  };
+  recordRunEvent('harness_run_verified', result);
+  console.log(`[HarnessCLI] Run verification for ${id}: ${result.passed ? 'PASSED' : 'FAILED'} (leaks ${total}, flat ${result.flat}, broker ${broker.available ? (broker.allMatch ? 'match' : 'MISMATCH') : 'unavailable'})`);
+  return result;
+}
+
 module.exports = {
+  beginRunVerification,
+  endRunVerification,
+  setBrokerPositionsProvider,
   assignAccount,
   INSTANCE_ID,
   resolveInstanceId,

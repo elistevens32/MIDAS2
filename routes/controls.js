@@ -16,6 +16,7 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../src/core/db');
+const hookup = require('../src/core/hookup');
 
 // Try to load state store for IBKR status
 let stateStore;
@@ -1026,6 +1027,16 @@ router.post('/harness/start', (req, res) => {
     }, instanceId);
     harnessCli.enable({}, instanceId);
 
+    // H6.4: leak detection for the run (reservations, tripwires, protective orders)
+    let verification = null;
+    if (hookup.isEnabled('h6')) {
+      try {
+        verification = harnessCli.beginRunVerification(instanceId, init.runId);
+      } catch (err) {
+        console.warn('[Harness] could not start leak detection:', err.message);
+      }
+    }
+
     logControlAction(database, {
       actor: user,
       action: 'harness-start',
@@ -1045,7 +1056,8 @@ router.post('/harness/start', (req, res) => {
       instanceId,
       seed: init.seed,
       runId: init.runId,
-      state: init.state
+      state: init.state,
+      leakDetection: verification
     });
   } catch (err) {
     console.error('Harness start error:', err.message);
@@ -1060,7 +1072,7 @@ router.post('/harness/start', (req, res) => {
  * POST /controls/harness/stop
  * Body: { instanceId?, reason? }
  */
-router.post('/harness/stop', (req, res) => {
+router.post('/harness/stop', async (req, res) => {
   try {
     if (!harnessCli) {
       return res.status(500).json({ error: 'Harness module not available' });
@@ -1084,13 +1096,25 @@ router.post('/harness/stop', (req, res) => {
       GROUP BY symbol HAVING SUM(quantity) != 0
     `).all(instanceId);
 
+    // H6.4: leaks balanced, flat, and MIDAS agrees with IBKR on the position
+    let verification = null;
+    if (hookup.isEnabled('h6')) {
+      try {
+        verification = await harnessCli.endRunVerification(instanceId, { runId: state ? state.runId : null });
+      } catch (err) {
+        verification = { passed: false, error: err.message };
+      }
+    }
+
     logControlAction(database, {
       actor: user,
       action: 'harness-stop',
       target: instanceId,
       previousState: state ? state.phase : (instance.enabled === 1 ? 'enabled' : 'disabled'),
       newState: 'disabled',
-      reason,
+      reason: verification
+        ? `${reason}; verification ${verification.passed ? 'passed' : 'FAILED'} (leaks ${verification.totalLeaks ?? '?'}, flat ${verification.flat ?? '?'})`
+        : reason,
       result: 'success',
       accountId: instance.account_id
     });
@@ -1105,7 +1129,8 @@ router.post('/harness/stop', (req, res) => {
       instanceId,
       previousPhase: state ? state.phase : null,
       cycleNumber: state ? state.cycleNumber : null,
-      openPositions: open
+      openPositions: open,
+      verification
     });
   } catch (err) {
     console.error('Harness stop error:', err.message);
