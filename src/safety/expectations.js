@@ -79,6 +79,8 @@ function findMatch(change) {
   const now = clock.now();
 
   // Get valid expectations for this symbol/conId
+  // Account-scoped when the change names its account (Hookup H1.6): a fill
+  // on one account never explains a break on another.
   const expectations = db.query(`
     SELECT *
     FROM expected_position_changes
@@ -86,8 +88,9 @@ function findMatch(change) {
       AND consumed_at IS NULL
       AND valid_from <= ?
       AND valid_until >= ?
+      ${change.accountId ? 'AND account_id = ?' : ''}
     ORDER BY expected_at ASC
-  `, [change.conId, now, now]);
+  `, change.accountId ? [change.conId, now, now, change.accountId] : [change.conId, now, now]);
 
   // Find exact match
   for (const exp of expectations) {
@@ -228,6 +231,8 @@ function registerFillExpectation(fill) {
   const validWindow = 30000; // 30 seconds
 
   return register({
+    accountId: fill.accountId,
+    instanceId: fill.instanceId,
     symbol: fill.symbol,
     conId: fill.conId,
     source: 'fill',
