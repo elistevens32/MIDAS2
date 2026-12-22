@@ -951,11 +951,241 @@ function showAlert(type, message) {
 }
 
 // ============================================================================
+// Control Harness - Phase 4.1
+// ============================================================================
+
+let harnessRefreshInterval = null;
+
+function fetchHarnessMetrics() {
+  return fetch('/control/harness/metrics').then(r => r.json());
+}
+
+function startHarness() {
+  const seedInput = document.getElementById('harness-seed-input');
+  const seed = seedInput.value.trim() || undefined;
+
+  return fetch('/control/harness/start', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ seed })
+  }).then(r => r.json());
+}
+
+function stopHarness() {
+  return fetch('/control/harness/stop', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason: 'Manual stop via Control Center' })
+  }).then(r => r.json());
+}
+
+function refreshHarness() {
+  fetchHarnessMetrics().then(data => {
+    updateHarnessUI(data);
+  }).catch(err => {
+    console.error('Failed to fetch harness metrics:', err);
+  });
+}
+
+function updateHarnessUI(data) {
+  const statusBadge = document.getElementById('harness-status-badge');
+  const startBtn = document.getElementById('btn-harness-start');
+  const stopBtn = document.getElementById('btn-harness-stop');
+  const seedInput = document.getElementById('harness-seed-input');
+
+  // Update status badge
+  if (data.running) {
+    statusBadge.className = 'badge badge-success';
+    statusBadge.textContent = 'Running';
+    startBtn.disabled = true;
+    stopBtn.disabled = false;
+    seedInput.disabled = true;
+  } else {
+    statusBadge.className = 'badge badge-secondary';
+    statusBadge.textContent = 'Stopped';
+    startBtn.disabled = false;
+    stopBtn.disabled = true;
+    seedInput.disabled = false;
+  }
+
+  // Update metrics
+  const metrics = data.metrics;
+  document.getElementById('harness-cycles-total').textContent = metrics.totalCycles || '0';
+  document.getElementById('harness-cycles-passed').textContent = metrics.passed || '0';
+  document.getElementById('harness-cycles-failed').textContent = metrics.failed || '0';
+  document.getElementById('harness-trades-per-hour').textContent =
+    metrics.tradesPerHour ? metrics.tradesPerHour.toFixed(1) : '-';
+  document.getElementById('harness-avg-latency').textContent =
+    metrics.avgFillLatencyMs ? metrics.avgFillLatencyMs + 'ms' : '-';
+
+  // Update current cycle
+  const currentCycleCard = document.getElementById('harness-current-cycle');
+  if (data.currentCycle && data.running) {
+    currentCycleCard.classList.remove('d-none');
+    document.getElementById('current-cycle-number').textContent = data.currentCycle.cycleNumber || '-';
+
+    const dirBadge = document.getElementById('current-cycle-direction');
+    dirBadge.textContent = data.currentCycle.direction || '-';
+    dirBadge.className = 'badge badge-' +
+      (data.currentCycle.direction === 'long' ? 'success' :
+       data.currentCycle.direction === 'short' ? 'danger' : 'secondary');
+
+    const flipBadge = document.getElementById('current-cycle-flip');
+    if (data.currentCycle.isFlip) {
+      flipBadge.classList.remove('d-none');
+    } else {
+      flipBadge.classList.add('d-none');
+    }
+
+    document.getElementById('current-cycle-phase').textContent = data.currentCycle.phase || '-';
+
+    // Time in phase
+    if (data.currentCycle.phaseEnteredAt) {
+      const elapsed = Math.floor((Date.now() - data.currentCycle.phaseEnteredAt) / 1000);
+      document.getElementById('current-cycle-time').textContent = formatDuration(elapsed);
+    } else {
+      document.getElementById('current-cycle-time').textContent = '-';
+    }
+
+    // Entry status
+    const entryBadge = document.getElementById('current-cycle-entry');
+    if (data.currentCycle.entryFilled) {
+      entryBadge.className = 'badge badge-success';
+      entryBadge.textContent = 'Filled';
+    } else if (data.currentCycle.phase === 'HOLDING' || data.currentCycle.phase === 'CLOSING') {
+      entryBadge.className = 'badge badge-warning';
+      entryBadge.textContent = 'Pending';
+    } else {
+      entryBadge.className = 'badge badge-secondary';
+      entryBadge.textContent = '-';
+    }
+
+    // Update seed display
+    if (data.currentCycle.seed) {
+      seedInput.value = data.currentCycle.seed;
+    }
+  } else {
+    currentCycleCard.classList.add('d-none');
+  }
+
+  // Update recent cycles table
+  const tbody = document.getElementById('harness-recent-tbody');
+  if (!data.recentCycles || data.recentCycles.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted">No cycles yet</td></tr>';
+  } else {
+    tbody.innerHTML = data.recentCycles.map(cycle => {
+      const outcomeClass = cycle.outcome === 'completed' ? 'success' :
+                           cycle.outcome === 'stopped_out' ? 'warning' :
+                           cycle.outcome === 'in_progress' ? 'info' : 'danger';
+      const dirClass = cycle.direction === 'long' ? 'success' : 'danger';
+      const checksHtml = cycle.passed ?
+        '<span class="text-success"><i class="fas fa-check"></i> All</span>' :
+        '<span class="text-danger" title="' + (cycle.checksFailed || []).join(', ') + '">' +
+        '<i class="fas fa-times"></i> ' + (cycle.checksFailed || []).length + ' failed</span>';
+
+      return `
+        <tr>
+          <td><strong>${cycle.cycleNumber}</strong></td>
+          <td><span class="badge badge-${dirClass}">${cycle.direction}</span></td>
+          <td><span class="badge badge-${outcomeClass}">${cycle.outcome}</span></td>
+          <td>${checksHtml}</td>
+          <td>${cycle.holdDurationMs ? formatDuration(Math.round(cycle.holdDurationMs / 1000)) : '-'}</td>
+          <td>${cycle.entryLatencyMs ? cycle.entryLatencyMs + 'ms' : '-'}</td>
+        </tr>
+      `;
+    }).join('');
+  }
+}
+
+function formatDuration(seconds) {
+  if (seconds < 60) return seconds + 's';
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return mins + 'm ' + secs + 's';
+}
+
+function setupHarnessEventHandlers() {
+  const startBtn = document.getElementById('btn-harness-start');
+  const stopBtn = document.getElementById('btn-harness-stop');
+  const copyBtn = document.getElementById('btn-copy-seed');
+
+  if (startBtn) {
+    startBtn.addEventListener('click', function() {
+      this.disabled = true;
+      this.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i>Starting...';
+
+      startHarness()
+        .then(result => {
+          if (result.success) {
+            showAlert('success', 'Harness started with seed: ' + result.state.seed);
+            refreshHarness();
+          } else {
+            showAlert('danger', result.error || 'Failed to start harness');
+          }
+        })
+        .catch(err => {
+          showAlert('danger', err.message || 'Failed to start harness');
+        })
+        .finally(() => {
+          this.innerHTML = '<i class="fas fa-play mr-1"></i>Start';
+          refreshHarness();
+        });
+    });
+  }
+
+  if (stopBtn) {
+    stopBtn.addEventListener('click', function() {
+      this.disabled = true;
+      this.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i>Stopping...';
+
+      stopHarness()
+        .then(result => {
+          if (result.success) {
+            showAlert('info', 'Harness stopped');
+            refreshHarness();
+          } else {
+            showAlert('danger', result.error || 'Failed to stop harness');
+          }
+        })
+        .catch(err => {
+          showAlert('danger', err.message || 'Failed to stop harness');
+        })
+        .finally(() => {
+          this.innerHTML = '<i class="fas fa-stop mr-1"></i>Stop';
+          refreshHarness();
+        });
+    });
+  }
+
+  if (copyBtn) {
+    copyBtn.addEventListener('click', function() {
+      const seedInput = document.getElementById('harness-seed-input');
+      if (seedInput.value) {
+        navigator.clipboard.writeText(seedInput.value).then(() => {
+          $('#seedCopyModal').modal('show');
+          setTimeout(() => $('#seedCopyModal').modal('hide'), 1500);
+        });
+      }
+    });
+  }
+
+  // Auto-refresh harness every 2 seconds when running
+  harnessRefreshInterval = setInterval(() => {
+    const statusBadge = document.getElementById('harness-status-badge');
+    if (statusBadge && statusBadge.textContent === 'Running') {
+      refreshHarness();
+    }
+  }, 2000);
+}
+
+// ============================================================================
 // Initialization
 // ============================================================================
 
 document.addEventListener('DOMContentLoaded', function() {
   connectSSE();
   setupEventHandlers();
+  setupHarnessEventHandlers();
   refreshAll();
+  refreshHarness();
 });

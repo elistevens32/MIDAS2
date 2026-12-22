@@ -1140,6 +1140,179 @@ router.get('/harness/status', (req, res) => {
 });
 
 /**
+ * Get test harness metrics.
+ *
+ * GET /controls/harness/metrics
+ *
+ * Returns aggregated metrics for both the operational panel and diagnostic page.
+ * Designed so both can consume the same feed without duplicating queries.
+ */
+router.get('/harness/metrics', (req, res) => {
+  try {
+    const database = db.getDb();
+    const now = Date.now();
+
+    // Get current harness state
+    const stateRow = database.prepare(`
+      SELECT * FROM strategy_state WHERE strategy_name = 'test-harness'
+    `).get();
+
+    let currentState = null;
+    let running = false;
+
+    if (stateRow) {
+      currentState = JSON.parse(stateRow.state_json);
+      running = currentState.phase !== 'STUCK' && currentState.phase !== 'SESSION_END';
+    }
+
+    // Get aggregate metrics from control_cycles
+    let metrics = {
+      totalCycles: 0,
+      passed: 0,
+      failed: 0,
+      outcomes: {},
+      avgFillLatencyMs: null,
+      avgSlippageBps: null,
+      tradesPerHour: 0,
+      sessionStartedAt: null
+    };
+
+    try {
+      // Count cycles by outcome
+      const outcomeCounts = database.prepare(`
+        SELECT outcome, COUNT(*) as count
+        FROM control_cycles
+        WHERE strategy_name = 'test-harness'
+        GROUP BY outcome
+      `).all();
+
+      outcomeCounts.forEach(row => {
+        metrics.outcomes[row.outcome] = row.count;
+        metrics.totalCycles += row.count;
+        if (row.outcome === 'completed' || row.outcome === 'stopped_out') {
+          metrics.passed += row.count;
+        } else if (row.outcome !== 'in_progress') {
+          metrics.failed += row.count;
+        }
+      });
+
+      // Get average fill latency
+      const latency = database.prepare(`
+        SELECT AVG(entry_latency_ms) as avg_entry, AVG(exit_latency_ms) as avg_exit
+        FROM control_cycles
+        WHERE strategy_name = 'test-harness'
+          AND entry_latency_ms IS NOT NULL
+      `).get();
+
+      if (latency && latency.avg_entry) {
+        metrics.avgFillLatencyMs = Math.round((latency.avg_entry + (latency.avg_exit || 0)) / 2);
+      }
+
+      // Get average slippage
+      const slippage = database.prepare(`
+        SELECT AVG(entry_slippage_bps) as avg_entry, AVG(exit_slippage_bps) as avg_exit
+        FROM control_cycles
+        WHERE strategy_name = 'test-harness'
+          AND entry_slippage_bps IS NOT NULL
+      `).get();
+
+      if (slippage && slippage.avg_entry !== null) {
+        metrics.avgSlippageBps = Math.round(((slippage.avg_entry || 0) + (slippage.avg_exit || 0)) / 2 * 100) / 100;
+      }
+
+      // Calculate trades per hour
+      const firstCycle = database.prepare(`
+        SELECT MIN(created_at) as first_at
+        FROM control_cycles
+        WHERE strategy_name = 'test-harness'
+      `).get();
+
+      if (firstCycle && firstCycle.first_at && metrics.totalCycles > 0) {
+        metrics.sessionStartedAt = firstCycle.first_at;
+        const hoursElapsed = (now - firstCycle.first_at) / (1000 * 60 * 60);
+        if (hoursElapsed > 0) {
+          metrics.tradesPerHour = Math.round(metrics.totalCycles / hoursElapsed * 10) / 10;
+        }
+      }
+    } catch (e) {
+      // control_cycles table may not exist yet
+    }
+
+    // Get last 10 cycles for recent history
+    let recentCycles = [];
+    try {
+      recentCycles = database.prepare(`
+        SELECT
+          cycle_number,
+          direction,
+          outcome,
+          checks_passed,
+          checks_failed,
+          failure_stage,
+          entry_latency_ms,
+          exit_latency_ms,
+          entry_slippage_bps,
+          exit_slippage_bps,
+          hold_duration_ms,
+          created_at
+        FROM control_cycles
+        WHERE strategy_name = 'test-harness'
+        ORDER BY cycle_number DESC
+        LIMIT 10
+      `).all();
+
+      // Parse JSON fields and compute derived fields
+      recentCycles = recentCycles.map(cycle => ({
+        cycleNumber: cycle.cycle_number,
+        direction: cycle.direction,
+        outcome: cycle.outcome,
+        checksPassed: cycle.checks_passed ? JSON.parse(cycle.checks_passed) : [],
+        checksFailed: cycle.checks_failed ? JSON.parse(cycle.checks_failed) : [],
+        failureStage: cycle.failure_stage,
+        entryLatencyMs: cycle.entry_latency_ms,
+        exitLatencyMs: cycle.exit_latency_ms,
+        entrySlippageBps: cycle.entry_slippage_bps,
+        exitSlippageBps: cycle.exit_slippage_bps,
+        holdDurationMs: cycle.hold_duration_ms,
+        createdAt: cycle.created_at,
+        passed: !cycle.checks_failed || JSON.parse(cycle.checks_failed).length === 0
+      }));
+    } catch (e) {
+      // control_cycles table may not exist yet
+    }
+
+    // Build response - same shape for panel and diagnostic page
+    res.json({
+      // Current state
+      running,
+      currentCycle: currentState ? {
+        cycleNumber: currentState.cycleNumber,
+        phase: currentState.phase,
+        direction: currentState.direction,
+        isFlip: currentState.isFlip || false,
+        seed: currentState.seed,
+        phaseEnteredAt: currentState.phaseEnteredAt,
+        holdDurationMs: currentState.holdDurationMs,
+        entryFilled: currentState.entryFilled || false,
+        lastOutcome: currentState.lastOutcome
+      } : null,
+
+      // Aggregate metrics
+      metrics,
+
+      // Recent cycles (last 10)
+      recentCycles,
+
+      // Timestamp for freshness checking
+      timestamp: now
+    });
+  } catch (err) {
+    console.error('Harness metrics error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
  * Log a control action to the audit trail.
  */
 function logControlAction(database, action) {
