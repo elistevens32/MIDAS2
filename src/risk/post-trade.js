@@ -44,16 +44,20 @@ const SEVERITY = {
  * @param {string} params.reservationId - Reservation ID
  * @returns {Object} Check result
  */
-function check({ fill, instance, position, account, reservationId }) {
+function check({ fill, instance, position, account, reservationId, only = null }) {
   const issues = [];
   const now = clock.now();
+  // only: run just these checks (by issue name). Hookup H2.5 wires
+  // fill_price_tolerance and protective_stop.
+  const want = (name) => !only || only.includes(name);
+  const needsLimits = want('per_instance_limit') || want('portfolio_ceiling') || want('daily_loss_limit');
 
   // Get instance limits
-  const instanceLimits = limits.getLimits(instance.id);
-  const globalLimits = limits.getGlobalLimits();
+  const instanceLimits = needsLimits ? limits.getLimits(instance.id) : null;
+  const globalLimits = needsLimits ? limits.getGlobalLimits() : null;
 
   // 1. Position within per-instance limit
-  if (Math.abs(position.quantity) > instanceLimits.maxPositionShares) {
+  if (want('per_instance_limit') && Math.abs(position.quantity) > instanceLimits.maxPositionShares) {
     issues.push({
       check: 'per_instance_limit',
       severity: SEVERITY.HALT,
@@ -64,8 +68,8 @@ function check({ fill, instance, position, account, reservationId }) {
   }
 
   // 2. Aggregate account exposure within ceiling
-  const portfolioState = limits.getPortfolioState();
-  if (portfolioState.grossExposureCents > globalLimits.maxGrossExposureCents) {
+  const portfolioState = want('portfolio_ceiling') ? limits.getPortfolioState() : null;
+  if (portfolioState && portfolioState.grossExposureCents > globalLimits.maxGrossExposureCents) {
     issues.push({
       check: 'portfolio_ceiling',
       severity: SEVERITY.HALT,
@@ -76,8 +80,8 @@ function check({ fill, instance, position, account, reservationId }) {
   }
 
   // 3. Realized P&L within daily loss limit
-  const dailyStats = limits.getInstanceDailyStats(instance.id);
-  if (dailyStats.realizedPnlCents < -instanceLimits.dailyLossLimitCents) {
+  const dailyStats = want('daily_loss_limit') ? limits.getInstanceDailyStats(instance.id) : null;
+  if (dailyStats && dailyStats.realizedPnlCents < -instanceLimits.dailyLossLimitCents) {
     issues.push({
       check: 'daily_loss_limit',
       severity: SEVERITY.FLATTEN_HALT,
@@ -88,7 +92,7 @@ function check({ fill, instance, position, account, reservationId }) {
   }
 
   // 4. Fill price within tolerance of decision price
-  if (fill.decisionPriceCents && fill.decisionPriceCents > 0) {
+  if (want('fill_price_tolerance') && fill.decisionPriceCents && fill.decisionPriceCents > 0) {
     const priceDiff = Math.abs(fill.priceCents - fill.decisionPriceCents) / fill.decisionPriceCents;
     if (priceDiff > FILL_PRICE_TOLERANCE) {
       issues.push({
@@ -103,7 +107,7 @@ function check({ fill, instance, position, account, reservationId }) {
   }
 
   // 5. Position has protective order attached
-  if (position.quantity !== 0) {
+  if (want('protective_stop') && position.quantity !== 0) {
     const hasProtective = checkProtectiveOrder(position);
     if (!hasProtective) {
       issues.push({
@@ -116,7 +120,7 @@ function check({ fill, instance, position, account, reservationId }) {
   }
 
   // 6. Reservation released exactly once
-  if (reservationId) {
+  if (want('reservation_release') && reservationId) {
     const reservation = exposureLedger.getReservation(reservationId);
     if (reservation) {
       if (!reservation.released_at) {
@@ -171,26 +175,33 @@ function check({ fill, instance, position, account, reservationId }) {
  * @returns {boolean} True if has protective order
  */
 function checkProtectiveOrder(position) {
-  // Check for active tripwire
-  const tripwire = db.queryOne(`
-    SELECT * FROM tripwires
-    WHERE position_id = ? AND fired_at IS NULL AND disarmed_at IS NULL
-    AND type = 'price_stop'
-  `, [position.id]);
+  const accountId = position.accountId || position.account_id || null;
+  const instanceId = position.instanceId || position.instance_id;
+  const conId = position.conId || position.con_id || null;
 
-  if (tripwire) {
-    return true;
+  // An armed MIDAS-side stop tripwire (tripwire registry type 'stop')
+  if (position.id != null) {
+    const tripwire = db.queryOne(`
+      SELECT 1 FROM tripwires
+      WHERE position_id = ? AND type = 'stop' AND fired_at IS NULL AND disarmed_at IS NULL
+    `, [String(position.id)]);
+    if (tripwire) return true;
   }
 
-  // Check for active stop order
-  const stopOrder = db.queryOne(`
-    SELECT * FROM orders
-    WHERE instance_id = ? AND symbol = ?
-    AND order_type = 'STP'
-    AND status NOT IN ('filled', 'cancelled', 'rejected')
-  `, [position.instance_id, position.symbol]);
-
-  return !!stopOrder;
+  // A working broker stop, or a working exit (a position being closed is
+  // not unprotected; same rule as the watchdog).
+  const where = ['instance_id = ?', 'symbol = ?'];
+  const params = [instanceId, position.symbol];
+  if (accountId) { where.push('account_id = ?'); params.push(accountId); }
+  if (conId) { where.push('con_id = ?'); params.push(conId); }
+  const cover = db.queryOne(`
+    SELECT 1 FROM orders
+    WHERE ${where.join(' AND ')}
+      AND status IN ('pending', 'submitted', 'presubmitted', 'chasing', 'unknown')
+      AND ((COALESCE(is_protective, 0) = 1 AND order_type IN ('STP', 'STP LMT', 'TRAIL'))
+           OR COALESCE(is_exit, 0) = 1)
+  `, params);
+  return !!cover;
 }
 
 /**
