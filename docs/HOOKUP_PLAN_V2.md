@@ -236,6 +236,25 @@ Goal: the results of each strategy instance can be measured and trusted.
 
 Exit: an afternoon of Control harness cycles with attribution matching IBKR's realized P&L to the cent, and zero leaks.
 
+**H6 notes (2026-12-22, branch `hookup/h6`).** Switch: `hookup.h6` (off = strategies stats from the old fill count, no query routes (503), no rollup, no harness verification, flatten pauses without closing).
+
+| Step | Done | Tests |
+|---|---|---|
+| H6.1 | Attribution rebuilt as round trips (flat to flat per symbol, FIFO lots, flips split): the old grouping looked for `fills.side = 'entry'`, which order-manager never writes, dropped partial quantities and counted entry commission twice. Every commission cent lands in exactly one round trip. New API: `getTrades`, `buildLedger`, `getDrawdown`, `getRuleAttribution` (the `context.instance.attribution` object the `instance-drawdown` rule reads; cents, `drawdown` = current drawdown from the net equity peak, unrealized P&L not included). Strategies stats route serves it. | `test/phase-14/h6-attribution.test.js` |
+| H6.2 | Nightly `decision_log_rollup` (06:20 UTC, migration 380 seeds `scheduled_tasks`, handler in `scheduler/handlers/reporting.js`). Rollup windows are now half-open and chained (they used to overlap). Rows are marked `rolled_up_at`, not deleted (decision_log is append-only), so disk use is not bounded yet. | `test/phase-14/h6-rollup.test.js` |
+| H6.3 | `routes/strategies.js` `/api/:type/:instance/{decisions,diagnostics,trades,chain/:id}`; `/control-strategy/api/attribution` cross-checks each harness cycle (cycle verifier's recorded gross P&L and commission) against attribution. Fixed: `getTradeChain` queried a non-existent `orders.chain_id`; no-signal reasons are read from `stages.signal.reason`; `/control-strategy/api/pnl-delta` selected a non-existent `commission_final` column and failed on every call. | `test/phase-14/h6-query.test.js` |
+| H6.4 | `/controls/harness/start` starts a leak-detector session for the run; `/harness/stop` runs `harnessCli.endRunVerification` (leaks, flat, MIDAS vs IBKR positions via `SessionCloseVerifier`; read-only `reqPositions` on an existing connected adapter, else "unavailable"); result in the response, `control_actions` and a `harness_run_verified` event. Leak checks are now scoped to the run's instance and start time; new final check for stop/target orders still working. | `test/phase-14/h6-harness-verification.test.js` |
+| H6.5 | Flatten button: pause, cancel the instance's working orders, wait for IBKR, market close per position via `orderManager.submit`, wait until flat; `success:false` with the reason otherwise. | `test/phase-14/h6-close-position.test.js` |
+
+Pending / deferred:
+- **Exit check on real data: not possible yet.** The September 2026 harness history in `data/midas.db` has 0 fills; its 12 orders are all `pending`; its 40 `control_cycles` have no entry order id and a placeholder $450.00 fill price. The cent-for-cent check was done on simulated harness cycles through the real order manager instead. On the next paper harness afternoon: `GET /control-strategy/api/attribution?instanceId=harness-SPY` must show `mismatched: 0, unmatched: 0`, and each `/controls/harness/stop` must report `verification.passed: true`.
+- **instance-drawdown rule (H3)**: switch from log-only to enforcing after H3 and H6 are both merged; H3 sets `context.instance.attribution = attribution.getRuleAttribution(instanceId)`. Values are cents, so the instance's `max_drawdown` must be declared in cents. H6 does not touch `src/rules` or `rules/`.
+- **Reservation and tripwire leak checks** are in place but have nothing to see today: no code path calls `exposureLedger.reserve` (H2 wires pacer/fill-handler) and nothing writes `tripwires` (H3). Tested with rows made the way H2/H3 will. The protective-order check works now.
+- Broker check compares the instance's symbols with the account's net IBKR position: correct while the harness is alone on its paper account (H7 multi-instance needs per-instance attribution of broker positions).
+- Migration 380 must be applied to the real database before deploying (H0.5 startup check holds the trading gate otherwise).
+- Decision-log disk growth: decide whether rolled-up rows may be deleted (append-only rule) or moved to an archive file.
+- Not yet shown on the pages: the new query routes have no UI beyond the existing stats panel (JSON only).
+
 ### H7: More than one instance, and ready for live (later, 2 sessions)
 
 Only after weeks of clean paper results. Live stays off at the end of this phase.
@@ -274,7 +293,7 @@ Update this table as each phase moves.
 | H3 Exits and rules | not started | | |
 | H4 Alerts and connection visibility | not started | | |
 | H5 Data quality | not started | | |
-| H6 Attribution and Control verification | not started | | |
+| H6 Attribution and Control verification | code done 2026-12-22 (branch `hookup/h6`, not merged) | 106 / 159 (on H0) | +5 wired: logging/attribution, rollup, query, control/leak-detector, session-verification. Switch: `hookup.h6`. Migration 380. Pending: paper harness afternoon (exit check), instance-drawdown enforcing after H3 merge, leak checks meaningful after H2/H3 (see H6 notes) |
 | H7 Multi-instance, live readiness | not started | | |
 
 Target at the end of H7: 152 of 155 modules reachable (156 minus the deleted `core/system-state`). The three that stay unreachable on purpose are the script-only tools: `core/migrations`, `control/control-scenario` and `testing/chaos-injector`. If `core/durability` is retired in H1.9, the target becomes 151 of 154.
