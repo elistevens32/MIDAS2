@@ -48,11 +48,19 @@ describe('canonical harness instance ids', () => {
     assert.strictEqual(db.queryOne("SELECT 1 AS x FROM strategy_instances WHERE id = 'test-harness-SPY-paper'"), undefined);
   });
 
+  it('migration 338 removed control-random-001 and the orphan state row', () => {
+    assert.strictEqual(db.queryOne("SELECT 1 AS x FROM strategy_instances WHERE id = 'control-random-001'"), undefined);
+    assert.strictEqual(db.queryOne(
+      "SELECT 1 AS x FROM strategy_state WHERE instance_id IN ('control-random-001', 'test-harness-SPY-paper')"), undefined);
+  });
+
   it('harness-cli defaults to harness-SPY and validates explicit ids', () => {
     assert.strictEqual(harnessCli.resolveInstanceId(), 'harness-SPY');
     assert.strictEqual(harnessCli.resolveInstanceId('harness-QQQ'), 'harness-QQQ');
     assert.throws(() => harnessCli.resolveInstanceId('nope'), /not found/);
-    assert.throws(() => harnessCli.resolveInstanceId('control-random-001'), /not a test-harness/);
+    db.run(`INSERT INTO strategy_instances (id, strategy_name, category, account_id, symbols, timeframes, created_at)
+            VALUES ('other-001', 'other', 'dayTrade', 'DUR448597', '["SPY"]', '["5m"]', 1)`);
+    assert.throws(() => harnessCli.resolveInstanceId('other-001'), /not a test-harness/);
   });
 
   it('337 moves rows that referenced test-harness-SPY-paper and keeps enabled', () => {
