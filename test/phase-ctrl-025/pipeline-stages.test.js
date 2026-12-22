@@ -78,7 +78,7 @@ const REQUIRED_STAGES = [
   'submission'   // Stage 7: Order Manager
 ];
 
-const CONTROL_INSTANCE_ID = 'test-harness-SPY-paper';
+const CONTROL_INSTANCE_ID = 'harness-SPY';
 
 describe('Phase 2.5 Exit Criterion: Pipeline Stages', () => {
 
@@ -117,8 +117,8 @@ describe('Phase 2.5 Exit Criterion: Pipeline Stages', () => {
 
     it('should use Control Strategy instance_id', () => {
       // The instance_id must be the registered Control Strategy instance
-      assert.strictEqual(CONTROL_INSTANCE_ID, 'test-harness-SPY-paper',
-        'Control Strategy instance_id must be test-harness-SPY-paper');
+      assert.strictEqual(CONTROL_INSTANCE_ID, 'harness-SPY',
+        'Control Strategy instance_id must be harness-SPY');
     });
 
   });

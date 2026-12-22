@@ -29,7 +29,7 @@ const positionTracker = require('../../src/positions/tracker');
 const { MockIBGateway } = require('../mocks/mock-ib-gateway');
 
 const PAPER = 'DU0000002';
-const INSTANCE = 'test-harness-SPY-paper';
+const INSTANCE = 'harness-SPY';
 const SPY = 756733;
 
 let tmp;

@@ -71,7 +71,7 @@ async function runTests() {
   db.run(`INSERT OR IGNORE INTO strategy_instances
             (id, strategy_name, version, category, account_id, symbols, timeframes, params, enabled, promotable, circuit_state, warmup_ready, created_at)
           SELECT 'harness-SPY', strategy_name, version, category, account_id, symbols, timeframes, params, 1, 0, 'closed', 1, created_at
-          FROM strategy_instances WHERE id = 'test-harness-SPY-paper'`);
+          FROM strategy_instances WHERE id = 'harness-SPY'`);
   process.on('exit', () => { try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (e) { /* ignore */ } });
 
   // Enable test mode by setting a test time

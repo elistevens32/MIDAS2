@@ -38,7 +38,7 @@ const sessionHandlers = require('../../src/scheduler/handlers/session');
 const { MockIBGateway } = require('../mocks/mock-ib-gateway');
 
 const ACCOUNT = 'DU0000001';
-const INSTANCE = 'test-harness-SPY-paper';
+const INSTANCE = 'harness-SPY';
 const SPY = 756733;
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'midas-e2e-'));
 // Monday 2026-12-21, 10:00 New York (EST) = 15:00 UTC

@@ -111,17 +111,11 @@ async function run({ priceDollars, accountId, connectApi, timeoutMs = 20000, log
   if (!check.ok) return { code: 1, error: `paper-only guard: ${check.reasons.join('; ')}` };
   accountRegistry.invalidateCache();
 
-  // Orders reference strategy_instances (FK). Migration 304 names the harness
-  // 'test-harness-SPY-paper', but databases where 304 was applied by hand have
-  // 'harness-SPY' (Eli's data/midas.db). Use --instance, else whichever exists.
-  if (!instanceId) {
-    const inst = db.queryOne(
-      "SELECT id FROM strategy_instances WHERE id IN ('test-harness-SPY-paper', 'harness-SPY') ORDER BY id = 'test-harness-SPY-paper' DESC LIMIT 1"
-    ) || db.queryOne('SELECT id FROM strategy_instances WHERE account_id = ? ORDER BY enabled DESC, id LIMIT 1', [row.id]);
-    if (!inst) return { code: 1, error: `no strategy instance to attach the test orders to for ${row.id}; pass --instance` };
-    instanceId = inst.id;
-  } else if (!db.queryOne('SELECT id FROM strategy_instances WHERE id = ?', [instanceId])) {
-    return { code: 1, error: `strategy instance not found: ${instanceId}` };
+  // Orders reference strategy_instances (FK). Default: harness-SPY (canonical
+  // name since migration 337); --instance picks another.
+  instanceId = instanceId || 'harness-SPY';
+  if (!db.queryOne('SELECT id FROM strategy_instances WHERE id = ?', [instanceId])) {
+    return { code: 1, error: `strategy instance not found: ${instanceId} (run migrations, or pass --instance)` };
   }
   log(`Account ${row.id}, instance ${instanceId}`);
 

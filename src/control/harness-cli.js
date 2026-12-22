@@ -18,31 +18,20 @@
 const db = require('../core/db');
 const clock = require('../core/clock');
 
-const INSTANCE_ID = 'test-harness-SPY-paper';
-// Migration 304 names the SPY instance INSTANCE_ID; the real database had it
-// applied by hand as 'harness-SPY' (plus QQQ/IWM/TLT). Tried in this order.
-const DEFAULT_INSTANCE_IDS = [INSTANCE_ID, 'harness-SPY'];
+// Canonical test-harness instance ids are harness-<SYMBOL> (migration 337).
+const INSTANCE_ID = 'harness-SPY';
 
 /**
  * Which test-harness instance to act on.
  * @param {string} [instanceId] - explicit id; must be a test-harness instance
- * @returns {string}
+ * @returns {string} instanceId, or harness-SPY when none is given
  */
 function resolveInstanceId(instanceId) {
-  const database = db.getDb();
-  if (instanceId) {
-    const row = database.prepare('SELECT strategy_name FROM strategy_instances WHERE id = ?').get(instanceId);
-    if (!row) throw new Error(`instance ${instanceId} not found`);
-    if (row.strategy_name !== 'test-harness') throw new Error(`instance ${instanceId} is not a test-harness instance`);
-    return instanceId;
-  }
-  for (const id of DEFAULT_INSTANCE_IDS) {
-    if (database.prepare('SELECT 1 FROM strategy_instances WHERE id = ?').get(id)) return id;
-  }
-  const first = database.prepare(
-    "SELECT id FROM strategy_instances WHERE strategy_name = 'test-harness' ORDER BY id LIMIT 1"
-  ).get();
-  return first ? first.id : INSTANCE_ID;
+  if (!instanceId) return INSTANCE_ID;
+  const row = db.getDb().prepare('SELECT strategy_name FROM strategy_instances WHERE id = ?').get(instanceId);
+  if (!row) throw new Error(`instance ${instanceId} not found`);
+  if (row.strategy_name !== 'test-harness') throw new Error(`instance ${instanceId} is not a test-harness instance`);
+  return instanceId;
 }
 
 /** All test-harness instances (for pickers). */
