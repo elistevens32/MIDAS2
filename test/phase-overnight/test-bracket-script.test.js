@@ -33,6 +33,8 @@ function setup() {
   accountRegistry.createAccount({ id: PAPER, type: 'paper', gatewayHost: '127.0.0.1', gatewayPort: 4002,
     clientId: 91, enabled: true, displayName: 'P', accentColour: '#000' });
   accountRegistry.invalidateCache();
+  // The harness instance lives on the paper account (as in data/midas.db).
+  db.run("UPDATE strategy_instances SET account_id = ? WHERE id IN ('harness-SPY', 'test-harness-SPY-paper')", [PAPER]);
   mock = new MockIBGateway({ managedAccounts: [PAPER], startOrderId: 700, price: 590 });
 }
 
