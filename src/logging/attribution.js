@@ -44,7 +44,7 @@ function loadFills(instanceId) {
   return db.query(`
     SELECT
       f.execution_id, f.order_id, f.quantity, f.price_cents, f.commission_cents,
-      f.filled_at, f.is_entry,
+      f.filled_at, f.is_entry, f.realized_pnl_cents,
       o.action, o.instance_id,
       COALESCE(f.symbol, o.symbol) AS symbol,
       COALESCE(f.con_id, o.con_id) AS con_id,
@@ -123,6 +123,10 @@ function buildLedger(fills) {
       t.turnoverCents += price * closedQty;
       t.slippageCents += Math.round(slip * closedQty / qty);
       t.exitFillIds.push(fill.execution_id);
+      // IBKR's realizedPNL (commissionReport) on a closing execution covers
+      // its closing part, net of both commissions. NULL = not reported.
+      if (fill.realized_pnl_cents == null) t.ibkrMissing = true;
+      else t.ibkrRealizedCents += fill.realized_pnl_cents;
       t.exitQuantity += closedQty;
       t.exitNotionalCents += price * closedQty;
       if (book.lots.length === 0) {
@@ -146,7 +150,9 @@ function buildLedger(fills) {
           grossPnLCents: 0,
           commissionCents: 0,
           slippageCents: 0,
-          turnoverCents: 0
+          turnoverCents: 0,
+          ibkrRealizedCents: 0,
+          ibkrMissing: false
         };
       }
       const t = book.trade;
@@ -192,6 +198,10 @@ function finishTrade(t, exitAt) {
     // Slippage is already inside the fill prices, so it is NOT subtracted
     // again here (that would count it twice).
     netPnLCents: t.grossPnLCents - t.commissionCents,
+    // IBKR's own realized P&L for the round trip (null if any closing fill
+    // has none) and the difference from netPnLCents (0 = agree to the cent).
+    ibkrRealizedPnLCents: t.ibkrMissing ? null : t.ibkrRealizedCents,
+    ibkrDeltaCents: t.ibkrMissing ? null : (t.grossPnLCents - t.commissionCents) - t.ibkrRealizedCents,
     entryAt: t.entryAt,
     exitAt,
     turnover: t.turnoverCents
@@ -324,6 +334,8 @@ function reconcileControlCycles(instanceId, options = {}) {
       attributionGrossCents: trade ? trade.grossPnLCents : null,
       attributionCommissionCents: trade ? trade.commissionCents : null,
       attributionNetCents: trade ? trade.netPnLCents : null,
+      ibkrRealizedCents: trade ? trade.ibkrRealizedPnLCents : null,
+      ibkrDeltaCents: trade ? trade.ibkrDeltaCents : null,
       status: 'unmatched'
     };
     if (trade) {
@@ -339,6 +351,9 @@ function reconcileControlCycles(instanceId, options = {}) {
     matched: out.filter(r => r.status === 'match').length,
     mismatched: out.filter(r => r.status === 'mismatch').length,
     unmatched: out.filter(r => r.status === 'unmatched').length,
+    // vs IBKR's realizedPNL (H2.3 records it): cycles where it is known, and those off by any cent
+    ibkrChecked: out.filter(r => r.ibkrDeltaCents != null).length,
+    ibkrMismatched: out.filter(r => r.ibkrDeltaCents != null && r.ibkrDeltaCents !== 0).length,
     cycles: out
   };
 }

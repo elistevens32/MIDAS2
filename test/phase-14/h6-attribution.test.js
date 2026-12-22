@@ -93,6 +93,20 @@ describe('H6.1 attribution from recorded fills', () => {
       commOf([closeLong.entryFillId]) + flipComm + commOf([closeShort.exitFillId]));
   });
 
+  it('cross-check against IBKR realizedPNL on the closing fills (H2.3 records it)', () => {
+    const t0 = attribution.getTrades(fx.INSTANCE)[0];
+    assert.strictEqual(t0.ibkrRealizedPnLCents, null, 'not reported: no check');
+    // IBKR reports the round trip's net on its closing execution
+    db.run('UPDATE fills SET realized_pnl_cents = ? WHERE execution_id = ?', [t0.netPnLCents, t0.exitFillId]);
+    let t = attribution.getTrades(fx.INSTANCE)[0];
+    assert.strictEqual(t.ibkrRealizedPnLCents, t0.netPnLCents);
+    assert.strictEqual(t.ibkrDeltaCents, 0);
+    db.run('UPDATE fills SET realized_pnl_cents = ? WHERE execution_id = ?', [t0.netPnLCents - 1, t0.exitFillId]);
+    t = attribution.getTrades(fx.INSTANCE)[0];
+    assert.strictEqual(t.ibkrDeltaCents, 1, 'a one-cent difference is reported');
+    db.run('UPDATE fills SET realized_pnl_cents = NULL WHERE execution_id = ?', [t0.exitFillId]);
+  });
+
   it('realized gross equals what the position tracker booked', () => {
     const booked = db.queryOne(
       'SELECT SUM(realized_pnl_cents) AS r FROM positions WHERE instance_id = ?', [fx.INSTANCE]).r;
