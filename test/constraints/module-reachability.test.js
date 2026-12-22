@@ -59,6 +59,7 @@ const WIRED = [
   'core/event-log',
   'core/hookup', // H0.2: hookup.<phase> switches
   'core/migration-check', // H0.5: startup schema check
+  'core/system-kv', // H0.6: system_state key/value helper
   'core/logger',
   'core/resource-registry',
   'core/state-store',
@@ -132,7 +133,9 @@ const WIRED = [
 ];
 
 // Deleted on purpose; must not come back.
-const RETIRED = [];
+const RETIRED = [
+  'core/system-state', // H0.6: superseded by safety/trading-modes + triage/enforcer
+];
 
 // Script-only on purpose; must stay unreachable from the app.
 const SCRIPT_ONLY = [

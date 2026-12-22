@@ -22,7 +22,7 @@ const recurringTasks = require('../scheduler/recurring-tasks');
 const { createIBKRProvider } = require('../broker/ibkr-session-provider');
 const handlers = require('../scheduler/handlers');
 const sessionHandlers = require('../scheduler/handlers/session');
-const db = require('../core/db');
+const systemKv = require('../core/system-kv');
 const clock = require('../core/clock');
 const eventLog = require('../core/event-log');
 const EventEmitter = require('events');
@@ -47,19 +47,16 @@ function initPhaseTracking(currentPhase) {
   const now = clock.now();
 
   // Load last persisted phase
-  const persisted = db.queryOne(
-    'SELECT value, updated_at FROM system_state WHERE key = ?',
-    ['last_phase']
-  );
+  const persisted = systemKv.getEntry('last_phase');
 
   let persistedData = null;
   let missedTransition = false;
 
   if (persisted) {
-    try {
-      persistedData = JSON.parse(persisted.value);
+    if (persisted.value && typeof persisted.value === 'object') {
+      persistedData = persisted.value;
       missedTransition = persistedData.phase !== currentPhase.phase;
-    } catch (e) {
+    } else {
       console.warn('[BELL] Could not parse persisted phase, starting fresh');
     }
   }
@@ -140,16 +137,13 @@ function emitPhaseIfChanged(currentPhase) {
 }
 
 /**
- * Persist current phase to system_state for restart detection.
+ * Persist current phase (system_state 'last_phase') for restart detection.
  *
  * @param {string} phase - Current phase name
  * @param {number} timestamp - UTC timestamp
  */
 function persistPhase(phase, timestamp) {
-  db.run(`
-    INSERT OR REPLACE INTO system_state (key, value, updated_at)
-    VALUES (?, ?, ?)
-  `, ['last_phase', JSON.stringify({ phase }), timestamp]);
+  systemKv.set('last_phase', { phase }, timestamp);
 }
 
 /**

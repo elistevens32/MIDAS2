@@ -11,8 +11,14 @@
  */
 
 const clock = require('../../core/clock');
-const db = require('../../core/db');
 const eventLog = require('../../core/event-log');
+const systemKv = require('../../core/system-kv');
+
+/** True when the system_state 'connection_status' record says connected/ready. */
+function isConnectionStatusUp() {
+  const state = systemKv.get('connection_status');
+  return !!state && (state.status === 'connected' || state.status === 'ready');
+}
 
 /**
  * Heartbeat - proves scheduler is firing.
@@ -40,20 +46,11 @@ async function heartbeat(context) {
 async function connectionHealth(context) {
   const { timestamp } = context;
 
-  // Query system_state for connection status
-  const state = db.queryOne(
-    'SELECT value FROM system_state WHERE key = ?',
-    ['connection_status']
-  );
-
+  // Connection status record (system_state 'connection_status').
+  const state = systemKv.get('connection_status');
   let status = 'unknown';
-  if (state) {
-    try {
-      const parsed = JSON.parse(state.value);
-      status = parsed.status || 'unknown';
-    } catch (e) {
-      status = 'parse_error';
-    }
+  if (state !== null) {
+    status = (state && typeof state === 'object') ? (state.status || 'unknown') : 'parse_error';
   }
 
   // Log health check
@@ -103,20 +100,7 @@ async function gatewayRestartVerify(context) {
   const { timestamp } = context;
 
   // Query connection status
-  const state = db.queryOne(
-    'SELECT value FROM system_state WHERE key = ?',
-    ['connection_status']
-  );
-
-  let connected = false;
-  if (state) {
-    try {
-      const parsed = JSON.parse(state.value);
-      connected = parsed.status === 'connected' || parsed.status === 'ready';
-    } catch (e) {
-      connected = false;
-    }
-  }
+  const connected = isConnectionStatusUp();
 
   if (!connected) {
     console.error('[GATEWAY] Did not return from daily restart!');
@@ -163,14 +147,7 @@ async function coldRestartPending(context) {
   // });
 
   // Update system state for Health Dashboard
-  db.run(`
-    INSERT OR REPLACE INTO system_state (key, value, updated_at)
-    VALUES (?, ?, ?)
-  `, [
-    'pending_cold_restart',
-    JSON.stringify({ pending: true, alertedAt: timestamp }),
-    timestamp
-  ]);
+  systemKv.set('pending_cold_restart', { pending: true, alertedAt: timestamp }, timestamp);
 }
 
 /**
@@ -190,18 +167,11 @@ async function credentialWindow(context) {
   });
 
   // Update system state
-  db.run(`
-    INSERT OR REPLACE INTO system_state (key, value, updated_at)
-    VALUES (?, ?, ?)
-  `, [
-    'credential_window',
-    JSON.stringify({
+  systemKv.set('credential_window', {
       active: true,
       startedAt: timestamp,
       expectedEnd: timestamp + (2 * 60 * 60 * 1000)
-    }),
-    timestamp
-  ]);
+    }, timestamp);
 
   // Future: raise informational mode cause
   // tradingModes.raiseCause({
@@ -226,30 +196,10 @@ async function credentialWindowEnd(context) {
   console.log('[CREDENTIAL] Maintenance window ending - verifying connection');
 
   // Query connection status
-  const state = db.queryOne(
-    'SELECT value FROM system_state WHERE key = ?',
-    ['connection_status']
-  );
-
-  let connected = false;
-  if (state) {
-    try {
-      const parsed = JSON.parse(state.value);
-      connected = parsed.status === 'connected' || parsed.status === 'ready';
-    } catch (e) {
-      connected = false;
-    }
-  }
+  const connected = isConnectionStatusUp();
 
   // Clear window state
-  db.run(`
-    INSERT OR REPLACE INTO system_state (key, value, updated_at)
-    VALUES (?, ?, ?)
-  `, [
-    'credential_window',
-    JSON.stringify({ active: false, endedAt: timestamp, connected }),
-    timestamp
-  ]);
+  systemKv.set('credential_window', { active: false, endedAt: timestamp, connected }, timestamp);
 
   if (!connected) {
     console.error('[CREDENTIAL] Gateway NOT connected after maintenance window!');

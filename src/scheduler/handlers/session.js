@@ -27,6 +27,7 @@
 const clock = require('../../core/clock');
 const db = require('../../core/db');
 const eventLog = require('../../core/event-log');
+const systemKv = require('../../core/system-kv');
 const subscriptionManager = require('../../data/subscription-manager');
 const { wireMarketDataHandlers, isWired } = require('../../startup/wire-event-handlers');
 const sessionRunnerRegistry = require('../../trading/session-runner-registry');
@@ -66,14 +67,7 @@ async function sessionOpen(context) {
   });
 
   // Update system state
-  db.run(`
-    INSERT OR REPLACE INTO system_state (key, value, updated_at)
-    VALUES (?, ?, ?)
-  `, [
-    'session_status',
-    JSON.stringify({ status: 'open', openedAt: timestamp }),
-    timestamp
-  ]);
+  systemKv.set('session_status', { status: 'open', openedAt: timestamp }, timestamp);
 
   // Get enabled accounts
   const accounts = db.query('SELECT id FROM accounts WHERE enabled = 1 AND id != ?', ['MIGRATION_PLACEHOLDER']);
@@ -350,14 +344,7 @@ async function sessionClose(context) {
   });
 
   // Update system state
-  db.run(`
-    INSERT OR REPLACE INTO system_state (key, value, updated_at)
-    VALUES (?, ?, ?)
-  `, [
-    'session_status',
-    JSON.stringify({ status: 'closed', closedAt: timestamp }),
-    timestamp
-  ]);
+  systemKv.set('session_status', { status: 'closed', closedAt: timestamp }, timestamp);
 
   // ═══════════════════════════════════════════════════════════════════════════
   // Phase 4: Stop session runners
@@ -409,18 +396,8 @@ async function preopenCheck(context) {
   };
 
   // Check connection status
-  const connState = db.queryOne(
-    'SELECT value FROM system_state WHERE key = ?',
-    ['connection_status']
-  );
-  if (connState) {
-    try {
-      const parsed = JSON.parse(connState.value);
-      checks.connectionReady = parsed.status === 'connected' || parsed.status === 'ready';
-    } catch (e) {
-      // Leave as false
-    }
-  }
+  const connState = systemKv.get('connection_status');
+  checks.connectionReady = !!connState && (connState.status === 'connected' || connState.status === 'ready');
 
   // Check if any accounts are enabled
   const accounts = db.query('SELECT COUNT(*) as count FROM accounts WHERE enabled = 1');
@@ -443,14 +420,7 @@ async function preopenCheck(context) {
   });
 
   // Update system state
-  db.run(`
-    INSERT OR REPLACE INTO system_state (key, value, updated_at)
-    VALUES (?, ?, ?)
-  `, [
-    'preopen_check',
-    JSON.stringify({ ...checks, ready }),
-    timestamp
-  ]);
+  systemKv.set('preopen_check', { ...checks, ready }, timestamp);
 
   if (!ready) {
     console.warn('[PREOPEN] System is NOT ready for market open');
@@ -475,14 +445,7 @@ async function sessionCloseWarning(context) {
   });
 
   // Update system state
-  db.run(`
-    INSERT OR REPLACE INTO system_state (key, value, updated_at)
-    VALUES (?, ?, ?)
-  `, [
-    'session_close_warning',
-    JSON.stringify({ warned: true, warnedAt: timestamp }),
-    timestamp
-  ]);
+  systemKv.set('session_close_warning', { warned: true, warnedAt: timestamp }, timestamp);
 
   // Future: notify session runners to begin wind-down
   // Future: stop new entries, allow only exits
