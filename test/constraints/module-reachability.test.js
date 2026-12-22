@@ -31,6 +31,7 @@ const WIRED = [
   'broker/account-state',
   'broker/account-summary',
   'broker/adapter-registry',
+  'broker/connection-alerts', // H4.2
   'broker/connection-manager',
   'broker/connection-supervisor',
   'broker/connectivity-events', // H0.2
@@ -45,6 +46,7 @@ const WIRED = [
   'broker/no-trade-guard',
   'broker/order-gateway',
   'broker/paper-guard',
+  'broker/restart-window', // H4.6
   'broker/test-adapter',
   'control/control-random',
   'control/cycle-verifier',
@@ -67,10 +69,15 @@ const WIRED = [
   'data/bar-store',
   'data/subscription-manager',
   'logging/decision-log',
+  'notifications/alert-policy', // H4.2
+  'notifications/commands', // H4.3
   'notifications/channel',
   'notifications/dedup',
+  'notifications/healthchecks', // H4.4
+  'notifications/index', // H4.1
   'notifications/outbox',
   'notifications/router',
+  'notifications/settings', // H4.1
   'notifications/telegram',
   'orders/bracket-validator',
   'orders/intent-translator',
@@ -116,6 +123,7 @@ const WIRED = [
   'scheduler/recurring-tasks',
   'scheduler/task-config', // loads config/scheduled-tasks.yaml
   'startup/orchestrator',
+  'startup/h4-wiring', // H4
   'startup/pipeline-factory',
   'startup/start-scheduler',
   'startup/wire-event-handlers',

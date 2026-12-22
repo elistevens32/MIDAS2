@@ -16,7 +16,7 @@
  */
 
 const clock = require('../core/clock');
-const db = require('../core/db');
+const systemKv = require('../core/system-kv');
 const restartWindow = require('./restart-window');
 const { AlertPolicy } = require('../notifications/alert-policy');
 
@@ -63,8 +63,7 @@ function writeConnectionStatus() {
   const status = anyReady ? 'ready' : (accountState.size ? 'disconnected' : 'unknown');
   try {
     const now = clock.now();
-    db.run('INSERT OR REPLACE INTO system_state (key, value, updated_at) VALUES (?, ?, ?)',
-      ['connection_status', JSON.stringify({ status, accounts, updatedAt: now }), now]);
+    systemKv.set('connection_status', { status, accounts, updatedAt: now }, now);
   } catch (err) {
     // database not available (tests without db): status stays in memory
   }
