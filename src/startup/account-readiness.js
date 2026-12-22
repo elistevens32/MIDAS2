@@ -263,6 +263,13 @@ async function prepareAccount(accountId, ib, { trigger = 'startup', timeoutMs } 
   if (isOn('crash_recovery')) {
     recovery = await recoverAccount(accountId, ib, { trigger, timeoutMs });
   }
+  // Modifications in flight when MIDAS stopped or the connection dropped
+  // (Hookup H2.8): alert and close them; IBKR's openOrder replay and
+  // reconciliation tell what the orders really are.
+  let modifications = null;
+  if (freshConnection && hookup.isEnabled('h2') && hookup.isEnabled('h2_modifications')) {
+    modifications = require('../orders/replace-tracker').checkUnresolvedOnStartup({ accountId, resolve: true }).length;
+  }
   const reconciliation = await startupReconciliation.reconcileAccount(accountId, ib, { trigger, timeoutMs });
   const protection = isOn('protective_check') ? verifyProtection(accountId) : null;
   const passed = (!recovery || recovery.ok) && reconciliation.ok;
@@ -276,7 +283,7 @@ async function prepareAccount(accountId, ib, { trigger = 'startup', timeoutMs } 
       closeGate(accountId, `${trigger}: ${why}; retried by the next scheduled reconciliation or reconnect`);
     }
   }
-  return { accountId, trigger, passed, recovery, reconciliation, protection, gate: getGate(accountId) };
+  return { accountId, trigger, passed, recovery, modifications, reconciliation, protection, gate: getGate(accountId) };
 }
 
 /**

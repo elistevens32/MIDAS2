@@ -23,6 +23,7 @@ const DEFAULT_CONFIG = {
 };
 
 let config = { ...DEFAULT_CONFIG };
+let modSeq = 0;
 
 /**
  * Configure the tracker.
@@ -43,6 +44,7 @@ function requestModification(params) {
   const {
     clientOrderId,
     newLimitPriceCents,
+    newStopPriceCents,
     newQuantity,
     reason
   } = params;
@@ -65,17 +67,18 @@ function requestModification(params) {
   }
 
   // Create modification record
-  const modificationId = `mod-${clientOrderId}-${now}`;
+  const modificationId = `mod-${clientOrderId}-${now}-${++modSeq}`;
 
   db.run(`
     INSERT INTO order_modifications (
-      id, order_id, requested_limit_cents, requested_quantity,
+      id, order_id, requested_limit_cents, requested_stop_cents, requested_quantity,
       reason, requested_at, timeout_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `, [
     modificationId,
     clientOrderId,
     newLimitPriceCents || null,
+    newStopPriceCents || null,
     newQuantity || null,
     reason,
     now,
@@ -102,6 +105,7 @@ function requestModification(params) {
       modificationId,
       clientOrderId,
       newLimitPriceCents,
+      newStopPriceCents,
       newQuantity,
       reason
     }),
@@ -126,6 +130,7 @@ function confirmModification(params) {
   const {
     clientOrderId,
     confirmedLimitPriceCents,
+    confirmedStopPriceCents,
     confirmedQuantity
   } = params;
 
@@ -147,8 +152,10 @@ function confirmModification(params) {
   const requestedPrice = inFlight.requested_limit_cents;
   const requestedQty = inFlight.requested_quantity;
 
-  const priceMatches = !requestedPrice ||
-    Math.abs(requestedPrice - confirmedLimitPriceCents) < 1;
+  const requestedStop = inFlight.requested_stop_cents;
+  const priceMatches = (!requestedPrice ||
+    Math.abs(requestedPrice - confirmedLimitPriceCents) < 1) &&
+    (!requestedStop || Math.abs(requestedStop - confirmedStopPriceCents) < 1);
   const qtyMatches = !requestedQty || requestedQty === confirmedQuantity;
 
   if (!priceMatches || !qtyMatches) {
@@ -164,12 +171,14 @@ function confirmModification(params) {
     UPDATE order_modifications
     SET confirmed_at = ?,
         confirmed_limit_cents = ?,
+        confirmed_stop_cents = ?,
         confirmed_quantity = ?,
         values_match = ?
     WHERE id = ?
   `, [
     now,
     confirmedLimitPriceCents || null,
+    confirmedStopPriceCents || null,
     confirmedQuantity || null,
     priceMatches && qtyMatches ? 1 : 0,
     inFlight.id
@@ -181,10 +190,11 @@ function confirmModification(params) {
     SET pending_replace_at = NULL,
         pending_replace_id = NULL,
         limit_price_cents = COALESCE(?, limit_price_cents),
+        stop_price_cents = COALESCE(?, stop_price_cents),
         quantity = COALESCE(?, quantity),
         last_updated = ?
     WHERE client_order_id = ?
-  `, [confirmedLimitPriceCents, confirmedQuantity, now, clientOrderId]);
+  `, [confirmedLimitPriceCents ?? null, confirmedStopPriceCents ?? null, confirmedQuantity ?? null, now, clientOrderId]);
 
   // Log confirmation
   db.run(`
@@ -197,8 +207,8 @@ function confirmModification(params) {
       modificationId: inFlight.id,
       clientOrderId,
       valuesMatch: priceMatches && qtyMatches,
-      requested: { price: requestedPrice, quantity: requestedQty },
-      confirmed: { price: confirmedLimitPriceCents, quantity: confirmedQuantity }
+      requested: { price: requestedPrice, stop: requestedStop, quantity: requestedQty },
+      confirmed: { price: confirmedLimitPriceCents, stop: confirmedStopPriceCents, quantity: confirmedQuantity }
     }),
     now
   ]);
@@ -317,20 +327,55 @@ function checkTimeouts() {
 }
 
 /**
+ * IBKR refused a modification (error while it was in flight). The order keeps
+ * working with its previous values; the modification is closed and alerted.
+ * (Hookup H2.8)
+ */
+function failModification(clientOrderId, reason) {
+  const now = clock.now();
+  const inFlight = getInFlightModification(clientOrderId);
+  if (!inFlight) return { failed: false, reason: 'no_pending_modification' };
+  db.run(`
+    UPDATE order_modifications
+    SET superseded_at = ?, superseded_by = 'rejected', failed_reason = ?
+    WHERE id = ?
+  `, [now, reason, inFlight.id]);
+  db.run(`
+    UPDATE orders SET pending_replace_at = NULL, pending_replace_id = NULL, last_updated = ?
+    WHERE client_order_id = ?
+  `, [now, clientOrderId]);
+  db.run(`
+    INSERT INTO events (type, source, detail, created_at) VALUES (?, ?, ?, ?)
+  `, ['modification_rejected', 'replace-tracker',
+    JSON.stringify({ modificationId: inFlight.id, clientOrderId, reason }), now]);
+  db.run(`
+    INSERT INTO outbox (channel, severity, message, alert_key, created_at) VALUES (?, ?, ?, ?, ?)
+  `, ['telegram', 'warning', `Modification refused by IBKR: ${clientOrderId} - ${reason}`,
+    `modification_rejected:${inFlight.id}`, now]);
+  return { failed: true, modificationId: inFlight.id };
+}
+
+/**
  * Check for unresolved modifications on startup and raise alerts.
  *
  * @returns {Array} Unresolved modifications
  */
-function checkUnresolvedOnStartup() {
+function checkUnresolvedOnStartup({ accountId = null, resolve = false } = {}) {
   const now = clock.now();
 
   // Find modifications that were pending when system stopped
-  const unresolved = db.query(`
-    SELECT * FROM order_modifications
-    WHERE confirmed_at IS NULL
-    AND superseded_at IS NULL
-    AND timed_out_at IS NULL
-  `);
+  const unresolved = accountId
+    ? db.query(`
+      SELECT m.* FROM order_modifications m JOIN orders o ON o.client_order_id = m.order_id
+      WHERE m.confirmed_at IS NULL AND m.superseded_at IS NULL AND m.timed_out_at IS NULL
+        AND o.account_id = ?
+    `, [accountId])
+    : db.query(`
+      SELECT * FROM order_modifications
+      WHERE confirmed_at IS NULL
+      AND superseded_at IS NULL
+      AND timed_out_at IS NULL
+    `);
 
   for (const mod of unresolved) {
     // Raise alert
@@ -344,6 +389,13 @@ function checkUnresolvedOnStartup() {
       `unresolved_modification:${mod.id}`,
       now
     ]);
+    // resolve: close it so the order is not blocked forever; the order's
+    // real values come from IBKR (reconciliation after recovery).
+    if (resolve) {
+      db.run('UPDATE order_modifications SET timed_out_at = ? WHERE id = ?', [now, mod.id]);
+      db.run(`UPDATE orders SET pending_replace_at = NULL, pending_replace_id = NULL, last_updated = ?
+              WHERE client_order_id = ?`, [now, mod.order_id]);
+    }
   }
 
   return unresolved;
@@ -448,6 +500,7 @@ function reset() {
 }
 
 module.exports = {
+  failModification,
   // Configuration
   configure,
   reset,

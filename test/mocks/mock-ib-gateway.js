@@ -248,10 +248,25 @@ class MockIBGateway extends EventEmitter {
     // the fills and status, takes the new quantity/prices).
     const existing = this.orders.get(orderId);
     if (existing && existing.transmitted && isWorking(existing)) {
-      existing.order = { ...existing.order, ...order, parentId: existing.order.parentId };
       this.modifications = (this.modifications || 0) + 1;
-      this.emit('openOrder', orderId, existing.contract, existing.order, { status: existing.status });
-      this._status(existing);
+      if (this.rejectNextModify) {
+        const { code, message } = this.rejectNextModify;
+        this.rejectNextModify = null;
+        this.emit('error', new Error(message), code, orderId);
+        return;
+      }
+      const apply = () => {
+        if (!isWorking(existing)) return; // filled or cancelled meanwhile
+        existing.order = { ...existing.order, ...order, parentId: existing.order.parentId };
+        this.emit('openOrder', orderId, existing.contract, existing.order, { status: existing.status });
+        this._status(existing);
+      };
+      if (this.holdModifications) {
+        this.heldModifications = this.heldModifications || [];
+        this.heldModifications.push(apply);
+      } else {
+        apply();
+      }
       return;
     }
 
@@ -292,6 +307,15 @@ class MockIBGateway extends EventEmitter {
     // IBKR accepts the whole group, then works the parent
     for (const id of group) this._accept(this.orders.get(id));
     for (const id of group) this._work(this.orders.get(id));
+  }
+
+  /** Apply (and confirm) the modifications held by holdModifications, in order. */
+  releaseModifications({ keepHolding = false } = {}) {
+    const held = this.heldModifications || [];
+    this.heldModifications = [];
+    if (!keepHolding) this.holdModifications = false;
+    for (const apply of held) apply();
+    return held.length;
   }
 
   /** Answer every group held by holdAcks. */

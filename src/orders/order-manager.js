@@ -45,6 +45,7 @@ const fillHandler = require('./fill-handler');
 const postTrade = require('../risk/post-trade');
 const routingAssertion = require('./routing-assertion');
 const inactiveClassifier = require('./inactive-classifier');
+const replaceTracker = require('./replace-tracker');
 
 // IBKR status -> orders.status (CHECK constraint values)
 const STATUS_MAP = Object.freeze({
@@ -772,10 +773,11 @@ function handleOpenOrder(accountId, e) {
     logEvent('open_order_unmatched', { accountId, brokerOrderId: e.orderId, orderRef: orderRef || null });
     return { matched: false };
   }
+  const confirmed = confirmFromOpenOrder(accountId, order, e.order);
   if (e.orderState && e.orderState.status) {
     handleOrderStatus(accountId, { orderId: order.broker_order_id ?? e.orderId, status: e.orderState.status });
   }
-  return { matched: true, clientOrderId: order.client_order_id };
+  return { matched: true, clientOrderId: order.client_order_id, modificationConfirmed: !!(confirmed && confirmed.success) };
 }
 
 /**
@@ -884,6 +886,13 @@ function handleExecDetails(accountId, e) {
     }
   }
 
+  // A fill while a modification is in flight supersedes it (H2.8).
+  if (modificationsOn() && order.pending_replace_id) {
+    replaceTracker.reconcileFillDuringModification(order.client_order_id, {
+      execId: x.execId, shares, priceCents, filledQuantity: result.filled
+    });
+  }
+
   // Partial fills (Hookup H2.3): protective children cover exactly what is filled.
   if (!order.is_protective && !order.is_exit && fillsOn()) {
     resizeProtection(accountId, order, result.filled);
@@ -952,25 +961,118 @@ function resizeProtection(accountId, entry, cumQty) {
     console.error(`[OrderManager] protective resize failed for ${entry.client_order_id}: ${err.message}`);
     return [];
   }
-  if (adjusted.length === 0) return [];
-  const gw = gatewayProvider(accountId);
   for (const child of adjusted) {
     if (child.broker_order_id == null) continue; // not sent yet: goes out with the new quantity
-    try {
-      if (!gw) throw new Error('no order gateway for account');
-      gw.modifyOrder(rowToOrder(child), { parentBrokerOrderId: entry.broker_order_id });
-    } catch (err) {
-      logEvent('protective_resize_failed', {
+    const r = modifyWorkingOrder(child.client_order_id, { quantity: child.quantity }, 'partial_fill_resize',
+      { alreadyRecorded: true });
+    if (!r.success) {
+      // modification_in_flight: re-run when that one is confirmed (handleOpenOrder).
+      logEvent(r.reason === 'modification_in_flight' ? 'protective_resize_deferred' : 'protective_resize_failed', {
         accountId,
         entryOrderId: entry.client_order_id,
         clientOrderId: child.client_order_id,
         quantity: child.quantity,
-        error: err.message
+        reason: r.reason,
+        error: r.error || null
       });
     }
   }
   return adjusted;
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Modifications (Hookup H2.8): one in flight per order (orders/replace-tracker).
+// The orders row keeps the values IBKR confirmed; the request is in
+// order_modifications until IBKR's openOrder confirms it, an error refuses
+// it, a fill supersedes it or it times out. Switch hookup.h2_modifications
+// off = send and write the new values at once (H2.3 behaviour).
+// ═══════════════════════════════════════════════════════════════════════════
+
+function modificationsOn() {
+  return hookup.isEnabled('h2') && hookup.isEnabled('h2_modifications');
+}
+
+/**
+ * Change quantity / limit price / stop price of a working order at IBKR.
+ *
+ * @param {string} clientOrderId
+ * @param {{quantity?: number, limitPriceCents?: number, stopPriceCents?: number}} changes
+ * @param {string} reason
+ * @param {Object} [opts]
+ * @param {boolean} [opts.alreadyRecorded] - the caller already wrote the new
+ *   value to the row (fill-handler resize); send it as requested anyway
+ * @returns {{success: boolean, reason?: string, modificationId?: string}}
+ */
+function modifyWorkingOrder(clientOrderId, changes = {}, reason = 'modify', opts = {}) {
+  const row = getOrder(clientOrderId);
+  if (!row) return { success: false, reason: 'order_not_found' };
+  if (!WORKING_STATUSES.includes(row.status)) return { success: false, reason: 'not_working', status: row.status };
+  if (row.broker_order_id == null) return { success: false, reason: 'not_sent' };
+
+  const target = {
+    ...rowToOrder(row),
+    quantity: changes.quantity != null ? changes.quantity : row.quantity,
+    limitPriceCents: changes.limitPriceCents != null ? changes.limitPriceCents : row.limit_price_cents,
+    stopPriceCents: changes.stopPriceCents != null ? changes.stopPriceCents : row.stop_price_cents
+  };
+
+  let modificationId = null;
+  if (modificationsOn()) {
+    const r = replaceTracker.requestModification({
+      clientOrderId,
+      newQuantity: changes.quantity,
+      newLimitPriceCents: changes.limitPriceCents,
+      newStopPriceCents: changes.stopPriceCents,
+      reason
+    });
+    if (!r.success) return { success: false, reason: r.reason };
+    modificationId = r.modificationId;
+  }
+
+  const parent = row.parent_id ? getOrder(row.parent_id) : null;
+  const gw = gatewayProvider(row.account_id);
+  try {
+    if (!gw) throw new Error('no order gateway for account');
+    gw.modifyOrder(target, { parentBrokerOrderId: parent ? parent.broker_order_id : undefined });
+  } catch (err) {
+    if (modificationId) replaceTracker.failModification(clientOrderId, `not sent: ${err.message}`);
+    return { success: false, reason: 'send_failed', error: err.message };
+  }
+
+  if (!modificationsOn() && !opts.alreadyRecorded) {
+    db.run(`UPDATE orders SET quantity = ?, limit_price_cents = ?, stop_price_cents = ?, last_updated = ? WHERE id = ?`,
+      [target.quantity, target.limitPriceCents, target.stopPriceCents, clock.now(), row.id]);
+  }
+  return { success: true, modificationId };
+}
+
+/** IBKR price (dollars) -> cents, or null for IBKR's 0 / Double.MAX "unset". */
+function ibPriceCents(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0 || n >= 1e9) return null;
+  return Math.round(n * 100);
+}
+
+/** openOrder after a modification: confirm it; then re-run a deferred resize. */
+function confirmFromOpenOrder(accountId, order, ibOrder) {
+  if (!modificationsOn() || !order.pending_replace_id || !ibOrder) return null;
+  const type = order.order_type;
+  const r = replaceTracker.confirmModification({
+    clientOrderId: order.client_order_id,
+    confirmedQuantity: ibOrder.totalQuantity != null ? Number(ibOrder.totalQuantity) : null,
+    confirmedLimitPriceCents: (type === 'LMT' || type === 'STP LMT') ? ibPriceCents(ibOrder.lmtPrice) : null,
+    confirmedStopPriceCents: (type === 'STP' || type === 'STP LMT') ? ibPriceCents(ibOrder.auxPrice) : null
+  });
+  // A protective child confirmed: if its entry filled further meanwhile, resize again.
+  if (r.success && order.is_protective && order.parent_id) {
+    const entry = getOrder(order.parent_id);
+    if (entry && (entry.filled_quantity || 0) > 0 && fillsOn()) {
+      resizeProtection(accountId, entry, entry.filled_quantity);
+    }
+  }
+  return r;
+}
+
 
 function postTradeOn() {
   return hookup.isEnabled('h2') && hookup.isEnabled('h2_post_trade');
@@ -1069,6 +1171,15 @@ function handleOrderError(accountId, e) {
   if (ORDER_WARNING_CODES.has(code)) {
     logEvent('order_warning', { accountId, clientOrderId: order.client_order_id, code, message });
     return { matched: true, warning: true };
+  }
+
+  // An error while a modification is in flight refuses the modification,
+  // not the order: it keeps working with its previous values (H2.8).
+  if (modificationsOn() && order.pending_replace_id && !ORDER_CANCELLED_CODES.has(code)
+      && !TERMINAL_STATUSES.includes(order.status)) {
+    replaceTracker.failModification(order.client_order_id, `IBKR ${code}: ${message}`);
+    logEvent('modification_refused_by_ibkr', { accountId, clientOrderId: order.client_order_id, code, message });
+    return { matched: true, modificationRejected: true, status: order.status };
   }
 
   const now = clock.now();
@@ -1340,6 +1451,8 @@ function logEvent(type, detail) {
 module.exports = {
   STATUS_MAP,
   setStatus,
+  modifyWorkingOrder,
+  lastPriceCents,
   WORKING_STATUSES,
   setGatewayProvider,
   setIBKRClient,

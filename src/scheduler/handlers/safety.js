@@ -14,6 +14,11 @@ let secondPass = null;
 async function watchdogCheck(context = {}) {
   const watchdogWiring = require('../../safety/watchdog-wiring');
   const result = await watchdogWiring.runOnce();
+  // Modifications IBKR never confirmed (Hookup H2.8): alert, unblock the order.
+  const hookup = require('../../core/hookup');
+  if (hookup.isEnabled('h2') && hookup.isEnabled('h2_modifications')) {
+    result.modificationTimeouts = require('../../orders/replace-tracker').checkTimeouts().length;
+  }
   if (!result.skipped && context.repeat !== false) {
     if (secondPass) clearTimeout(secondPass);
     secondPass = setTimeout(() => {
