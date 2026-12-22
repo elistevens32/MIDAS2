@@ -47,6 +47,7 @@ hookup:
   # H1: safe when unattended. h1: false switches off every h1_* step.
   h1: true
   h1_crash_recovery: true      # H1.1 crash recovery before reconciliation
+  h1_shutdown: true            # H1.2 graceful shutdown on SIGTERM/SIGINT
 
 strategyState:
   # Maximum size of strategy state JSON (bytes) - 64KB limit enforced in code

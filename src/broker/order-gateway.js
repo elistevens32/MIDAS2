@@ -27,6 +27,54 @@ const accountRegistry = require('../core/account-registry');
 
 const gateways = new Map(); // accountId -> OrderGateway
 
+// Entry blockers (Hookup Plan H1.2, H1.10): named checks that can refuse NEW
+// positions while still letting exits, stop/target children of an allowed
+// entry, and cancels through (Standing Constraint 18: exits never blocked).
+// Each blocker: (accountId, order) -> reason string | null.
+const entryBlockers = new Map();
+
+class EntryBlockedError extends Error {
+  constructor(message, blocker) {
+    super(message);
+    this.name = 'EntryBlockedError';
+    this.code = 'ENTRY_BLOCKED';
+    this.blocker = blocker;
+  }
+}
+
+/** An order that opens or adds to a position (not an exit, not protective). */
+function isEntryOrder(o) {
+  if (!o) return false;
+  if (o.isExit || o.isProtective) return false;
+  return true;
+}
+
+function addEntryBlocker(name, fn) {
+  if (typeof fn !== 'function') throw new Error('addEntryBlocker: fn must be a function');
+  entryBlockers.set(name, fn);
+}
+
+function removeEntryBlocker(name) {
+  entryBlockers.delete(name);
+}
+
+/**
+ * Why an entry would be refused on this account right now (null = allowed).
+ * @returns {{blocker: string, reason: string}|null}
+ */
+function entryBlockReason(accountId, order = {}) {
+  for (const [name, fn] of entryBlockers) {
+    let reason = null;
+    try {
+      reason = fn(accountId, order);
+    } catch (err) {
+      reason = `entry check '${name}' failed: ${err.message}`;
+    }
+    if (reason) return { blocker: name, reason };
+  }
+  return null;
+}
+
 class OrderGateway {
   /**
    * @param {Object} options
@@ -109,6 +157,13 @@ class OrderGateway {
       throw new paperGuard.PaperGuardError(
         'Paper-only guard blocked placeOrder: IBKR has not confirmed the account on this connection'
       );
+    }
+    // Gate 3: entry blockers (shutdown, startup gate). Exits pass.
+    if (isEntryOrder(order)) {
+      const blocked = entryBlockReason(this.accountId, order);
+      if (blocked) {
+        throw new EntryBlockedError(`Entry blocked (${blocked.blocker}): ${blocked.reason}`, blocked.blocker);
+      }
     }
     const api = this.getApi();
     if (!api) throw new Error('OrderGateway: no IBKR connection');
@@ -260,6 +315,11 @@ function reset() {
 
 module.exports = {
   OrderGateway,
+  EntryBlockedError,
+  isEntryOrder,
+  addEntryBlocker,
+  removeEntryBlocker,
+  entryBlockReason,
   getGateway,
   hasGateway,
   toIbOrder,
