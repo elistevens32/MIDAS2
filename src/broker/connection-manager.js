@@ -42,7 +42,9 @@ const ConnectionState = {
 
 // Valid state transitions
 const VALID_TRANSITIONS = {
-  [ConnectionState.DISCONNECTED]: [ConnectionState.CONNECTING],
+  // RECONNECTING: the supervisor marks DISCONNECTED first, then schedules a
+  // reconnect. Without this, every Gateway disconnect crashed MIDAS (2026-12-21).
+  [ConnectionState.DISCONNECTED]: [ConnectionState.CONNECTING, ConnectionState.RECONNECTING],
   [ConnectionState.CONNECTING]: [ConnectionState.CONNECTED, ConnectionState.DISCONNECTED],
   [ConnectionState.CONNECTED]: [ConnectionState.HANDSHAKING, ConnectionState.DISCONNECTED],
   [ConnectionState.HANDSHAKING]: [ConnectionState.READY, ConnectionState.DISCONNECTED],

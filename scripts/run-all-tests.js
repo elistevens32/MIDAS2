@@ -59,7 +59,8 @@ function styleOf(src) {
 }
 
 const DEFAULT_CMDS = {
-  nodetest: [process.execPath, '--test'],
+  // --test-force-exit: tests pass but leftover timers kept files alive until the runner timeout.
+  nodetest: [process.execPath, '--test', '--test-force-exit'],
   jest: ['npx', 'jest', '--runTestsByPath'],
   mocha: ['npx', 'mocha', '--timeout', '30000'],
   script: [process.execPath],

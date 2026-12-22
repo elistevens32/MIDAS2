@@ -312,6 +312,11 @@ class ConnectionSupervisor extends EventEmitter {
    * Subscribe to dispatcher events for this account.
    */
   _subscribeToDispatcher() {
+    // connect() runs this on every (re)connect attempt. Drop the previous set
+    // first, or each reconnect adds another copy of every handler and one
+    // Gateway event gets handled N times.
+    this._unsubscribeFromDispatcher();
+
     // Handler functions - named per Outcome C
     const handleConnected = this._handleConnected.bind(this);
     const handleDisconnected = this._handleDisconnected.bind(this);
@@ -426,11 +431,21 @@ class ConnectionSupervisor extends EventEmitter {
     const inCredentialWindow = this._isInCredentialWindow();
     const failure = classifyFailure(0, 'disconnected', { inCredentialWindow });
 
-    // Transition to disconnected
-    this.connectionManager.transition(ConnectionState.DISCONNECTED, {
-      reason: failure.description,
-      inCredentialWindow
-    });
+    // Transition to disconnected. A repeated disconnect event (socket error
+    // and close, or a failed reconnect) can arrive when we are already
+    // DISCONNECTED or RECONNECTING; that is not an error, and a state-machine
+    // error here must never escape into the socket handler and kill MIDAS.
+    const state = this.connectionManager.getState();
+    if (state !== ConnectionState.DISCONNECTED && state !== ConnectionState.RECONNECTING) {
+      try {
+        this.connectionManager.transition(ConnectionState.DISCONNECTED, {
+          reason: failure.description,
+          inCredentialWindow
+        });
+      } catch (err) {
+        console.error(`[ConnectionSupervisor:${this.accountId}] Disconnect transition failed (continuing):`, err.message);
+      }
+    }
 
     this.emit('disconnected', {
       accountId: this.accountId,
@@ -623,11 +638,18 @@ class ConnectionSupervisor extends EventEmitter {
 
     console.log(`[ConnectionSupervisor:${this.accountId}] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts}, class: ${failureClass})`);
 
-    this.connectionManager.transition(ConnectionState.RECONNECTING, {
-      delay,
-      attempt: this.reconnectAttempts,
-      failureClass
-    });
+    // Never let a state-machine error stop the reconnect from being scheduled.
+    if (this.connectionManager.getState() !== ConnectionState.RECONNECTING) {
+      try {
+        this.connectionManager.transition(ConnectionState.RECONNECTING, {
+          delay,
+          attempt: this.reconnectAttempts,
+          failureClass
+        });
+      } catch (err) {
+        console.error(`[ConnectionSupervisor:${this.accountId}] Reconnecting transition failed (still scheduling reconnect):`, err.message);
+      }
+    }
 
     this.reconnectTimer = resourceRegistry.registerTimeout(
       `connection-supervisor-reconnect-${this.accountId}`,
