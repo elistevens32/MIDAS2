@@ -175,6 +175,7 @@ class GatewayProbe {
 
     const row = { account_id: account.id, probed_at: now, latency_ms: null, account_id_returned: null, server_version: null, ...probe };
     this.latest.set(account.id, row);
+    publish(row);
     try { d.record(row); } catch (err) { console.error('[GatewayProbe] could not record probe:', err.message); }
     try { d.onResult(account.id, { outcome: row.outcome, detail: row.detail, method: row.method }); } catch (err) {
       console.error('[GatewayProbe] onResult failed:', err.message);
@@ -208,6 +209,15 @@ class GatewayProbe {
 }
 
 // ─── persistence ───────────────────────────────────────────────────────────
+
+/** Latest probe per account in the state store, for the health page (H4.9). */
+function publish(row) {
+  try {
+    const { stateStore, NAMESPACES } = require('../core/state-store');
+    const probes = { ...(stateStore.get(NAMESPACES.GATEWAY, 'probes') || {}), [row.account_id]: row };
+    stateStore.set(NAMESPACES.GATEWAY, 'probes', probes);
+  } catch (err) { /* state store unavailable */ }
+}
 
 let lastPurge = 0;
 

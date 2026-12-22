@@ -52,6 +52,7 @@ hookup:
   h4_probe: true               # H4.5 Gateway probe (down vs 2FA needed), gateway_probes table
   h4_clock_drift: true         # H4.7 IBKR server time vs local clock
   h4_request_tracker: true     # H4.8 timeouts for IBKR requests that never answer
+  h4_health: true              # H4.9 health page knows market hours, 2FA, last probe
 
 strategyState:
   # Maximum size of strategy state JSON (bytes) - 64KB limit enforced in code

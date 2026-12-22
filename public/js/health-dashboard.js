@@ -301,7 +301,7 @@
   function updateIbkr(data) {
     if (!data) return;
     setText('ibkr-status-badge', statusBadge(data.status));
-    setText('ibkr-connected', data.connected ? 'Connected' : 'Disconnected');
+    setText('ibkr-connected', data.display || (data.connected ? 'Connected' : 'Disconnected'));
     setTextWithStatus('ibkr-latency', data.latencyMs + 'ms', data.latencyStatus);
     setText('ibkr-account', data.account || '--');
     setText('ibkr-market-data', data.marketDataType || '--');
