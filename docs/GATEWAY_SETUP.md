@@ -49,7 +49,7 @@ If you don't have a paper account:
 4. Note the paper username (usually your live username + suffix)
 5. Set a paper trading password
 
-**Important**: Paper account IDs start with `D` (e.g., `DUT059793`).
+**Important**: Paper account IDs start with `D` (e.g., `DUR448597`).
 
 ---
 
@@ -214,11 +214,11 @@ MIDAS needs to know the account ID. After Gateway is running:
 node scripts/verify-gateway.js
 ```
 
-Note the Account ID (e.g., `DUT059793`).
+Note the Account ID (e.g., `DUR448597`).
 
 Update your `.env`:
 ```bash
-IBKR_PAPER_ACCOUNT_ID=DUT059793  # Replace with your actual ID
+IBKR_PAPER_ACCOUNT_ID=DUR448597  # Replace with your actual ID
 ```
 
 ---

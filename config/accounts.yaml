@@ -22,8 +22,10 @@ defaults:
   enabled: false
 
 accounts:
-  # Paper trading account (verified in Gate 0)
-  - id: DUT059793
+  # Paper trading account. Replaced DUT059793 on 2026-12-21: IBKR deleted the
+  # old paper account when the live account was reactivated. Verified with
+  # scripts/verify-gateway.js on 2026-12-21.
+  - id: DUR448597
     type: paper
     gatewayHost: "127.0.0.1"
     gatewayPort: 4002

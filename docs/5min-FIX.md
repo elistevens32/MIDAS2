@@ -448,7 +448,7 @@ node scripts/verify-gateway.js
 
 **Expected output:**
 ```
-Account: DUT059793
+Account: DUR448597
 API ready: YES
 Market data type: DELAYED (or REALTIME if subscribed)
 ```
@@ -459,7 +459,7 @@ If Gateway is not running:
 ```
 
 **Exit Criteria:**
-- [ ] verify-gateway.js returns DUT059793 with API ready: YES
+- [ ] verify-gateway.js returns DUR448597 with API ready: YES
 - [ ] Connection stable for 60+ seconds
 
 ---

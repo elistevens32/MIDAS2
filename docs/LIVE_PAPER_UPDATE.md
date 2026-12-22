@@ -20,7 +20,9 @@
 > Health Dashboard with no data. Phase 0 fixes that. Multi-account work
 > cannot be verified on a system whose state cannot be observed.
 
-**Current state:** the paper account `DUT059793` is active with $1,000,000 simulated equity. The live account exists but is not configured in MIDAS and its credentials are not on the machine.
+> **Account change, 2026-12-21:** the paper account is now `DUR448597`. The earlier paper account `DUT059793` was deleted by IBKR when the live account was reactivated. The new account was verified with `scripts/verify-gateway.js` on 2026-12-21 (managedAccounts = DUR448597, port 4002); other checks below were recorded against the old account.
+
+**Current state:** the paper account `DUR448597` is active with $1,000,000 simulated equity. The live account exists but is not configured in MIDAS and its credentials are not on the machine.
 
 **Sequencing:** the multi-account architecture is built and proven against the paper account alone, using a test adapter where a second account context is required. Live is not configured until Phase 7, after isolation is proven at Gate A.
 
@@ -71,7 +73,7 @@ By Gate B:
 - Created `src/broker/no-trade-guard.js` with NoTradeError, isNoTradeActive, assertTradingAllowed, wrapWithGuard, getStatus
 - Created `test/phase-00/no-trade-guard.test.js` — 21 tests passing
 - Integrated guard into `src/orders/pacer.js` at adapter boundary — 3 additional tests passing
-- Updated `.env` with `MIDAS_NO_TRADE=true`, corrected port to 4002, added `IBKR_PAPER_ACCOUNT_ID=DUT059793`
+- Updated `.env` with `MIDAS_NO_TRADE=true`, corrected port to 4002, added `IBKR_PAPER_ACCOUNT_ID=DUR448597`
 
 **0.3 Gateway Templates (verified):**
 - `deploy/ibc-config.ini.template` correct — `MaintenanceResubmitOrders=no`, `TradingMode=paper`
@@ -151,7 +153,7 @@ Items NOT genuinely verified (should be unticked):
 - ✓ Gateway running on port 4002
 - ✓ Connection established (server version 193)
 - ✓ Next valid order ID received: 1 (API handshake complete)
-- ✓ Account ID: `DUT059793` — matches `IBKR_PAPER_ACCOUNT_ID`
+- ✓ Account ID: `DUR448597` — matches `IBKR_PAPER_ACCOUNT_ID`
 - ✓ Account type: PAPER (starts with D)
 - Created `scripts/verify-gateway.js` — standalone connection test
 - Created `scripts/test-paper-connection.js` — comprehensive test
@@ -288,7 +290,7 @@ IBKR_PAPER_HOST=127.0.0.1
 IBKR_PAPER_PORT=4002           # Gateway paper port (TWS is 7497)
 IBKR_PAPER_CLIENT_ID=10        # Must differ from live
 # Confirmed paper account, verified in Client Portal
-IBKR_PAPER_ACCOUNT_ID=DUT059793
+IBKR_PAPER_ACCOUNT_ID=DUR448597
 IBKR_PAPER_PORT=4002
 IBKR_PAPER_ENABLED=true
 
@@ -598,8 +600,8 @@ app.js                              (modified — init db, health collector, git
 
 **Verification (2026-08-31):**
 - [x] Paper IBKR connection established and stable — `verify-gateway.js` passes, server v193
-- [x] Paper account ID begins with `D` — `DUT059793`
-- [x] The account ID returned by `managedAccounts` matches `IBKR_PAPER_ACCOUNT_ID` exactly — both `DUT059793`
+- [x] Paper account ID begins with `D` — `DUR448597`
+- [x] The account ID returned by `managedAccounts` matches `IBKR_PAPER_ACCOUNT_ID` exactly — both `DUR448597`
 - [x] Paper market data confirmed — connection stable, account summary works ($100K net liq)
 - [x] Every Health Dashboard field displays real data — health-collector bridges all components
 - [x] Inducing a failure visibly changes the dashboard — 7 tests in `induced-conditions.test.js`

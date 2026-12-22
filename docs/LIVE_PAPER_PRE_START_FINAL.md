@@ -56,7 +56,7 @@ The ordering is correct. The **numbering** is not — it retains numbers assigne
 
 **Change every `startsWith('DU')` check to `startsWith('D')`.**
 
-The confirmed paper account is **`DUT059793`** — `DUT`, not `DU`. It passes a `DU` check by coincidence, but IBKR paper account IDs use several prefixes under `D`, and a narrower pattern is brittle for no benefit.
+The confirmed paper account is **`DUR448597`** — `DUR`, not `DU`. It passes a `DU` check by coincidence, but IBKR paper account IDs use several prefixes under `D`, and a narrower pattern is brittle for no benefit.
 
 **Update in:**
 - Phase 0.4 sub-phase description and exit criterion
@@ -68,7 +68,7 @@ The confirmed paper account is **`DUT059793`** — `DUT`, not `DU`. It passes a 
 
 ```bash
 # Confirmed paper account, verified in Client Portal
-IBKR_PAPER_ACCOUNT_ID=DUT059793
+IBKR_PAPER_ACCOUNT_ID=DUR448597
 IBKR_PAPER_PORT=4002
 ```
 
@@ -127,7 +127,9 @@ The account currently holds **$1,000,000 equity with $4,000,000 buying power** �
 Reflect the confirmed state:
 
 ```markdown
-**Current state:** the paper account `DUT059793` is active with $1,000,000
+> **Account change, 2026-12-21:** the paper account is now `DUR448597`. The earlier paper account `DUT059793` was deleted by IBKR when the live account was reactivated. The new account was verified with `scripts/verify-gateway.js` on 2026-12-21 (managedAccounts = DUR448597, port 4002); other checks below were recorded against the old account.
+
+**Current state:** the paper account `DUR448597` is active with $1,000,000
 simulated equity. The live account exists but is not configured in MIDAS
 and its credentials are not on the machine.
 

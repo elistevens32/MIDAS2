@@ -69,7 +69,7 @@ breaks.
 
 Run it. Report the output verbatim.
 
-Expected: account ID DUT059793, equity matching what I set in Client
+Expected: account ID DUR448597, equity matching what I set in Client
 Portal.
 
 ═══════════════════════════════════════════════════
@@ -82,7 +82,7 @@ Configure .env for the paper account:
   IBKR_PAPER_HOST=127.0.0.1
   IBKR_PAPER_PORT=4002
   IBKR_PAPER_CLIENT_ID=10
-  IBKR_PAPER_ACCOUNT_ID=DUT059793
+  IBKR_PAPER_ACCOUNT_ID=DUR448597
   IBKR_PAPER_ENABLED=true
   MIDAS_NO_TRADE=true
 

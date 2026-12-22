@@ -141,7 +141,7 @@ git checkout -b mult-00-baseline
 Develop sub-phases 0.1 through 0.4 only.
 
 0.1 — Verify current configuration. Report what .env points at, whether it
-matches the now-active paper account DUT059793, and what the connection
+matches the now-active paper account DUR448597, and what the connection
 attempt returns. Report BEFORE changing anything.
 
 Note: a missing paper account explains the connection panel. It does NOT
