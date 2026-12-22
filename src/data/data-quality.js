@@ -20,6 +20,10 @@
  * behaviour, so the two never both run.
  */
 
+const fs = require('fs');
+const path = require('path');
+const yaml = require('js-yaml');
+
 const clock = require('../core/clock');
 const eventLog = require('../core/event-log');
 const db = require('../core/db');
@@ -218,6 +222,12 @@ function wire(options = {}) {
 
   if (options.startup) {
     loadScheduledTasks();
+    // Local only (static file + stored IBKR hours): the Bell knows holidays
+    // and half days from the first tick, not from Sunday's calendar_fetch
+    if (isEnabled('calendar')) {
+      fetchCalendars({ reason: 'startup' }).catch(err =>
+        console.error(`[DataQuality] startup calendar load failed: ${err.message}`));
+    }
     if (isEnabled('gaps') || isEnabled('contracts')) scheduleStartupRun();
   }
 
@@ -1052,6 +1062,140 @@ async function refreshContracts({ timestamp, reason = 'scheduled', symbols } = {
   return { ran: true, results };
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// H5.6 CALENDAR
+// calendar_fetch loads two sources into trading_calendar through
+// scheduler/calendar-fetcher (validated before anything is stored):
+//   nyse_static  config/market-calendar.yaml (holidays, early closes)
+//   ibkr         the regular-session hours stored by contract refresh
+// IBKR is stored last, so it wins; differences go to calendar_discrepancies.
+// The session provider uses trading_calendar for dates IBKR hours do not
+// cover (broker/ibkr-session-provider.js).
+// ═══════════════════════════════════════════════════════════════════════════
+
+const CALENDAR_EXCHANGE = 'NYSE';
+const CALENDAR_FILE = path.join(__dirname, '..', '..', 'config', 'market-calendar.yaml');
+const CALENDAR_SYMBOL = DEFAULT_CALENDAR_SYMBOL;
+
+function isoDate(v) {
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  return String(v);
+}
+
+/** Entries from config/market-calendar.yaml, in calendar-fetcher form. */
+function staticCalendarEntries(file = CALENDAR_FILE) {
+  const doc = yaml.load(fs.readFileSync(file, 'utf8')) || {};
+  const exchange = doc.exchange || CALENDAR_EXCHANGE;
+  const open = (doc.regular && doc.regular.open) || '09:30';
+  const entries = [];
+  for (const d of doc.closed || []) {
+    entries.push({ date: isoDate(d.date), exchange, status: 'closed' });
+  }
+  for (const d of doc.early_close || []) {
+    entries.push({ date: isoDate(d.date), exchange, status: 'early_close', open_time: open, close_time: String(d.close) });
+  }
+  return entries;
+}
+
+/** Entries from the regular-session hours IBKR gave for the calendar symbol. */
+function ibkrCalendarEntries(symbol = CALENDAR_SYMBOL) {
+  const { parseTradingHours, regularHoursString } = require('../broker/ibkr-session-provider');
+  const row = db.queryOne('SELECT trading_hours FROM instruments WHERE symbol = ?', [symbol]);
+  const hours = row ? regularHoursString(row.trading_hours) : null;
+  if (!hours) return [];
+  const p = n => String(n).padStart(2, '0');
+  const entries = [];
+  for (const [date, day] of Object.entries(parseTradingHours(hours))) {
+    if (day.closed) {
+      entries.push({ date, exchange: CALENDAR_EXCHANGE, status: 'closed' });
+      continue;
+    }
+    entries.push({
+      date,
+      exchange: CALENDAR_EXCHANGE,
+      status: day.halfDay ? 'early_close' : 'open',
+      open_time: `${p(day.openHour)}:${p(day.openMin)}`,
+      close_time: `${p(day.closeHour)}:${p(day.closeMin)}`
+    });
+  }
+  return entries;
+}
+
+function registerCalendarSources() {
+  const calendarFetcher = require('../scheduler/calendar-fetcher');
+  calendarFetcher.registerSource('nyse_static', { fetch: async () => staticCalendarEntries() });
+  calendarFetcher.registerSource('ibkr', { fetch: async () => ibkrCalendarEntries() });
+}
+
+/** Static vs IBKR for the same date: record where they disagree. */
+function recordCalendarDiscrepancies(staticEntries, ibkrEntries) {
+  const calendarFetcher = require('../scheduler/calendar-fetcher');
+  const byDate = new Map(staticEntries.map(e => [e.date, e]));
+  let count = 0;
+  for (const e of ibkrEntries) {
+    const st = byDate.get(e.date) || { status: 'open', close_time: '16:00' };
+    const ibkrClose = e.status === 'closed' ? null : e.close_time;
+    const staticClose = st.status === 'closed' ? null : (st.close_time || '16:00');
+    if (st.status === 'closed' && e.status === 'closed') continue;
+    if (ibkrClose === staticClose && (st.status === 'closed') === (e.status === 'closed')) continue;
+    calendarFetcher.recordDiscrepancy({
+      date: e.date,
+      instrument: CALENDAR_SYMBOL,
+      ibkrValue: JSON.stringify({ status: e.status, close: ibkrClose }),
+      otherValue: JSON.stringify({ status: st.status, close: staticClose }),
+      otherSource: 'nyse_static',
+      resolution: 'ibkr_wins'
+    });
+    count++;
+  }
+  return count;
+}
+
+/**
+ * The calendar_fetch task (weekly), and once at startup.
+ *
+ * @returns {Promise<Object>} { ran, static, ibkr, discrepancies }
+ */
+async function fetchCalendars({ timestamp, reason = 'scheduled' } = {}) {
+  if (!isEnabled('calendar')) return { ran: false, reason: 'switched_off' };
+  const now = timestamp ?? clock.now();
+  const calendarFetcher = require('../scheduler/calendar-fetcher');
+  registerCalendarSources();
+
+  const out = { ran: true, reason };
+  out.static = await calendarFetcher.fetchCalendar('nyse_static');
+
+  const ibkrEntries = ibkrCalendarEntries();
+  if (ibkrEntries.length > 0) {
+    out.discrepancies = out.static.success ? recordCalendarDiscrepancies(staticCalendarEntries(), ibkrEntries) : 0;
+    out.ibkr = await calendarFetcher.fetchCalendar('ibkr');
+  } else {
+    out.ibkr = { success: false, stored: 0, errors: ['no IBKR hours stored yet (contract refresh)'], skipped: true };
+    out.discrepancies = 0;
+  }
+
+  try {
+    require('../scheduler/bell').clearCache();
+  } catch (err) { /* Bell not loaded */ }
+
+  if (!out.static.success) {
+    sendAlert({
+      severity: 'error',
+      alertKey: 'calendar:static_invalid',
+      message: `MARKET CALENDAR NOT LOADED\n\nconfig/market-calendar.yaml failed validation:\n${out.static.errors.slice(0, 5).join('\n')}\n\nThe previous calendar stays in use.`
+    });
+  }
+
+  eventLog.logEvent('calendar_fetch', 'scheduler', {
+    timestamp: now,
+    reason,
+    static: { success: out.static.success, stored: out.static.stored },
+    ibkr: { success: out.ibkr.success, stored: out.ibkr.stored, skipped: !!out.ibkr.skipped },
+    discrepancies: out.discrepancies
+  });
+  return out;
+}
+
 module.exports = {
   // switches
   isEnabled,
@@ -1087,6 +1231,12 @@ module.exports = {
   contractSymbols,
   contractsNeedRefresh,
   flattenContractDetails,
+
+  // H5.6
+  fetchCalendars,
+  staticCalendarEntries,
+  ibkrCalendarEntries,
+  CALENDAR_EXCHANGE,
 
   // scheduler
   loadScheduledTasks,

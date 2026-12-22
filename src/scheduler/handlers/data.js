@@ -20,6 +20,12 @@ const eventLog = require('../../core/event-log');
  * Runs weekly on Sunday to refresh calendar data from IBKR.
  */
 async function calendarFetch(context) {
+  // H5.6: holidays and half days (static NYSE calendar + IBKR hours)
+  const dataQuality = require('../../data/data-quality');
+  if (dataQuality.isEnabled('calendar')) {
+    return dataQuality.fetchCalendars({ timestamp: context.timestamp });
+  }
+
   const { timestamp } = context;
 
   console.log('[CALENDAR] Fetching exchange calendar data');

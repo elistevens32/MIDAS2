@@ -151,6 +151,28 @@ function getEasternOffset(timestamp) {
  *
  * @returns {Object} Session provider with getSession and getHolidays methods
  */
+// Exchange key of the US equity calendar in trading_calendar (data-quality H5.6)
+const CALENDAR_EXCHANGE = 'NYSE';
+
+/**
+ * The trading_calendar row for a date, or null (no calendar, switched off,
+ * or a database without the table).
+ *
+ * @param {string} dateKey - YYYY-MM-DD
+ */
+function getCalendarDay(dateKey) {
+  try {
+    const hookup = require('../core/hookup');
+    if (!(hookup.isEnabled('h5') && hookup.isEnabled('h5_calendar'))) return null;
+    return db.queryOne(
+      'SELECT status, open_time, close_time FROM trading_calendar WHERE exchange = ? AND date = ?',
+      [CALENDAR_EXCHANGE, dateKey]
+    ) || null;
+  } catch (err) {
+    return null;
+  }
+}
+
 function createIBKRProvider() {
   // Cache for parsed trading hours
   const tradingHoursCache = new Map();
@@ -242,6 +264,25 @@ function createIBKRProvider() {
         isHoliday: false,
         isHalfDay: dayHours.halfDay || false,
         source: 'ibkr'
+      };
+    }
+
+    // Market calendar (H5.6): holidays and early closes for dates IBKR's
+    // contract hours do not cover
+    const calendarDay = getCalendarDay(dateKey);
+    if (calendarDay) {
+      if (calendarDay.status === 'closed') {
+        return { open: null, close: null, isHoliday: true, isHalfDay: false, source: 'calendar' };
+      }
+      const offset = getEasternOffset(timestamp);
+      const [oh, om] = String(calendarDay.open_time || '09:30').split(':').map(Number);
+      const [ch, cm] = String(calendarDay.close_time || '16:00').split(':').map(Number);
+      return {
+        open: Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), oh + offset, om, 0, 0),
+        close: Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), ch + offset, cm, 0, 0),
+        isHoliday: false,
+        isHalfDay: calendarDay.status === 'early_close',
+        source: 'calendar'
       };
     }
 
