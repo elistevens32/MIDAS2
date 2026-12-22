@@ -177,9 +177,12 @@ function processBreak(breakData) {
   // Take action based on classification
   if (result.isGenuine) {
     // Genuine break - escalate to reduce_only (tier/scope from registry)
+    // Registry RECON-008 is account-scoped: the resource is the ACCOUNT, so a
+    // paper break never stops another account (it was the break id, which the
+    // enforcer then stored as the account id).
     enforcer.raiseModeCause(GENUINE_BREAK_CAUSE_KEY, {
-      resource: String(breakId),
-      detail: `Genuine break detected: ${breakData.type} - ${result.reason}`
+      resource: breakData.accountId,
+      detail: `Genuine break #${breakId} detected: ${breakData.type} - ${result.reason}`
     });
   }
 
@@ -334,9 +337,10 @@ function escalateTimingBreak(breakId) {
   `, [CLASSIFICATION.GENUINE, breakId]);
 
   // Raise cause (tier/scope from registry)
+  const row = db.queryOne('SELECT account_id FROM reconciliation_breaks WHERE id = ?', [breakId]);
   enforcer.raiseModeCause(GENUINE_BREAK_CAUSE_KEY, {
-    resource: String(breakId),
-    detail: 'Timing break escalated to genuine after persisting'
+    resource: row ? row.account_id : null,
+    detail: `Timing break #${breakId} escalated to genuine after persisting`
   });
 }
 

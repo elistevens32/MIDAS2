@@ -297,12 +297,27 @@ async function startup(options = {}) {
     // ═══════════════════════════════════════════════════════════
     // STEP 9: Initial Reconciliation
     // ═══════════════════════════════════════════════════════════
-    // Skip reconciliation during MODULE_HOOKUP - we're in observation mode
-    if (atLeastOneReady) {
-      console.log('[STARTUP] Step 9: Reconciliation skipped (MIDAS_NO_TRADE=true)');
-    } else {
-      console.log('[STARTUP] Step 9: Reconciliation skipped (no connections)');
+    // Compare MIDAS's positions with IBKR for every READY account, and again
+    // on every later READY (reconnect after a Gateway drop, or an account
+    // that connects after startup). Read-only: a break is recorded and, if
+    // genuine, puts that account in reduce_only; local state is never changed.
+    const startupReconciliation = require('../safety/startup-reconciliation');
+    let reconciledNow = 0;
+    for (const { accountId, adapter } of connectionPromises) {
+      const supervisor = adapter.supervisor;
+      supervisor.on('ready', () => {
+        if (!supervisor.ib) return;
+        startupReconciliation.reconcileAccount(accountId, supervisor.ib, { trigger: 'reconnect' });
+      });
+      if (supervisor.connectionManager.isReady() && supervisor.ib) {
+        const r = await startupReconciliation.reconcileAccount(accountId, supervisor.ib, { trigger: 'startup' });
+        reconciledNow++;
+        if (!r.ok) console.warn(`[STARTUP] ${accountId} reconciliation failed: ${r.error}`);
+      }
     }
+    console.log(reconciledNow > 0
+      ? `[STARTUP] Step 9: Reconciled ${reconciledNow} account(s) with IBKR (others reconcile when they connect)`
+      : '[STARTUP] Step 9: No account ready yet; each reconciles with IBKR when it connects');
 
     // ═══════════════════════════════════════════════════════════
     // STEP 10: Trading Gate (NOT enabled in this phase)
