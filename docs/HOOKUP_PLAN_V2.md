@@ -125,6 +125,7 @@ Goal: measure hookup progress automatically, and fix the small connection gaps t
 | H0.2 | Act on IBKR system messages: 1100 (connectivity lost) raises `reduce_only` through the enforcer; 1101 (restored, data lost) calls `subscriptionManager.reestablishAll()` and runs reconciliation; 1102 (restored, data kept) clears the cause; 2103/2105 farm-down feeds farm-health. | `broker/message-classifier.js:100-102`, `connection-supervisor.js`, `data/subscription-manager.js:501` |
 | H0.3 | Fix the missed-transition catch-up: it checks `regularHours`/`closing`, but Bell's phases are `midday`, `powerHour` and `close`. | `scheduler/handlers/session.js:509-546` vs `scheduler/bell.js:28-34` |
 | H0.4 | Call `resetDailyCounters()` at session start (open minus 60 minutes). | `connection-supervisor.js:935`, `config/scheduled-tasks.yaml` |
+| | *Done via migration 336. Note: nothing loads `config/scheduled-tasks.yaml` into the `scheduled_tasks` table (it was empty on 2026-12-22), so no other scheduled task runs. Loading the YAML switches on `session_open`, `end_of_day_flatten` and the cleanup tasks at once; decide before H1.3/H2.9/H4.7 rely on it.* | |
 | H0.5 | Startup check for pending migrations: if `migrations/` has files not in `_migrations`, log an error and refuse to open the trading gate. Verify the recorded checksums. | `orchestrator.js` step 2, `core/migrations` stays script-only |
 | H0.6 | Delete `core/system-state.js` once a search confirms nothing needs it; point any `system_state` raw SQL at one helper. | `core/system-state.js` |
 | H0.7 | Fix the instance-name drift: the real database has `harness-SPY` where migration 304 says `test-harness-SPY-paper`. Add a migration that makes them agree, then remove the fallback lists in `harness-cli.js` and `place-test-bracket.js`. | `migrations/`, `src/control/harness-cli.js` |
@@ -267,7 +268,7 @@ Update this table as each phase moves.
 | Phase | Status | Modules reachable | Notes |
 |---|---|---|---|
 | Baseline 2026-12-22 | — | 97 / 156 | 59 not connected, 10 half-built |
-| H0 Groundwork and connection events | not started | | |
+| H0 Groundwork and connection events | done 2026-12-22 | 101 / 159 | +4 new modules (connectivity-events, hookup, migration-check, system-kv), core/system-state deleted; `node scripts/module-map.js`. Switch: `hookup.h0`. Deferred: scheduled-tasks YAML is not loaded (see H0.4 note); ~30 raw `system_state` statements left for their owning phases |
 | H1 Safe when unattended | not started | | |
 | H2 Order lifecycle | not started | | |
 | H3 Exits and rules | not started | | |
