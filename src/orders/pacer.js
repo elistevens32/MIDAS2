@@ -89,6 +89,8 @@ function init(options = {}) {
  * Reset the pacer (for testing).
  */
 function reset() {
+  stopDrain();
+  sentTimes = [];
   queue = [];
   lastSubmitTime = 0;
   config = { ...DEFAULT_CONFIG };
@@ -539,6 +541,89 @@ function wouldJumpQueue(exitOrder) {
   return firstEntryIndex > 0;
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// Hookup H2.2: windowed dispatch for the order manager.
+// The order manager enqueues one item per order group (a bracket stays one
+// item) with item.order.dispatch() doing the actual send. dispatchReady()
+// sends queued items, highest priority first, while the last windowMs holds
+// fewer than rateLimit messages. Cancels bypass the queue but are counted
+// (noteMessages) so the total message rate stays inside IBKR's limit.
+// ═══════════════════════════════════════════════════════════════════════════
+
+const WINDOW_MS = 1000;
+let sentTimes = [];
+let drainTimer = null;
+
+function pruneWindow(now) {
+  // Clock moved backwards (test clocks, NTP step): the window means nothing.
+  if (sentTimes.length && sentTimes[sentTimes.length - 1] > now) sentTimes = [];
+  const cutoff = now - WINDOW_MS;
+  while (sentTimes.length && sentTimes[0] <= cutoff) sentTimes.shift();
+}
+
+function noteMessages(count = 1) {
+  const now = clock.now();
+  for (let i = 0; i < count; i++) sentTimes.push(now);
+}
+
+/** Room for `size` more messages in the current window? A group larger than
+ *  the whole limit may go when the window is empty. */
+function hasRoom(size = 1) {
+  pruneWindow(clock.now());
+  if (sentTimes.length === 0) return true;
+  return sentTimes.length + size <= config.rateLimit;
+}
+
+/** Send queued items while the window has room. Synchronous. */
+function dispatchReady() {
+  const sent = [];
+  for (;;) {
+    const item = queue.find(q => q.state === QUEUE_STATE.QUEUED);
+    if (!item) break;
+    const size = item.order.messageCount || 1;
+    if (!hasRoom(size)) break;
+    item.state = QUEUE_STATE.PROCESSING;
+    item.processedAt = clock.now();
+    noteMessages(size);
+    try {
+      if (typeof item.order.dispatch === 'function') item.order.dispatch();
+      item.state = QUEUE_STATE.SUBMITTED;
+      item.submittedAt = clock.now();
+    } catch (err) {
+      item.state = QUEUE_STATE.FAILED;
+      item.failedAt = clock.now();
+      item.failReason = err.message;
+    }
+    sent.push(item.clientOrderId);
+  }
+  cleanup();
+  return sent;
+}
+
+/** Drop a queued item without touching journal or exposure (the order
+ *  manager owns those for dispatch items). */
+function withdraw(clientOrderId) {
+  const item = queue.find(q => q.clientOrderId === clientOrderId && q.state === QUEUE_STATE.QUEUED);
+  if (!item) return false;
+  item.state = QUEUE_STATE.CANCELLED;
+  item.cancelledAt = clock.now();
+  cleanup();
+  return true;
+}
+
+function startDrain(intervalMs = 50) {
+  if (drainTimer) return;
+  drainTimer = setInterval(() => {
+    try { dispatchReady(); } catch (err) { console.error('[Pacer] drain failed:', err.message); }
+  }, intervalMs);
+  if (drainTimer.unref) drainTimer.unref();
+}
+
+function stopDrain() {
+  if (drainTimer) clearInterval(drainTimer);
+  drainTimer = null;
+}
+
 module.exports = {
   // Lifecycle
   init,
@@ -556,6 +641,14 @@ module.exports = {
   getTotalSize,
   getStatus,
   getQueued,
+
+  // H2.2 windowed dispatch
+  dispatchReady,
+  withdraw,
+  hasRoom,
+  noteMessages,
+  startDrain,
+  stopDrain,
 
   // Completion markers
   markSubmitted,

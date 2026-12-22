@@ -39,6 +39,7 @@ const { dispatcher, EventType } = require('../broker/event-dispatcher');
 const hookup = require('../core/hookup');
 const expectations = require('../safety/expectations');
 const stateMachine = require('./state-machine');
+const pacer = require('./pacer');
 
 // IBKR status -> orders.status (CHECK constraint values)
 const STATUS_MAP = Object.freeze({
@@ -85,6 +86,7 @@ function reset() {
   for (const accountId of Array.from(wiredAccounts.keys())) unwireAccount(accountId);
   gatewayProvider = (accountId) => orderGateway.getGateway(accountId);
   legacyClient = null;
+  pacer.reset();
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -210,6 +212,10 @@ function submit(orders, context) {
     });
   }
 
+  if (pacerOn()) {
+    return submitPaced(orders, { accountId, instanceId, gw, now, isEntryGroup });
+  }
+
   let ids = null;
   let placed = null;
   let adapterError = null;
@@ -282,6 +288,132 @@ function submit(orders, context) {
     orders: placed,
     timestamp: now
   };
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Paced submission (Hookup H2.2). The group is saved as 'pending' without
+// broker ids and queued in the pacer as one item; exits jump ahead of entries.
+// Broker ids are allocated when the group is actually sent, so ids reach IBKR
+// in increasing order even when an exit overtakes a queued entry. When the
+// rate window has room the group goes out before submit() returns (same
+// result as unpaced). Switch hookup.h2_pacer off = direct placement.
+// ═══════════════════════════════════════════════════════════════════════════
+
+function pacerOn() {
+  return hookup.isEnabled('h2') && hookup.isEnabled('h2_pacer');
+}
+
+function rejectedResult(orders, err) {
+  return {
+    submitted: false,
+    reason: 'rejected_at_adapter',
+    error: err.message,
+    code: err.code || null,
+    clientOrderId: primaryId(orders)
+  };
+}
+
+function logAdapterReject(accountId, instanceId, orders, err) {
+  logEvent('order_rejected_at_adapter', {
+    accountId,
+    instanceId,
+    clientOrderIds: orders.map(o => o.clientOrderId),
+    code: err.code || null,
+    error: err.message
+  });
+}
+
+function submitPaced(orders, { accountId, instanceId, gw, now, isEntryGroup }) {
+  // Guards now, so a blocked order is refused at once and never queued.
+  try {
+    if (!gw) throw new Error('no order gateway for account');
+    for (const o of orders) gw._assertCanPlace(o);
+  } catch (err) {
+    db.transaction(() => {
+      orders.forEach(order => saveOrder(order, {
+        accountId, instanceId, brokerOrderId: null, status: 'rejected', rejectReason: err.message
+      }));
+    });
+    markRejected(orders.map(o => o.clientOrderId), err.message, { alreadySaved: true });
+    logAdapterReject(accountId, instanceId, orders, err);
+    return rejectedResult(orders, err);
+  }
+
+  db.transaction(() => {
+    orders.forEach(order => saveOrder(order, {
+      accountId, instanceId, brokerOrderId: null, status: 'pending', rejectReason: null
+    }));
+  });
+
+  const clientOrderId = primaryId(orders);
+  const outcome = { sent: false, placed: null, error: null };
+  pacer.enqueue({
+    clientOrderId,
+    isExit: !isEntryGroup || orders.some(o => o.isExit),
+    isProtective: orders.every(o => o.isProtective),
+    messageCount: orders.length,
+    dispatch: () => sendQueuedGroup(orders, { accountId, instanceId }, outcome)
+  });
+  pacer.dispatchReady();
+
+  if (outcome.error) return rejectedResult(orders, outcome.error);
+  if (outcome.sent) {
+    return { submitted: true, clientOrderId, orders: outcome.placed, timestamp: now };
+  }
+  pacer.startDrain();
+  logEvent('order_paced', { accountId, instanceId, clientOrderId, queueDepth: pacer.getQueueDepth() });
+  return { submitted: true, queued: true, clientOrderId, orders: [], timestamp: now };
+}
+
+/** Pacer dispatch: send a queued group, unless it was cancelled meanwhile. */
+function sendQueuedGroup(orders, { accountId, instanceId }, outcome) {
+  const ids = orders.map(o => o.clientOrderId);
+  const rows = ids.map(id => db.queryOne(
+    'SELECT * FROM orders WHERE account_id = ? AND client_order_id = ?', [accountId, id]));
+  if (rows.some(r => !r || r.status !== 'pending')) {
+    // Cancelled (or otherwise resolved) while queued: drop what is left.
+    for (const r of rows) {
+      if (r && r.status === 'pending') {
+        setStatus(r, 'cancelled', 'local_cancel');
+        journal.confirmOutcome({ clientOrderId: r.client_order_id, outcome: 'cancelled' });
+      }
+    }
+    logEvent('paced_group_dropped', { accountId, instanceId, clientOrderIds: ids });
+    return;
+  }
+
+  const gw = gatewayProvider(accountId);
+  let brokerIds = null;
+  try {
+    if (!gw) throw new Error('no order gateway for account');
+    // Re-check: shutdown, entry gate or trading mode may have changed while queued.
+    for (const o of orders) gw._assertCanPlace(o);
+    brokerIds = gw.allocateIds(orders.length);
+    db.transaction(() => {
+      rows.forEach((r, i) => db.run(
+        'UPDATE orders SET broker_order_id = ?, last_updated = ? WHERE id = ?',
+        [brokerIds[i], clock.now(), r.id]));
+    });
+    const group = orders.map((o, i) => ({
+      ...o,
+      brokerOrderId: brokerIds[i],
+      parentClientOrderId: o.parentId || null
+    }));
+    outcome.placed = gw.placeGroup(group);
+    outcome.sent = true;
+    for (const o of orders) {
+      slippage.recordSubmission({
+        clientOrderId: o.clientOrderId,
+        submissionPriceCents: getSubmissionPrice(o),
+        submissionTime: clock.now()
+      });
+    }
+  } catch (err) {
+    outcome.error = err;
+    markRejected(ids, err.message);
+    if (brokerIds) safeGlobalCancelOfGroup(gw, brokerIds);
+    logAdapterReject(accountId, instanceId, orders, err);
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
