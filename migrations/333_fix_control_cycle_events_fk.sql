@@ -23,8 +23,14 @@ CREATE TABLE control_cycle_events_new (
   detail TEXT
 );
 
+-- Copy by position, not by name: some databases (including Eli's
+-- data/midas.db) were built from an earlier 303 whose second column is
+-- cycle_id (FK to control_cycles.id) instead of cycle_number. Both layouts
+-- are (id, <cycle column>, stage, timestamp, duration_us, detail), so
+-- SELECT * works for either. On a cycle_id database the copied values are
+-- control_cycles.id values; data/midas.db had 0 rows when this was fixed.
 INSERT INTO control_cycle_events_new (id, cycle_number, stage, timestamp, duration_us, detail)
-SELECT id, cycle_number, stage, timestamp, duration_us, detail FROM control_cycle_events;
+SELECT * FROM control_cycle_events;
 
 DROP TABLE control_cycle_events;
 ALTER TABLE control_cycle_events_new RENAME TO control_cycle_events;
