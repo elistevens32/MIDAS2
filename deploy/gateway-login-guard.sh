@@ -17,9 +17,17 @@
 #     - an IBC/Gateway process is already running (two sessions fight)
 #     - the last launch was less than MIN_INTERVAL_SEC ago
 #     - MAX_LAUNCHES_24H launches already happened in the last 24 hours
+#     - GUARD_API_PORT is set and something already listens on it (a Gateway
+#       started by hand, which the process pattern may not see)
 #   During the run, watches IBC output and the newest IBC log. At the FIRST
 #   sign of a failed login it stops Gateway, writes a lockout, and exits 76.
 #   The lockout stays until a person runs `clear` after fixing the cause.
+#   With GUARD_API_PORT set it also watches the API port: if the port is not
+#   listening for GUARD_LOGIN_TIMEOUT_SEC after launch, or after Gateway's
+#   daily restart, Gateway is stuck (a blocking dialog such as "API support
+#   is not available for accounts that support free trading", or 2FA not
+#   approved). The guard stops it and exits 77 WITHOUT a lockout: no login
+#   failed, so a later launch may retry within the interval and 24h limits.
 #
 # USAGE:
 #   gateway-login-guard.sh launch -- <command that starts IBC/Gateway...>
@@ -34,9 +42,14 @@
 #   GUARD_MIN_INTERVAL_SEC    default 600 (10 minutes)
 #   GUARD_POLL_SEC            default 1
 #   GUARD_PROCESS_PATTERN     pgrep -f pattern for a running IBC/Gateway
-#                             (default: ibcalpha\.ibc\.Ibc|ibcstart\.sh)
+#                             (default: IBC, ibcstart.sh, or the macOS
+#                             "IB Gateway N.NN" app started by hand)
+#   GUARD_API_PORT            API port to watch (e.g. 4002 paper); optional
+#   GUARD_LOGIN_TIMEOUT_SEC   default 240: time allowed for the API port to
+#                             come up (covers approving 2FA on the phone)
 #
 # EXIT CODES: 75 = launch refused, 76 = stopped after a failed login,
+#             77 = stopped because the API port never came up (stuck),
 #             otherwise the launched command's own exit status.
 # ═══════════════════════════════════════════════════════════════════════════
 
@@ -48,15 +61,18 @@ LAUNCH_LOG="$STATE_DIR/launches.log"
 MAX_LAUNCHES="${GUARD_MAX_LAUNCHES_24H:-4}"
 MIN_INTERVAL="${GUARD_MIN_INTERVAL_SEC:-600}"
 POLL_SEC="${GUARD_POLL_SEC:-1}"
-PROC_PATTERN="${GUARD_PROCESS_PATTERN:-ibcalpha\.ibc\.Ibc|ibcstart\.sh}"
+PROC_PATTERN="${GUARD_PROCESS_PATTERN:-ibcalpha\.ibc\.Ibc|ibcstart\.sh|IB Gateway [0-9.]+(-[0-9]+)?\.app/Contents/MacOS}"
 IBC_LOG_DIR="${IBC_LOG_DIR:-}"
+API_PORT="${GUARD_API_PORT:-}"
+LOGIN_TIMEOUT="${GUARD_LOGIN_TIMEOUT_SEC:-240}"
 
 EXIT_REFUSED=75
 EXIT_LOGIN_FAILED=76
+EXIT_STUCK=77
 
 # Lines that mean a login failed. Matching any of them stops Gateway.
 # "Login attempt: N" with N >= 2 means IBC is re-trying after a failure.
-FAIL_PATTERN='Too many failed login attempts|Login attempt: ([2-9]|[1-9][0-9]+)([^0-9]|$)|Unrecognized Username or Password|Invalid username or password|Login failed|does not have a Paper Trading user'
+FAIL_PATTERN='API support is not available|accounts that support free trading|Too many failed login attempts|Login attempt: ([2-9]|[1-9][0-9]+)([^0-9]|$)|Unrecognized Username or Password|Invalid username or password|Login failed|does not have a Paper Trading user'
 
 log() { echo "[gateway-guard] $*"; }
 
@@ -84,6 +100,18 @@ gateway_running() {
     pgrep -f "$PROC_PATTERN" >/dev/null 2>&1
 }
 
+# True if something listens on API_PORT (no connection is made to it).
+port_listening() {
+    [ -n "$API_PORT" ] || return 1
+    if command -v lsof >/dev/null 2>&1; then
+        lsof -nP -iTCP:"$API_PORT" -sTCP:LISTEN >/dev/null 2>&1
+    elif command -v ss >/dev/null 2>&1; then
+        ss -ltn "sport = :$API_PORT" 2>/dev/null | grep -q LISTEN
+    else
+        return 1
+    fi
+}
+
 # Returns 0 if a launch is allowed, prints the reason and returns 1 if not.
 preflight() {
     ensure_state_dir
@@ -95,6 +123,10 @@ preflight() {
     fi
     if gateway_running; then
         log "REFUSED: an IBC/Gateway process is already running. Stop it first."
+        return 1
+    fi
+    if port_listening; then
+        log "REFUSED: something already listens on API port $API_PORT (a Gateway started by hand?). Stop it first."
         return 1
     fi
     count_recent_launches
@@ -188,6 +220,11 @@ cmd_launch() {
         return 0
     }
 
+    # Port watchdog: down_since = when the API port was last seen not
+    # listening (launch time to start with); 0 while it is up.
+    local down_since port_was_up=0
+    down_since=$(now)
+
     while kill -0 "$child" 2>/dev/null; do
         if ! scan; then
             log "FAILED LOGIN DETECTED: $hit"
@@ -197,6 +234,30 @@ cmd_launch() {
             wait "$child" 2>/dev/null
             log "Lockout written to $LOCKOUT_FILE. Relaunch is blocked until '$0 clear'."
             return $EXIT_LOGIN_FAILED
+        fi
+        if [ -n "$API_PORT" ]; then
+            if port_listening; then
+                if [ "$down_since" -gt 0 ]; then
+                    log "API port $API_PORT is listening"
+                    down_since=0; port_was_up=1
+                fi
+            else
+                if [ "$down_since" -eq 0 ]; then
+                    down_since=$(now)
+                    log "API port $API_PORT went down (Gateway restart?); allowing ${LOGIN_TIMEOUT}s to come back"
+                fi
+                if [ $(( $(now) - down_since )) -ge "$LOGIN_TIMEOUT" ]; then
+                    local what="after launch"
+                    [ "$port_was_up" -eq 1 ] && what="after it went down"
+                    log "STUCK: API port $API_PORT not listening for ${LOGIN_TIMEOUT}s $what"
+                    log "  (blocking dialog such as an IBKR Lite/'free trading' message, 2FA not approved, or a login problem)"
+                    echo "$(date '+%Y-%m-%d %H:%M:%S %Z') stuck: API port $API_PORT not listening for ${LOGIN_TIMEOUT}s $what" >> "$STATE_DIR/stuck.log"
+                    stop_gateway "$child"
+                    wait "$child" 2>/dev/null
+                    log "Gateway stopped (exit $EXIT_STUCK). No lockout: a later launch may retry within the launch limits."
+                    return $EXIT_STUCK
+                fi
+            fi
         fi
         sleep "$POLL_SEC"
     done
@@ -237,5 +298,5 @@ case "${1:-}" in
     check)  preflight && log "OK: launch would be allowed" || exit $EXIT_REFUSED ;;
     status) cmd_status ;;
     clear)  cmd_clear ;;
-    *)      sed -n '2,45p' "$0"; exit 2 ;;
+    *)      sed -n '2,54p' "$0"; exit 2 ;;
 esac

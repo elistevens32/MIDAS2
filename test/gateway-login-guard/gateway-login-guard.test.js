@@ -39,6 +39,8 @@ describe('gateway-login-guard.sh', function () {
       '#!/bin/bash',
       '[ -n "$1" ] && echo "$1"',
       '[ -n "$2" ] && echo "$2" >> "$IBC_LOG_DIR/ibc-3.24.2_GATEWAY-10.45_Test.txt"',
+      // $4: listen on this port (like Gateway's API port) while alive
+      'if [ -n "$4" ]; then exec python3 -c "import socket,time; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind((\'127.0.0.1\', $4)); s.listen(); time.sleep(${3:-0})"; fi',
       'sleep "${3:-0}"',
       'exit 0',
       '',
@@ -62,9 +64,10 @@ describe('gateway-login-guard.sh', function () {
   function guard(args, extraEnv = {}) {
     return spawnSync(GUARD, args, { env: { ...env, ...extraEnv }, encoding: 'utf8', timeout: 25000 });
   }
-  function launch(stdoutLine = '', logLine = '', aliveSec = 0, extraEnv = {}) {
-    return guard(['launch', '--', fakePath, stdoutLine, logLine, String(aliveSec)], extraEnv);
+  function launch(stdoutLine = '', logLine = '', aliveSec = 0, extraEnv = {}, listenPort = '') {
+    return guard(['launch', '--', fakePath, stdoutLine, logLine, String(aliveSec), String(listenPort)], extraEnv);
   }
+  const freePort = () => 41000 + Math.floor(Math.random() * 8000);
   const lockoutExists = () => fs.existsSync(path.join(stateDir, 'LOCKOUT'));
 
   it('passes through a clean run and records the launch', () => {
@@ -145,6 +148,44 @@ describe('gateway-login-guard.sh', function () {
       assert.match(r.stdout, /already running/);
     } finally {
       first.kill('SIGKILL');
+    }
+  });
+
+  it('treats the IBKR Lite "free trading" message as fatal and locks out', () => {
+    const r = launch('API support is not available for accounts that support free trading.', '', 10);
+    assert.strictEqual(r.status, EXIT_LOGIN_FAILED);
+    assert.ok(lockoutExists());
+  });
+
+  it('stops a Gateway whose API port never comes up (stuck), without a lockout', () => {
+    const port = freePort();
+    const r = launch('', '', 20, { GUARD_API_PORT: String(port), GUARD_LOGIN_TIMEOUT_SEC: '2' });
+    assert.strictEqual(r.status, 77);
+    assert.match(r.stdout, /STUCK: API port/);
+    assert.ok(!lockoutExists(), 'stuck is not a failed login: no lockout');
+    assert.ok(fs.readFileSync(path.join(stateDir, 'stuck.log'), 'utf8').includes(`port ${port}`));
+    assert.strictEqual(spawnSync('pgrep', ['-f', fakeName]).status, 1, 'fake Gateway was stopped');
+  });
+
+  it('lets a Gateway run when its API port comes up', () => {
+    const port = freePort();
+    const r = launch('', '', 4, { GUARD_API_PORT: String(port), GUARD_LOGIN_TIMEOUT_SEC: '3' }, port);
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, new RegExp(`API port ${port} is listening`));
+  });
+
+  it('refuses to launch when something already listens on the API port', async () => {
+    const port = freePort();
+    const holder = spawn('python3', ['-c',
+      `import socket,time; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', ${port})); s.listen(); time.sleep(15)`],
+      { stdio: 'ignore' });
+    await new Promise((res) => setTimeout(res, 600));
+    try {
+      const r = launch('', '', 0, { GUARD_API_PORT: String(port) });
+      assert.strictEqual(r.status, EXIT_REFUSED);
+      assert.match(r.stdout, /already listens on API port/);
+    } finally {
+      holder.kill('SIGKILL');
     }
   });
 });

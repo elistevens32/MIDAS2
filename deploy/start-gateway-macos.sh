@@ -20,13 +20,17 @@
 #   deploy/gateway-login-guard.sh status
 #   deploy/gateway-login-guard.sh clear
 #
-# Overrides: IBC_START_SCRIPT, IBC_LOG_DIR (and the guard's GUARD_* vars).
+# Overrides: IBC_START_SCRIPT, IBC_LOG_DIR, GUARD_API_PORT (and the guard's
+# other GUARD_* vars).
 # ═══════════════════════════════════════════════════════════════════════════
 
 set -u
 
 IBC_START_SCRIPT="${IBC_START_SCRIPT:-$HOME/Documents/ibc-install/resources/gatewaystartmacos.sh}"
 export IBC_LOG_DIR="${IBC_LOG_DIR:-$HOME/ibc/logs}"
+# API port the guard watches: refuse if already in use, stop Gateway if it
+# never comes up (blocking dialog, unapproved 2FA). 4002 = paper.
+export GUARD_API_PORT="${GUARD_API_PORT:-4002}"
 
 if [ ! -x "$IBC_START_SCRIPT" ]; then
     echo "[start-gateway-macos] not found or not executable: $IBC_START_SCRIPT" >&2

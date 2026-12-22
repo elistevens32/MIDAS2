@@ -29,6 +29,8 @@ Environment=DISPLAY=:1
 Environment=IBC_PATH=/opt/ibc
 Environment=TWS_PATH=/opt/Jts
 Environment=TWS_SETTINGS_PATH=/home/midas/Jts
+# Guard watches the paper API port (stuck-Gateway detection, see gateway-login-guard.sh)
+Environment=GUARD_API_PORT=4002
 
 # Start Xvfb and IBC-Gateway via wrapper script
 # Wrapper handles Xvfb lifecycle and IBC startup, through

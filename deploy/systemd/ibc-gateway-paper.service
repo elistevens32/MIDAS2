@@ -51,6 +51,8 @@ Environment=IBC_PATH=/opt/ibc
 Environment=TWS_PATH=/opt/Jts
 Environment=TWS_SETTINGS_PATH=/home/midas/Jts
 Environment=IBC_INI=/opt/ibc/config-paper.ini
+# Guard watches the paper API port (stuck-Gateway detection, see gateway-login-guard.sh)
+Environment=GUARD_API_PORT=4002
 
 # ───────────────────────────────────────────────────────────────────────────
 # Startup
