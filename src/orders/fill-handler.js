@@ -213,72 +213,34 @@ function handlePartialFillReservation(order, thisSharesFilled, totalFilled) {
 }
 
 /**
- * Adjust protective stop quantity for partial fill.
+ * Resize an entry's protective children (stop, target) to the quantity filled
+ * so far. Records the new quantity; the caller (order manager) sends the
+ * modification to IBKR.
  *
- * This is the SINGLE permitted mutation of an armed tripwire.
- * Stop quantity can never fall below cumQty.
- *
- * @param {Object} order - The parent entry order
+ * @param {Object} order - The parent entry order (orders row)
  * @param {number} cumQty - Cumulative filled quantity
+ * @returns {Object[]} adjusted children (orders rows with the new quantity
+ *   and previousQuantity)
  */
 function adjustProtectiveStop(order, cumQty) {
   const now = clock.now();
 
-  // Find the protective stop for this entry
-  const protectiveStop = db.queryOne(`
+  // Every working protective child of this entry (stop and target): after a
+  // partial fill they must cover exactly what was filled, no more (a target
+  // or stop for the full quantity would reverse the position if the rest of
+  // the entry never fills). Tripwire quantities are H3's (adjustStopQuantity).
+  const children = db.query(`
     SELECT * FROM orders
-    WHERE parent_id = ? AND order_type = 'STP' AND status NOT IN ('filled', 'cancelled', 'rejected')
+    WHERE parent_id = ? AND COALESCE(is_protective, 0) = 1
+      AND status IN ('pending', 'submitted', 'presubmitted', 'chasing', 'unknown')
   `, [order.client_order_id]);
 
-  if (!protectiveStop) {
-    // No protective stop to adjust (might not be attached yet)
-    return;
-  }
+  const adjusted = [];
+  for (const child of children) {
+    const newQty = Math.max(cumQty, child.filled_quantity || 0);
+    if (newQty <= 0 || child.quantity === newQty) continue;
 
-  // Also check tripwires
-  const tripwire = db.queryOne(`
-    SELECT * FROM tripwires
-    WHERE position_id IN (
-      SELECT id FROM positions WHERE instance_id = ? AND symbol = ? AND quantity != 0
-    )
-    AND type = 'price_stop'
-    AND fired_at IS NULL AND disarmed_at IS NULL
-  `, [order.instance_id, order.symbol]);
-
-  // Calculate new stop quantity - floor at cumQty
-  let newStopQty = cumQty;
-
-  // If stop quantity would be less than cumQty, floor it
-  // This is FIX's D10-D12 rule
-  if (newStopQty < cumQty) {
-    newStopQty = cumQty;
-
-    // Log this clamping
-    db.run(`
-      INSERT INTO events (type, source, detail, created_at)
-      VALUES (?, ?, ?, ?)
-    `, [
-      'stop_quantity_clamped',
-      'fill-handler',
-      JSON.stringify({
-        clientOrderId: order.client_order_id,
-        stopOrderId: protectiveStop?.client_order_id,
-        cumQty,
-        clampedTo: newStopQty
-      }),
-      now
-    ]);
-  }
-
-  // Update protective stop order quantity
-  if (protectiveStop && protectiveStop.quantity !== newStopQty) {
-    db.run(`
-      UPDATE orders
-      SET quantity = ?, last_updated = ?
-      WHERE client_order_id = ?
-    `, [newStopQty, now, protectiveStop.client_order_id]);
-
-    // Log adjustment
+    db.run('UPDATE orders SET quantity = ?, last_updated = ? WHERE id = ?', [newQty, now, child.id]);
     db.run(`
       INSERT INTO events (type, source, detail, created_at)
       VALUES (?, ?, ?, ?)
@@ -286,40 +248,19 @@ function adjustProtectiveStop(order, cumQty) {
       'protective_stop_adjusted',
       'fill-handler',
       JSON.stringify({
+        accountId: child.account_id,
         entryOrderId: order.client_order_id,
-        stopOrderId: protectiveStop.client_order_id,
-        previousQuantity: protectiveStop.quantity,
-        newQuantity: newStopQty,
+        stopOrderId: child.client_order_id,
+        orderType: child.order_type,
+        previousQuantity: child.quantity,
+        newQuantity: newQty,
         cumQty
       }),
       now
     ]);
+    adjusted.push({ ...child, previousQuantity: child.quantity, quantity: newQty });
   }
-
-  // Update tripwire if exists
-  if (tripwire && tripwire.quantity !== newStopQty) {
-    db.run(`
-      UPDATE tripwires
-      SET quantity = ?, updated_at = ?
-      WHERE id = ?
-    `, [newStopQty, now, tripwire.id]);
-
-    // Log tripwire adjustment (single permitted mutation)
-    db.run(`
-      INSERT INTO events (type, source, detail, created_at)
-      VALUES (?, ?, ?, ?)
-    `, [
-      'tripwire_quantity_adjusted',
-      'fill-handler',
-      JSON.stringify({
-        tripwireId: tripwire.id,
-        previousQuantity: tripwire.quantity,
-        newQuantity: newStopQty,
-        reason: 'partial_fill_adjustment'
-      }),
-      now
-    ]);
-  }
+  return adjusted;
 }
 
 /**

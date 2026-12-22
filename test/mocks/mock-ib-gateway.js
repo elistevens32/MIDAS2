@@ -244,6 +244,17 @@ class MockIBGateway extends EventEmitter {
     this._call('placeOrder', [orderId, contract, { ...order }]);
     if (orderId >= this.nextId) this.nextId = orderId + 1;
 
+    // Same id as a transmitted working order: a modification (IBKR keeps
+    // the fills and status, takes the new quantity/prices).
+    const existing = this.orders.get(orderId);
+    if (existing && existing.transmitted && isWorking(existing)) {
+      existing.order = { ...existing.order, ...order, parentId: existing.order.parentId };
+      this.modifications = (this.modifications || 0) + 1;
+      this.emit('openOrder', orderId, existing.contract, existing.order, { status: existing.status });
+      this._status(existing);
+      return;
+    }
+
     const record = {
       orderId,
       contract,
@@ -315,8 +326,20 @@ class MockIBGateway extends EventEmitter {
         rec.delayed = this.delayBars;
         return;
       }
+      if (this.fillMode === 'half') {
+        // Half fills now, the rest stays working (fillRest() completes it)
+        this._fill(rec, Math.floor(rec.order.totalQuantity / 2), this.lastPrice, false);
+        return;
+      }
       this._fill(rec, rec.order.totalQuantity, this.lastPrice, this.fillMode === 'partial');
     }
+  }
+
+  /** Fill what is left of an order (after fill mode 'half'). */
+  fillRest(orderId, price = this.lastPrice) {
+    const rec = this.orders.get(orderId);
+    if (!rec || !isWorking(rec)) return;
+    this._fill(rec, rec.order.totalQuantity - rec.filled, price, false);
   }
 
   _fillDelayed() {

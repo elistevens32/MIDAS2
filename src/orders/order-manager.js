@@ -40,6 +40,8 @@ const hookup = require('../core/hookup');
 const expectations = require('../safety/expectations');
 const stateMachine = require('./state-machine');
 const pacer = require('./pacer');
+const commission = require('./commission');
+const fillHandler = require('./fill-handler');
 
 // IBKR status -> orders.status (CHECK constraint values)
 const STATUS_MAP = Object.freeze({
@@ -717,6 +719,11 @@ function handleExecDetails(accountId, e) {
     }
   }
 
+  // Partial fills (Hookup H2.3): protective children cover exactly what is filled.
+  if (!order.is_protective && !order.is_exit && fillsOn()) {
+    resizeProtection(accountId, order, result.filled);
+  }
+
   if (result.status === 'filled') {
     journal.confirmOutcome({ clientOrderId: order.client_order_id, outcome: 'filled' });
     slippage.recordFill({
@@ -739,20 +746,69 @@ function handleExecDetails(accountId, e) {
   };
 }
 
+function fillsOn() {
+  return hookup.isEnabled('h2') && hookup.isEnabled('h2_fills');
+}
+
+function rowToOrder(row) {
+  return {
+    clientOrderId: row.client_order_id,
+    brokerOrderId: row.broker_order_id,
+    symbol: row.symbol,
+    conId: row.con_id,
+    action: row.action,
+    quantity: row.quantity,
+    orderType: row.order_type,
+    limitPriceCents: row.limit_price_cents,
+    stopPriceCents: row.stop_price_cents,
+    tif: row.tif,
+    ocaGroup: row.oca_group,
+    isProtective: !!row.is_protective,
+    isExit: !!row.is_exit
+  };
+}
+
 /**
- * IBKR commissionReport: attach commission to the fill.
+ * Resize the entry's working stop/target to the filled quantity
+ * (fillHandler.adjustProtectiveStop) and send the change to IBKR.
+ */
+function resizeProtection(accountId, entry, cumQty) {
+  let adjusted = [];
+  try {
+    adjusted = fillHandler.adjustProtectiveStop(entry, cumQty);
+  } catch (err) {
+    console.error(`[OrderManager] protective resize failed for ${entry.client_order_id}: ${err.message}`);
+    return [];
+  }
+  if (adjusted.length === 0) return [];
+  const gw = gatewayProvider(accountId);
+  for (const child of adjusted) {
+    if (child.broker_order_id == null) continue; // not sent yet: goes out with the new quantity
+    try {
+      if (!gw) throw new Error('no order gateway for account');
+      gw.modifyOrder(rowToOrder(child), { parentBrokerOrderId: entry.broker_order_id });
+    } catch (err) {
+      logEvent('protective_resize_failed', {
+        accountId,
+        entryOrderId: entry.client_order_id,
+        clientOrderId: child.client_order_id,
+        quantity: child.quantity,
+        error: err.message
+      });
+    }
+  }
+  return adjusted;
+}
+
+/**
+ * IBKR commissionReport: commission and realized P&L go onto the fill
+ * (Hookup H2.3: owned by orders/commission).
  */
 function handleCommissionReport(accountId, e) {
   const r = e.commissionReport || e;
   if (!r || !r.execId) return { matched: false };
-  const commissionCents = r.commission != null && Number.isFinite(Number(r.commission)) && Number(r.commission) < 1e9
-    ? Math.round(Number(r.commission) * 100)
-    : null;
-  const res = db.run(`
-    UPDATE fills SET commission_cents = ?, commission_currency = ?, pnl_cents_provisional = 0
-    WHERE execution_id = ? AND account_id = ?
-  `, [commissionCents, r.currency || null, r.execId, accountId]);
-  return { matched: res.changes > 0 };
+  const res = commission.handleCommissionReport({ ...r, accountId });
+  return { matched: !!res.success, duplicate: !!res.duplicate };
 }
 
 /**
