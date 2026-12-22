@@ -10,12 +10,25 @@
  * Only two detectors default to 'reduce_only':
  * - stale_market_data
  * - genuine_reconciliation_break
+ *
+ * Hookup Plan V2, H1.5: every detector raises its cause through
+ * applyPolicy(), never through the enforcer directly. The policy decides
+ * WHETHER a cause is raised (alert = logged only); the triage registry still
+ * decides tier and scope. checkAgainstRegistry() reports policies the
+ * registry would not honour (e.g. reduce_only for a tier 1 cause).
+ * Switch: hookup.h1_policy. Off = every detector raises its cause as it did
+ * before H1.5 (straight to the enforcer).
  */
 
 const fs = require('fs');
 const path = require('path');
 const yaml = require('js-yaml');
 const enforcer = require('../triage/enforcer');
+const registry = require('../triage/registry');
+const hookup = require('../core/hookup');
+
+const DEFAULT_CONFIG_DIR = path.join(__dirname, '..', '..', 'config');
+const TIER_FOR_RESPONSE = Object.freeze({ reduce_only: 2, wind_down: 3 });
 
 // Valid responses for any detector
 const VALID_RESPONSES = Object.freeze(['alert', 'reduce_only', 'wind_down']);
@@ -41,11 +54,16 @@ const DEFAULT_POLICIES = Object.freeze({
   naked_position: 'alert',
   protective_order_stuck: 'alert',
   kill_switch_failed: 'alert',
-  pacer_backlog: 'alert'
+  pacer_backlog: 'alert',
+
+  // Raised straight to the enforcer (reduce_only) before H1.5; routed
+  // through the policy since, with the same response, so nothing got weaker.
+  stale_account_data: 'reduce_only',
+  market_data_delayed: 'reduce_only'
 });
 
 let loadedPolicies = null;
-let configDir = null;
+let configDir = DEFAULT_CONFIG_DIR;
 
 /**
  * Initialize with config directory.
@@ -53,7 +71,7 @@ let configDir = null;
  * @param {string} dir - Config directory path
  */
 function init(dir) {
-  configDir = dir;
+  configDir = dir || DEFAULT_CONFIG_DIR;
   loadedPolicies = null;
 }
 
@@ -126,10 +144,17 @@ function getResponse(detectorId) {
  * @param {string} params.clearCondition - What must be true to clear
  * @returns {Object} Result with response and any cause raised
  */
-function applyPolicy({ detectorId, detail, clearCondition }) {
+function applyPolicy({ detectorId, detail, clearCondition, resource = null, sourceModule = null }) {
+  // Switched off: behave as before H1.5 (raise straight through the enforcer).
+  if (!(hookup.isEnabled('h1') && hookup.isEnabled('h1_policy'))) {
+    const result = enforcer.raiseModeCause(detectorId, { detail, clearCondition, resource, sourceModule });
+    return { response: 'bypassed', causeRaised: result.wasRaised, cause: result.cause, detectorId };
+  }
+
   const response = getResponse(detectorId);
 
   if (response === 'alert') {
+    recordAlertOnly({ detectorId, detail, resource, sourceModule });
     return {
       response: 'alert',
       causeRaised: false,
@@ -143,7 +168,9 @@ function applyPolicy({ detectorId, detail, clearCondition }) {
   try {
     const result = enforcer.raiseModeCause(detectorId, {
       detail,
-      clearCondition
+      clearCondition,
+      resource,
+      sourceModule
     });
 
     return {
@@ -162,6 +189,42 @@ function applyPolicy({ detectorId, detail, clearCondition }) {
       detectorId
     };
   }
+}
+
+/**
+ * A detector fired but its policy is 'alert': keep a record, change no mode.
+ */
+function recordAlertOnly({ detectorId, detail, resource, sourceModule }) {
+  try {
+    const db = require('../core/db');
+    const clock = require('../core/clock');
+    db.run('INSERT INTO events (type, source, detail, created_at) VALUES (?, ?, ?, ?)', [
+      'policy_alert', sourceModule || 'trading-mode-policy',
+      JSON.stringify({ detectorId, resource, detail }), clock.now()
+    ]);
+  } catch (err) {
+    // Recording is best effort (no database in some unit tests)
+  }
+}
+
+/**
+ * Policies the triage registry would not carry out: the cause is not
+ * catalogued, or its tier gives a different mode than the policy asks for.
+ *
+ * @returns {Array<{detectorId, response, problem}>}
+ */
+function checkAgainstRegistry() {
+  const problems = [];
+  for (const [detectorId, response] of Object.entries(getAllPolicies())) {
+    if (response === 'alert') continue;
+    const entry = registry.lookup(detectorId);
+    if (!entry) {
+      problems.push({ detectorId, response, problem: 'not in the triage registry' });
+    } else if (entry.tier !== TIER_FOR_RESPONSE[response]) {
+      problems.push({ detectorId, response, problem: `registry tier ${entry.tier} does not give ${response}` });
+    }
+  }
+  return problems;
 }
 
 /**
@@ -215,6 +278,7 @@ module.exports = {
   getAllPolicies,
   willTriggerModeChange,
   getDefaultPolicies,
+  checkAgainstRegistry,
   VALID_RESPONSES,
   DEFAULT_POLICIES
 };

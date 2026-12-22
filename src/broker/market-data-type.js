@@ -116,7 +116,9 @@ function updateType(dataType) {
           : `Market data type ${dataType} is not expected type ${expectedType}`;
 
     // Escalate immediately (scope/tier from registry MKTD-001)
-    enforcer.raiseModeCause(DELAYED_DATA_CAUSE_KEY, {
+    require('../safety/trading-mode-policy').applyPolicy({
+      detectorId: DELAYED_DATA_CAUSE_KEY,
+      sourceModule: 'market-data-type',
       detail: reason
     });
 

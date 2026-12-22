@@ -125,6 +125,14 @@ async function startup(options = {}) {
       console.log('[STARTUP] Step 1: Config validated (MIDAS_NO_TRADE=true, orders blocked)');
     }
 
+    // Trading-mode policy (H1.5): every detector raises its cause through it.
+    // A policy the triage registry would not carry out is a config error.
+    const tradingModePolicy = require('../safety/trading-mode-policy');
+    tradingModePolicy.reloadPolicies();
+    for (const p of tradingModePolicy.checkAgainstRegistry()) {
+      console.error(`[STARTUP] trading-mode-policy.yaml: ${p.detectorId}: ${p.response} - ${p.problem}`);
+    }
+
     // ═══════════════════════════════════════════════════════════
     // STEP 2-3: Database and State Store
     // ═══════════════════════════════════════════════════════════
