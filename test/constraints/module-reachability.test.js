@@ -114,6 +114,7 @@ const WIRED = [
   'scheduler/handlers/session',
   'scheduler/index',
   'scheduler/recurring-tasks',
+  'scheduler/task-config', // loads config/scheduled-tasks.yaml
   'startup/orchestrator',
   'startup/pipeline-factory',
   'startup/start-scheduler',
