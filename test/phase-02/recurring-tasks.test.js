@@ -34,6 +34,10 @@ function setupTestDb() {
   // Run migrations
   const migrations = require('../../src/core/migrations');
   migrations.migrateUp(MIGRATIONS_DIR);
+
+  // These tests drive the task engine with their own tasks; drop the ones
+  // migrations seed (e.g. 336 connection_daily_reset).
+  db.run('DELETE FROM scheduled_tasks');
 }
 
 function teardownTestDb() {
