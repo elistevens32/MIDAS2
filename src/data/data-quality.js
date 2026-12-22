@@ -226,8 +226,10 @@ function wire(options = {}) {
   wired = true;
   console.log(`[DataQuality] wired: ${STEPS.filter(s => isEnabled(s)).join(', ')}`);
 
+  // The recurring tasks (stale_data_check, preopen_check, contract_refresh,
+  // calendar_fetch, bar_retention_cleanup) are loaded by scheduler/task-config
+  // like every other task: config/scheduled-tasks.yaml `enabled` decides.
   if (options.startup) {
-    loadScheduledTasks();
     // Local only (static file + stored IBKR hours): the Bell knows holidays
     // and half days from the first tick, not from Sunday's calendar_fetch
     if (isEnabled('calendar')) {
@@ -238,31 +240,6 @@ function wire(options = {}) {
   }
 
   return { wired: true };
-}
-
-// The recurring tasks data quality relies on, and the step that owns each.
-// Nothing loaded config/scheduled-tasks.yaml before H1.3, and task-config
-// loads only the safety tasks by default, so these are loaded here.
-const DATA_QUALITY_TASKS = Object.freeze({
-  stale_data_check: 'staleness',     // H5.1 every minute 13-21 UTC
-  preopen_check: 'gaps',             // H5.2 gap repair 15 min before the open
-  contract_refresh: 'contracts',     // H5.5 daily 06:00 UTC
-  calendar_fetch: 'calendar',        // H5.6 weekly
-  bar_retention_cleanup: 'retention' // H5.4 weekly
-});
-
-function loadScheduledTasks() {
-  const ids = Object.entries(DATA_QUALITY_TASKS).filter(([, step]) => isEnabled(step)).map(([id]) => id);
-  if (ids.length === 0) return { loaded: [], skipped: [] };
-  try {
-    const { handlers } = require('../scheduler/handlers');
-    const r = require('../scheduler/task-config').loadFromConfig({ only: ids, handlers });
-    console.log(`[DataQuality] scheduled tasks loaded: ${r.loaded.join(', ')}`);
-    return r;
-  } catch (err) {
-    console.error(`[DataQuality] could not load scheduled tasks: ${err.message}`);
-    return { loaded: [], skipped: [], error: err.message };
-  }
 }
 
 /**
@@ -1298,10 +1275,6 @@ module.exports = {
   // H5.7
   processDeferred,
   DEFERRED_GAP_REPAIR,
-
-  // scheduler
-  loadScheduledTasks,
-  DATA_QUALITY_TASKS,
 
   // constants
   OPEN_GRACE_MS

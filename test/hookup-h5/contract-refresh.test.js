@@ -168,18 +168,4 @@ describe('H5.5 contract refresh', () => {
     assert.strictEqual(ib.requests.length, 0);
     delete process.env.MIDAS_HOOKUP_H5_CONTRACTS;
   });
-
-  it('the data-quality tasks are loaded from scheduled-tasks.yaml', () => {
-    db.run('DELETE FROM scheduled_tasks');
-    const r = dataQuality.loadScheduledTasks();
-    assert.deepStrictEqual(r.loaded.sort(), ['bar_retention_cleanup', 'calendar_fetch', 'contract_refresh', 'preopen_check', 'stale_data_check']);
-    const rows = db.query('SELECT id, next_run_at FROM scheduled_tasks ORDER BY id');
-    assert.strictEqual(rows.length, 5);
-    assert.ok(rows.every(row => row.next_run_at > 0));
-
-    process.env.MIDAS_HOOKUP_H5_CONTRACTS = 'false';
-    db.run('DELETE FROM scheduled_tasks');
-    assert.ok(!dataQuality.loadScheduledTasks().loaded.includes('contract_refresh'));
-    delete process.env.MIDAS_HOOKUP_H5_CONTRACTS;
-  });
 });
