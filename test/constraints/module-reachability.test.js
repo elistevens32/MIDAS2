@@ -39,6 +39,7 @@ const WIRED = [
   'broker/event-dispatcher',
   'broker/farm-health',
   'broker/gateway-launcher',
+  'broker/gateway-probe', // H4.5
   'broker/ibkr-session-provider',
   'broker/instrument-spec',
   'broker/market-data-type',

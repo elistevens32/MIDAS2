@@ -328,6 +328,8 @@ module.exports = {
   startForAccounts,
   stop,
   getStatus,
+  // H4.5: the gateway probe looks at the port and process the same way
+  _probes: { isPortListening, isGatewayProcessRunning },
   EXIT_REFUSED,
   EXIT_LOGIN_FAILED,
   EXIT_STUCK,

@@ -13,6 +13,7 @@
  *   H4.2 alert policy: connection monitor feeds notifications/alert-policy
  *   H4.3 Telegram commands
  *   H4.4 Healthchecks.io (pinged by the healthcheck_ping scheduler task)
+ *   H4.5 Gateway probe: down vs needs a login / 2FA, gateway_probes table
  *   H4.6 restart window: disconnects classified by broker/restart-window
  */
 
@@ -161,6 +162,16 @@ function attachSupervisors(connections) {
     if (stepEnabled('alert_policy')) connectionAlerts().attach(accountId, supervisor);
   }
   if (stepEnabled('alert_policy')) connectionAlerts().start();
+
+  // H4.5: Gateway probe (paper accounts only), results to the alert policy
+  if (stepEnabled('probe') && !require('../broker/gateway-probe').getInstance()) {
+    const registry = require('../core/account-registry');
+    const accounts = connections.map(c => c.account || registry.getAccount(c.accountId)).filter(Boolean);
+    require('../broker/gateway-probe').startForAccounts(accounts, {
+      isSupervisorReady: (id) => { const s = supervisors.get(id); return Boolean(s && s.isReady && s.isReady()); },
+      onResult: (id, probe) => { if (stepEnabled('alert_policy')) connectionAlerts().onProbe(id, probe); }
+    });
+  }
 }
 
 function connectionAlerts() {
@@ -176,6 +187,7 @@ function stop() {
     connectionAlerts().reset();
     require('../notifications/telegram').stopPolling();
     require('../notifications/healthchecks').reset();
+    require('../broker/gateway-probe').stop();
     require('../notifications').stop();
   } catch (err) {
     console.error('[H4] stop error:', err.message);

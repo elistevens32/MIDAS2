@@ -17,8 +17,8 @@
  *   weekend                 never; from Sunday 18:00 ET the overnight rule applies
  *   Gateway restart window  never; only if still down when it ends (overrun),
  *                           then by the rules above counted from the window end
- *   2FA needed (probe)      at once (error), except inside the Sunday cold
- *                           restart window and the weekend
+ *   2FA needed (probe)      at once (error), except inside a Gateway restart
+ *                           window (daily or Sunday cold restart) and the weekend
  *
  * Severity routing and quiet hours stay in notifications/router.js: critical
  * and error always go out; warning respects quiet hours. An alert the router
@@ -215,9 +215,10 @@ class AlertPolicy {
 
     // 2FA / logged out: the one thing that needs the phone
     if (s.lastProbe && s.lastProbe.outcome === 'unauthenticated' && !(s.open && s.open.kind === '2fa')) {
+      // Not during a scheduled restart (a login is expected then; still
+      // needing one when the window ends is alerted) nor on the weekend.
       const w = this.restartWindow.getWindowStatus(ts);
-      const inColdWindow = w.inWindow && w.type === this.restartWindow.WINDOW_TYPE.COLD;
-      if (!inColdWindow && phase !== PHASE.WEEKEND) {
+      if (!w.inWindow && phase !== PHASE.WEEKEND) {
         this._open(accountId, s, '2fa', 'error',
           `Gateway for ${acct} needs a login: ${s.lastProbe.detail || 'IBKR 2FA / login required'}. Approve the IBKR push on your phone or check the Gateway window.`);
         return;
