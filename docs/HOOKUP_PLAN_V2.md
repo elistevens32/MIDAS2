@@ -268,7 +268,7 @@ Update this table as each phase moves.
 |---|---|---|---|
 | Baseline 2026-12-22 | — | 97 / 156 | 59 not connected, 10 half-built |
 | H0 Groundwork and connection events | not started | | |
-| H1 Safe when unattended | not started | | |
+| H1 Safe when unattended | done on branch `hookup/h1-h2` (2026-12-22), not merged; paper-session exit pending | 113 / 162 on the branch (H0's module-map script; every H1 module reachable; `core/durability` deleted) | see H1 notes below |
 | H2 Order lifecycle | not started | | |
 | H3 Exits and rules | not started | | |
 | H4 Alerts and connection visibility | not started | | |
@@ -277,3 +277,36 @@ Update this table as each phase moves.
 | H7 Multi-instance, live readiness | not started | | |
 
 Target at the end of H7: 152 of 155 modules reachable (156 minus the deleted `core/system-state`). The three that stay unreachable on purpose are the script-only tools: `core/migrations`, `control/control-scenario` and `testing/chaos-injector`. If `core/durability` is retired in H1.9, the target becomes 151 of 154.
+
+## 7. H1 notes (2026-12-22, branch `hookup/h1-h2`)
+
+All ten steps are committed, one per step, with integration tests in `test/hookup-h1/` (real dispatcher, order gateway, order manager, journal and scheduler; fake IBKR `test/mocks/mock-ib-gateway.js` via `test/mocks/hookup-harness.js`). Switches: `h1` plus one `h1_*` key per step in `config/system.yaml` (read by `src/core/hookup.js`, same file as H0's).
+
+| Step | Where it landed | Test |
+|---|---|---|
+| H1.1 crash recovery | `src/startup/account-readiness.js` (`prepareAccount`, orchestrator step 9): IBKR open orders and today's executions replayed into the order manager, then `crashRecovery.performRecovery({ accountId, resolve })` | `crash-restart.test.js` (kill with an open position, stop fills while down, restart) |
+| H1.2 graceful shutdown | `src/safety/shutdown-wiring.js`, `app.js`; order gateway entry blockers | `graceful-shutdown.test.js` (SIGTERM during an open order) |
+| H1.3 watchdog | `src/safety/watchdog-wiring.js`, task `watchdog_check` (every minute plus 30 s later) | `watchdog.test.js` (naked position) |
+| H1.4 wind-down | `src/safety/wind-down-wiring.js`, tasks `wind_down_start` (close-15m) and `wind_down_tick`, Control Center button | `wind-down.test.js` (simulated 15:45, flat at 15:57) |
+| H1.5 policy | `trading-mode-policy.applyPolicy()` used by break classifier, account-state, market-data-type, watchdog, readiness, disk | `trading-mode-policy.test.js` |
+| H1.6 expectations | order manager registers one per execution; `expected` classifier registered | `expectations.test.js` |
+| H1.7 scheduled reconciliation | `src/scheduler/handlers/safety.js` wraps `reconcile_*`; protective-stop check after every readiness check | `scheduled-reconcile.test.js` |
+| H1.8 process health | `src/core/process-health.js`; Disk card on the health page; registry PERS-010 `disk_space_critical` | `process-health.test.js` |
+| H1.9 durability | retired (measured 0.014 ms per insert on a copy of the real database) | - |
+| H1.10 entry gate | per-account gate in `account-readiness.js`, enforced by the order gateway | `entry-gate.test.js` |
+
+**Found and fixed on the way** (they affect every phase):
+- `config/scheduled-tasks.yaml` was never loaded: the `scheduled_tasks` table was empty and no recurring task had ever run. `src/scheduler/task-config.js` now loads the SAFETY tasks only (`h1_scheduled_tasks`). `scheduler_all_tasks` (off) would load all of them, including `session_open`: **decision for Eli**.
+- Session-relative schedules (`close-3m`) re-ran on every tick after their time (`calculateNextRun` returned today's time when it had passed).
+- The risk gate let entries through in `wind_down` and `flatten` mode.
+- `crashRecovery.performRecovery` would have flagged every working GTC stop as an orphan at each restart.
+- No reconciliation break classifier was registered in production: every difference counted as genuine.
+
+**Deliberately not done:** the watchdog does not check connection state (owned by H0's connectivity events) or stale market data (owned by H5's staleness). Disk emergency (2%) raises the same cause and does not shut MIDAS down. The plan asked for the watchdog every 30 s from a task; the scheduler resolves minutes, so the task runs a second pass 30 s later.
+
+**Pending (needs Eli or a paper session):**
+- Restart MIDAS on the merged code outside market hours, then check the startup log for step 9/10 lines (`entries OPEN`), `Loaded N scheduled task(s)`, and no `trading-mode-policy.yaml` errors.
+- Paper exit criterion: one Control harness afternoon ending with the automatic wind-down to flat (15:45 wind-down, 15:57 flatten).
+- After the merge, add the H1 modules to the WIRED list in `test/constraints/module-reachability.test.js` (H0): crash-recovery, shutdown, watchdog, wind-down, trading-mode-policy, expectations, event-loop-monitor, disk-monitor, classifiers/expected.
+- The Mac's data disk was at 9.9% free on 2026-12-22: the health page shows Disk amber; at 5% MIDAS goes reduce_only.
+
