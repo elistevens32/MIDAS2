@@ -38,6 +38,7 @@ const orderGateway = require('../broker/order-gateway');
 const { dispatcher, EventType } = require('../broker/event-dispatcher');
 const hookup = require('../core/hookup');
 const expectations = require('../safety/expectations');
+const stateMachine = require('./state-machine');
 
 // IBKR status -> orders.status (CHECK constraint values)
 const STATUS_MAP = Object.freeze({
@@ -283,6 +284,37 @@ function submit(orders, context) {
   };
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// Status changes (Hookup H2.1): only through the order state machine.
+// An illegal change is logged by the state machine and refused; the order
+// keeps its status. Switch hookup.h2_state_machine off = direct writes.
+// ═══════════════════════════════════════════════════════════════════════════
+
+function stateMachineOn() {
+  return hookup.isEnabled('h2') && hookup.isEnabled('h2_state_machine');
+}
+
+/**
+ * Change an order's status.
+ * @returns {{ success: boolean, status: string }} status = what the row holds now
+ */
+function setStatus(order, newStatus, trigger) {
+  if (order.status === newStatus) return { success: true, status: newStatus, idempotent: true };
+  if (!stateMachineOn()) {
+    db.run('UPDATE orders SET status = ?, last_updated = ? WHERE id = ?', [newStatus, clock.now(), order.id]);
+    return { success: true, status: newStatus };
+  }
+  const r = stateMachine.transition(order.client_order_id, newStatus, { trigger });
+  if (!r.success) {
+    logEvent('order_status_refused', {
+      accountId: order.account_id, clientOrderId: order.client_order_id,
+      from: order.status, to: newStatus, trigger, reason: r.reason
+    });
+    return { success: false, status: order.status, reason: r.reason };
+  }
+  return { success: true, status: newStatus };
+}
+
 function primaryId(orders) {
   const primary = orders.find(o => !o.parentId) || orders[0];
   return primary.clientOrderId;
@@ -335,11 +367,11 @@ function getSubmissionPrice(order) {
 function markRejected(clientOrderIds, reason) {
   const now = clock.now();
   for (const id of clientOrderIds) {
-    db.run(
-      `UPDATE orders SET status = 'rejected', reject_reason = ?, last_updated = ?
-       WHERE client_order_id = ? AND status NOT IN ('filled', 'cancelled')`,
-      [reason, now, id]
-    );
+    const order = getOrder(id);
+    if (order && order.status !== 'filled' && order.status !== 'cancelled') {
+      const r = setStatus(order, 'rejected', 'rejected');
+      if (r.success) db.run('UPDATE orders SET reject_reason = ?, last_updated = ? WHERE id = ?', [reason, now, order.id]);
+    }
     try {
       journal.confirmOutcome({ clientOrderId: id, outcome: 'rejected' });
     } catch (err) {
@@ -372,7 +404,7 @@ function requestCancel(accountId, orderRows, reason) {
     }
     if (o.broker_order_id == null) {
       // Never reached IBKR: cancel locally.
-      db.run(`UPDATE orders SET status = 'cancelled', last_updated = ? WHERE id = ?`, [now, o.id]);
+      setStatus(o, 'cancelled', 'local_cancel');
       journal.confirmOutcome({ clientOrderId: o.client_order_id, outcome: 'cancelled' });
       continue;
     }
@@ -432,12 +464,14 @@ function handleOrderStatus(accountId, e) {
     newStatus = order.status === 'pending' ? 'submitted' : order.status;
   }
 
+  const changed = setStatus(order, newStatus, `ibkr:${e.status}`);
+  if (!changed.success) return { matched: true, refused: true, status: order.status, reason: changed.reason };
   db.run(`
     UPDATE orders
-    SET status = ?, perm_id = COALESCE(?, perm_id), why_held = ?,
+    SET perm_id = COALESCE(?, perm_id), why_held = ?,
         submitted_at = COALESCE(submitted_at, ?), last_updated = ?
     WHERE id = ?
-  `, [newStatus, e.permId || null, e.whyHeld || null, now, now, order.id]);
+  `, [e.permId || null, e.whyHeld || null, now, now, order.id]);
 
   if (order.status === 'pending' && newStatus !== 'pending') {
     slippage.recordAck({ clientOrderId: order.client_order_id, ackTime: now });
@@ -515,12 +549,14 @@ function handleExecDetails(accountId, e) {
     const filled = (order.filled_quantity || 0) + shares;
     const prevValue = (order.avg_fill_price_cents || 0) * (order.filled_quantity || 0);
     const avg = Math.round((prevValue + priceCents * shares) / filled);
-    const status = filled >= order.quantity ? 'filled' : (order.status === 'pending' ? 'submitted' : order.status);
+    const wanted = filled >= order.quantity ? 'filled' : (order.status === 'pending' ? 'submitted' : order.status);
+    // The fill is booked whatever the status says; a refused status change
+    // (e.g. a fill after MIDAS recorded a cancel) is logged by setStatus.
+    const status = setStatus(order, wanted, 'execution').status;
     db.run(`
-      UPDATE orders SET filled_quantity = ?, avg_fill_price_cents = ?, last_fill_at = ?,
-        status = ?, last_updated = ?
+      UPDATE orders SET filled_quantity = ?, avg_fill_price_cents = ?, last_fill_at = ?, last_updated = ?
       WHERE id = ?
-    `, [filled, avg, now, status, now, order.id]);
+    `, [filled, avg, now, now, order.id]);
 
     const pos = positionTracker.applyFill({
       accountId,
@@ -607,8 +643,9 @@ function handleOrderError(accountId, e) {
   const now = clock.now();
   if (ORDER_CANCELLED_CODES.has(code)) {
     if (!TERMINAL_STATUSES.includes(order.status)) {
-      db.run(`UPDATE orders SET status = 'cancelled', last_updated = ? WHERE id = ?`, [now, order.id]);
-      journal.confirmOutcome({ clientOrderId: order.client_order_id, outcome: 'cancelled' });
+      if (setStatus(order, 'cancelled', `ibkr:error_${code}`).success) {
+        journal.confirmOutcome({ clientOrderId: order.client_order_id, outcome: 'cancelled' });
+      }
     }
     return { matched: true, status: 'cancelled' };
   }
@@ -828,7 +865,7 @@ function handleRejection(clientOrderId, reason) {
 function handleCancellation(clientOrderId, reason) {
   const order = getOrder(clientOrderId);
   if (!order) return;
-  db.run(`UPDATE orders SET status = 'cancelled', last_updated = ? WHERE id = ?`, [clock.now(), order.id]);
+  if (!setStatus(order, 'cancelled', 'cancellation').success) return;
   journal.confirmOutcome({ clientOrderId, outcome: 'cancelled' });
   logEvent('order_cancelled', { clientOrderId, accountId: order.account_id, reason });
 }
@@ -854,6 +891,7 @@ function logEvent(type, detail) {
 
 module.exports = {
   STATUS_MAP,
+  setStatus,
   WORKING_STATUSES,
   setGatewayProvider,
   setIBKRClient,

@@ -141,12 +141,14 @@ function indexOpenOrders(accountId, events) {
   return { byRef, byId };
 }
 
-function setLocalStatus(orderId, status, reason) {
-  db.run(
-    `UPDATE orders SET status = ?, reject_reason = COALESCE(?, reject_reason), last_updated = ?
-     WHERE id = ? AND status NOT IN ('filled', 'cancelled', 'rejected', 'inactive')`,
-    [status, reason, clock.now(), orderId]
-  );
+function setLocalStatus(order, status, reason) {
+  // Through the order state machine (H2.1) like every status change
+  const r = require('../orders/order-manager').setStatus(order, status, 'crash_recovery');
+  if (r.success) {
+    db.run('UPDATE orders SET reject_reason = COALESCE(?, reject_reason), last_updated = ? WHERE id = ?',
+      [reason, clock.now(), order.id]);
+  }
+  return r;
 }
 
 /**
@@ -171,13 +173,13 @@ function resolveEntry(accountId, entry, open) {
   if (live) return { outcome: 'submitted', detail: 'open at IBKR' };
 
   if (order.broker_order_id == null) {
-    setLocalStatus(order.id, 'rejected', 'never sent to IBKR (crash recovery)');
+    setLocalStatus(order, 'rejected', 'never sent to IBKR (crash recovery)');
     return { outcome: 'rejected', detail: 'never sent: no IBKR order id' };
   }
 
   // Sent, not open at IBKR, and no execution today finished it: IBKR
   // cancelled or expired it while MIDAS was not listening.
-  setLocalStatus(order.id, 'cancelled', 'not open at IBKR after reconnect (crash recovery)');
+  setLocalStatus(order, 'cancelled', 'not open at IBKR after reconnect (crash recovery)');
   return { outcome: order.filled_quantity > 0 ? 'cancelled' : 'expired', detail: 'not open at IBKR' };
 }
 
