@@ -42,6 +42,7 @@ function setup() {
 }
 
 function teardown() {
+  gatewayHooks = {};
   clock.resetToLive();
   try { db.closeDb && db.closeDb(); } catch (e) { /* ignore */ }
   try { db.resetDb && db.resetDb(); } catch (e) { /* ignore */ }
@@ -53,12 +54,20 @@ function teardown() {
   dbPath = null;
 }
 
+let gatewayHooks = {};
+
+/** Simulate IBKR's answers: { onPlace(group), onCancel(brokerOrderId), assertCanPlace(order) }. */
+function setGatewayHooks(hooks) { gatewayHooks = hooks || {}; }
+
 function fakeGateway() {
   return {
-    _assertCanPlace() {},
+    _assertCanPlace(o) { if (gatewayHooks.assertCanPlace) gatewayHooks.assertCanPlace(o); },
     allocateIds(n) { return Array.from({ length: n }, () => nextBrokerId++); },
-    placeGroup(group) { return group.map(o => ({ clientOrderId: o.clientOrderId, brokerOrderId: o.brokerOrderId })); },
-    cancelOrder() {},
+    placeGroup(group) {
+      if (gatewayHooks.onPlace) gatewayHooks.onPlace(group);
+      return group.map(o => ({ clientOrderId: o.clientOrderId, brokerOrderId: o.brokerOrderId }));
+    },
+    cancelOrder(id) { if (gatewayHooks.onCancel) gatewayHooks.onCancel(id); },
     reqGlobalCancel() {}
   };
 }
@@ -129,4 +138,4 @@ function cycle({ symbol = 'SPY', direction, qty, entry, exit, entryParts = [qty]
 function setTime(ms) { t0 = ms; clock.setTestTime(ms); }
 function getTime() { return t0; }
 
-module.exports = { setTime, getTime, setup, teardown, submitOrder, fill, cycle, ibkrCommission, ACCOUNT, INSTANCE, CON_IDS };
+module.exports = { setGatewayHooks, setTime, getTime, setup, teardown, submitOrder, fill, cycle, ibkrCommission, ACCOUNT, INSTANCE, CON_IDS };
