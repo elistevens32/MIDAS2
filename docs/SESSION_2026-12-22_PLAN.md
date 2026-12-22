@@ -104,3 +104,26 @@ instances per process.
 See the session notes: start MIDAS detached under `caffeinate`, and for
 lid-closed running either use clamshell mode (power + external display) or
 `sudo pmset -a disablesleep 1` (undo with `sudo pmset -a disablesleep 0`).
+
+
+## Progress 2026-12-22 (morning)
+
+**Blocker found:** Gateway's 23:45 restart hit "API support is not available for
+accounts that support free trading" (account on IBKR Lite). Eli switched to
+IBKR Pro on 2026-12-22; it takes effect after IBKR's overnight reset, so the
+API is expected to work on 2026-12-23. All Gateway-independent work done today:
+
+| Item | Status |
+|---|---|
+| Reconnect crash | Done 12-21 (86f4c9e, a34c34a); MIDAS survived the night retrying |
+| Test failures A-E | Done (80fc8f7). Suite 102/102. B was a real bug: wind-down was tier 2 (reduce_only), now tier 3 |
+| `db.queryFirst` | Done (5e7e0e0): strategies Pause/Start/stats, alerts, chart-data |
+| Reconcile with IBKR | Done (88becdf): startup + every reconnect; genuine break -> reduce_only on that account (scope bug fixed) |
+| Login guard | Done (62f9ded): stuck watchdog on API port (exit 77, no lockout), port preflight, sees hand-started Gateway, Lite message |
+| MIDAS starts Gateway | Done (7df9046): `MIDAS_GATEWAY_AUTOSTART=true` in `.env`; status in `/health/ibkr` `gatewayLauncher` |
+| Bracket script | Dry run OK; `--send` path fixed to use `harness-SPY` (FK) |
+
+**For 12-23 (first full trading test day):** restart MIDAS on the new code; once
+Pro is active, MIDAS launches Gateway itself; then bracket `--send`, one
+round trip, Control harness cycles, stress tests (plan section 4). Guard launch
+cap: launches from 12-21 20:47 onward age out over the day; `clear` resets it.
