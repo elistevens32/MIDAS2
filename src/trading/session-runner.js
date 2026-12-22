@@ -33,6 +33,7 @@ const { dispatcher, EventType } = require('../broker/event-dispatcher');
 const { MarketDataGate } = require('./market-data-gate');
 const { SnapshotQuoteManager } = require('./snapshot-quote');
 const { MARKET_DATA_TYPES } = require('../broker/market-data-type');
+const barEvents = require('../data/bar-events');
 
 // Session states
 const SessionState = {
@@ -389,6 +390,9 @@ class SessionRunner {
     }
 
     this.metrics.barsReceived++;
+
+    // Data quality (H5): staleness sees the bars strategies act on
+    barEvents.emitBar({ symbol, timeframe: `${this.config.barSizeSeconds}s`, openTime: time * 1000, source: 'realtime' });
 
     // BAR CLOSE EVALUATION
     if (this.config.evaluateOnBarClose && this.pipeline) {

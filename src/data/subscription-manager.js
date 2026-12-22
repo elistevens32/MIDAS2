@@ -17,6 +17,7 @@ const db = require('../core/db');
 const clock = require('../core/clock');
 const barStore = require('./bar-store');
 const aggregator = require('./aggregator');
+const barEvents = require('./bar-events');
 
 // Subscription states
 const SUBSCRIPTION_STATE = Object.freeze({
@@ -303,6 +304,9 @@ function handleBar({ reqId, bar }) {
   // Update subscription state
   subscription.lastBarTime = openTime;
   subscription.barsReceived++;
+
+  // Data quality (H5): every stored bar counts as a sign of life
+  barEvents.emitBar({ symbol: subscription.symbol, timeframe: '1m', openTime, source: barData.source });
 
   // If still backfilling and we receive current bars, transition to streaming
   const now = clock.now();

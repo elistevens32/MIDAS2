@@ -1,0 +1,315 @@
+'use strict';
+
+/**
+ * Data quality hookup (Hookup Plan V2, phase H5).
+ *
+ * The one place where the data-quality modules (staleness, gap-detector,
+ * backfill, adjustment-detector, retention) meet the running app. Scheduler
+ * handlers and startup call in here; nothing else calls those modules.
+ *
+ * Goal: strategies never act on stale, missing or adjusted bars.
+ *
+ * Switches (config/system.yaml, ground rule 3 of the plan):
+ *
+ *   hookup:
+ *     h5: true              # all of H5
+ *     h5_staleness: true    # optional, finer: one step only
+ *
+ * A step runs only if both `h5` and `h5_<step>` are true (missing = true).
+ * With a step switched off, its scheduler task falls back to the pre-H5
+ * behaviour, so the two never both run.
+ */
+
+const fs = require('fs');
+const path = require('path');
+const yaml = require('js-yaml');
+
+const clock = require('../core/clock');
+const eventLog = require('../core/event-log');
+const staleness = require('./staleness');
+const barEvents = require('./bar-events');
+
+// Default symbol for market-hours questions (the scheduler uses the same one)
+const DEFAULT_CALENDAR_SYMBOL = 'SPY';
+
+// Do not judge freshness in the first minutes of a session: subscriptions
+// are still starting.
+const OPEN_GRACE_MS = 3 * 60 * 1000;
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SWITCHES
+// After H0 merges, replace readSwitches() with core/hookup.isEnabled().
+// ═══════════════════════════════════════════════════════════════════════════
+
+const STEPS = ['staleness', 'gaps', 'adjustments', 'retention', 'contracts', 'calendar', 'deferred'];
+
+let switchCache = null;
+
+function readSwitches() {
+  if (switchCache) return switchCache;
+  switchCache = {};
+  try {
+    const file = path.join(__dirname, '..', '..', 'config', 'system.yaml');
+    const doc = yaml.load(fs.readFileSync(file, 'utf8')) || {};
+    if (doc.hookup && typeof doc.hookup === 'object') switchCache = { ...doc.hookup };
+  } catch (err) {
+    console.warn(`[DataQuality] could not read hookup switches (${err.message}); all enabled`);
+  }
+  return switchCache;
+}
+
+function switchValue(key) {
+  const env = process.env[`MIDAS_HOOKUP_${key.toUpperCase()}`];
+  if (env !== undefined && env !== '') return String(env).toLowerCase() !== 'false';
+  const v = readSwitches()[key];
+  return v === undefined ? true : String(v).toLowerCase() !== 'false';
+}
+
+/**
+ * @param {string} [step] - one of STEPS; omit for the whole phase
+ * @returns {boolean}
+ */
+function isEnabled(step) {
+  if (!switchValue('h5')) return false;
+  if (!step) return true;
+  if (!STEPS.includes(step)) throw new Error(`Unknown H5 step: ${step}`);
+  return switchValue(`h5_${step}`);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// CAUSES AND ALERTS - one adapter each
+// Causes: through triage/enforcer today. After H1 merges, global detectors
+// go through safety/trading-mode-policy.applyPolicy() instead (H1.5).
+// Alerts: event log + console today. After H4 merges, route to
+// notifications/index.
+// ═══════════════════════════════════════════════════════════════════════════
+
+const adapters = {
+  raiseCause: defaultRaiseCause,
+  clearCause: defaultClearCause,
+  sendAlert: defaultSendAlert
+};
+
+function defaultRaiseCause(causeKey, { resource = null, detail = null } = {}) {
+  const enforcer = require('../triage/enforcer');
+  return enforcer.raiseModeCause(causeKey, { resource, detail, sourceModule: 'data-quality' });
+}
+
+function defaultClearCause(causeKey, { resource = null, reason }) {
+  const enforcer = require('../triage/enforcer');
+  return enforcer.clearModeCause(causeKey, { resource, clearedBy: 'system:data-quality', reason });
+}
+
+function defaultSendAlert({ severity, alertKey, message }) {
+  const line = String(message || '').split('\n')[0];
+  (severity === 'info' ? console.log : console.warn)(`[DataQuality] ${severity.toUpperCase()} ${alertKey}: ${line}`);
+  eventLog.logEvent('data_quality_alert', 'data-quality', { severity, alertKey, message });
+}
+
+function raiseCause(causeKey, opts) {
+  try {
+    return adapters.raiseCause(causeKey, opts);
+  } catch (err) {
+    console.error(`[DataQuality] could not raise ${causeKey}: ${err.message}`);
+    return { wasRaised: false, error: err.message };
+  }
+}
+
+function clearCause(causeKey, opts) {
+  try {
+    return adapters.clearCause(causeKey, opts);
+  } catch (err) {
+    console.error(`[DataQuality] could not clear ${causeKey}: ${err.message}`);
+    return { wasCleared: false, error: err.message };
+  }
+}
+
+function sendAlert(alert) {
+  try {
+    adapters.sendAlert(alert);
+  } catch (err) {
+    console.error(`[DataQuality] alert failed (${alert.alertKey}): ${err.message}`);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// WIRING
+// ═══════════════════════════════════════════════════════════════════════════
+
+let wired = false;
+
+function onBar(bar) {
+  if (!bar || !bar.symbol) return;
+  staleness.recordBarReceived(bar.symbol, bar.openTime);
+}
+
+/**
+ * Connect the data-quality modules to the running app. Idempotent.
+ * Called by start-scheduler; scheduler handlers call it lazily too.
+ *
+ * @param {Object} [options] - test injection: raiseCause, clearCause, sendAlert
+ */
+function wire(options = {}) {
+  for (const key of Object.keys(adapters)) {
+    if (typeof options[key] === 'function') adapters[key] = options[key];
+  }
+  if (wired) return { wired: true, already: true };
+  if (!isEnabled()) {
+    console.log('[DataQuality] H5 hookup switched off (hookup.h5: false)');
+    return { wired: false, reason: 'switched_off' };
+  }
+
+  if (isEnabled('staleness')) {
+    staleness.init({
+      raiseCause: ({ causeId, detail }) => raiseCause(causeId, { detail }),
+      sendAlert
+    });
+    barEvents.onBar(onBar);
+  }
+
+  wired = true;
+  console.log(`[DataQuality] wired: ${STEPS.filter(s => isEnabled(s)).join(', ')}`);
+  return { wired: true };
+}
+
+/**
+ * Undo wire() and forget all state (tests).
+ */
+function reset() {
+  barEvents.offBar(onBar);
+  staleness.reset();
+  wired = false;
+  switchCache = null;
+  adapters.raiseCause = defaultRaiseCause;
+  adapters.clearCause = defaultClearCause;
+  adapters.sendAlert = defaultSendAlert;
+  haltCauses.clear();
+  feedDeathActive = false;
+}
+
+function isWired() {
+  return wired;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// H5.1 STALENESS
+// ═══════════════════════════════════════════════════════════════════════════
+
+// Symbols for which this module raised symbol_halted
+const haltCauses = new Set();
+let feedDeathActive = false;
+
+/**
+ * Is the regular session open, and past the opening grace period?
+ * Uses the Bell (session provider: contract hours, calendar, default).
+ */
+function marketState(timestamp, symbol = DEFAULT_CALENDAR_SYMBOL) {
+  const bell = require('../scheduler/bell');
+  if (!bell.hasProvider()) return { open: false, reason: 'no_session_provider' };
+  const phase = bell.getPhase(symbol, timestamp);
+  if (!phase.session || timestamp < phase.session.open || timestamp >= phase.session.close) {
+    return { open: false, reason: phase.reason || phase.phase };
+  }
+  if (timestamp - phase.session.open < OPEN_GRACE_MS) {
+    return { open: false, reason: 'opening_grace' };
+  }
+  return { open: true, session: phase.session };
+}
+
+/**
+ * The stale_data_check task (every minute, 13-21 UTC weekdays).
+ *
+ * During the regular session:
+ *   - every tracked symbol stale  -> feed death: reduce_only (feed_death) + alert
+ *   - some symbols stale, feed alive -> those symbols halted: symbol_halted
+ *     for each, the others keep trading
+ *   - bars return -> causes this module raised are cleared
+ *
+ * @param {Object} context - { timestamp }
+ * @returns {Object} what was decided
+ */
+function staleDataCheck(context = {}) {
+  const timestamp = context.timestamp ?? clock.now();
+  if (!wired) wire();
+
+  const market = marketState(timestamp, context.symbol);
+  if (!market.open) {
+    return { checked: false, reason: market.reason };
+  }
+
+  const result = staleness.checkStaleness();
+  const out = {
+    checked: true,
+    totalSymbols: result.totalSymbols,
+    feedDead: result.isFeedDead,
+    halted: [],
+    resumed: [],
+    feedRecovered: false
+  };
+
+  if (result.totalSymbols === 0) {
+    out.reason = 'no_symbols_tracked';
+    return out;
+  }
+
+  if (result.isFeedDead) {
+    if (!feedDeathActive) {
+      staleness.detectFeedDeath(); // raises feed_death (reduce_only) and alerts
+      feedDeathActive = true;
+      eventLog.logEvent('stale_data_detected', 'data-quality', {
+        timestamp, kind: 'feed_death', symbols: result.staleSymbols.map(s => s.symbol)
+      });
+    }
+    return out;
+  }
+
+  // Feed is alive
+  if (feedDeathActive) {
+    clearCause('feed_death', { reason: 'bars arriving again' });
+    feedDeathActive = false;
+    out.feedRecovered = true;
+    sendAlert({ severity: 'info', alertKey: 'staleness:feed_recovered', message: 'Market data feed recovered' });
+  }
+
+  for (const s of result.staleSymbols) {
+    if (s.isHalted) continue;
+    const seconds = Math.round(s.ageMs / 1000);
+    staleness.markHalted(s.symbol, `no bars for ${seconds}s while other symbols update`);
+    raiseCause('symbol_halted', { resource: s.symbol, detail: `${s.symbol}: no bars for ${seconds}s, feed alive` });
+    haltCauses.add(s.symbol);
+    out.halted.push(s.symbol);
+  }
+
+  for (const symbol of Array.from(haltCauses)) {
+    const st = staleness.getSymbolStatus(symbol);
+    if (st && !st.isHalted) {
+      clearCause('symbol_halted', { resource: symbol, reason: 'bars arriving again' });
+      haltCauses.delete(symbol);
+      out.resumed.push(symbol);
+    }
+  }
+
+  if (out.halted.length > 0) {
+    eventLog.logEvent('stale_data_detected', 'data-quality', { timestamp, kind: 'symbol_halted', symbols: out.halted });
+  }
+
+  return out;
+}
+
+module.exports = {
+  // switches
+  isEnabled,
+  STEPS,
+
+  // lifecycle
+  wire,
+  reset,
+  isWired,
+
+  // H5.1
+  staleDataCheck,
+  marketState,
+
+  // constants
+  OPEN_GRACE_MS
+};

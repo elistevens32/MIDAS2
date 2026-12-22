@@ -270,18 +270,18 @@ failure_modes:
     tier: 2
     scope: symbol
     symptom: "Symbol trading halted by exchange"
-    detection: "Trading halt notification received"
+    detection: "data-quality stale_data_check: no bars for the symbol beyond the freshness threshold while other symbols update (src/data/data-quality.js)"
     response: |
       1. Log halt notification
       2. raiseModeCause('symbol_halted', { resource: symbol })
       3. Block trading for affected symbol
     cause_key: symbol_halted
     ib_event: null
-    status: planned
-    last_tested: null
+    status: tested
+    last_tested: 2026-12-22
     blocked_by: null
     superseded_by: null
-    notes: "No detection exists - halt status tracking needed"
+    notes: "H5.1: detected from bar freshness, not an exchange halt message. Cleared automatically when bars return."
 
   # ═══════════════════════════════════════════════════════════════════════════
   # STALENESS/BACKFILL PLANNED - Detection points land with backfill/staleness integration
@@ -336,10 +336,12 @@ failure_modes:
       3. Critical alert - no market data arriving
     cause_key: feed_death
     ib_event: null
-    status: planned
-    last_tested: null
+    status: tested
+    last_tested: 2026-12-22
     blocked_by: null
     superseded_by: null
     notes: |
       Distinct from stale_quote (per-symbol) and market_data_delayed
       (type degradation). Feed death is total.
+      H5.1: checked every minute during the regular session (after a
+      3-minute opening grace); cleared automatically when bars return.

@@ -111,7 +111,15 @@
       "type": "object",
       "description": "Hookup Plan V2 switches, one per phase (docs/HOOKUP_PLAN_V2.md)",
       "properties": {
-        "h0": { "type": "boolean", "default": true, "description": "H0: act on IBKR connectivity messages 1100/1101/1102" }
+        "h0": { "type": "boolean", "default": true, "description": "H0: act on IBKR connectivity messages 1100/1101/1102" },
+        "h5": { "type": "boolean", "default": true, "description": "H5: data quality (staleness, gaps and backfill, adjustments, retention, contracts, calendar, deferred tasks)" },
+        "h5_staleness": { "type": "boolean", "default": true, "description": "H5.1: feed death -> reduce_only, halted symbols" },
+        "h5_gaps": { "type": "boolean", "default": true, "description": "H5.2: repair missing bars at startup and before the open" },
+        "h5_adjustments": { "type": "boolean", "default": true, "description": "H5.3: compare re-fetched bars with stored ones (splits, corrections)" },
+        "h5_retention": { "type": "boolean", "default": true, "description": "H5.4: bar retention through data/retention" },
+        "h5_contracts": { "type": "boolean", "default": true, "description": "H5.5: daily contract details refresh" },
+        "h5_calendar": { "type": "boolean", "default": true, "description": "H5.6: holidays and half days" },
+        "h5_deferred": { "type": "boolean", "default": true, "description": "H5.7: one-shot deferred tasks on each scheduler tick" }
       }
     },
     "strategyState": {
