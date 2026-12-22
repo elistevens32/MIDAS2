@@ -65,6 +65,7 @@ hookup:
   h2_routing: true             # H2.6 orders, fills, positions checked against the account (orders/routing-assertion)
   h2_inactive: true            # H2.7 IBKR Inactive classified (rejected, held, terminated); rejections alerted
   h2_modifications: true       # H2.8 order changes through orders/replace-tracker (one in flight, confirmed by IBKR)
+  h2_chaser: true              # H2.9 chase_orders task reprices or abandons unfilled entry limits
   # Load EVERY task in config/scheduled-tasks.yaml (session_open, backups,
   # reports, Gateway restart handling...). Off until Eli decides: before H1
   # nothing loaded the file and no recurring task ever ran.
