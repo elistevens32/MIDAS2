@@ -56,6 +56,9 @@ hookup:
   h1_protective_check: true    # H1.7 after each (re)connect and reconcile: every position has a working stop
   h1_process_health: true      # H1.8 event-loop and disk monitors; disk <= 5% free raises reduce_only
   h1_entry_gate: true          # H1.10 no entries per account until crash recovery + reconciliation pass
+  # H2: the full order lifecycle. h2: false switches off every h2_* step.
+  h2: true
+  h2_state_machine: true       # H2.1 order status changes only through orders/state-machine
   # Load EVERY task in config/scheduled-tasks.yaml (session_open, backups,
   # reports, Gateway restart handling...). Off until Eli decides: before H1
   # nothing loaded the file and no recurring task ever ran.
