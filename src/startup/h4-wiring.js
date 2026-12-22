@@ -10,6 +10,8 @@
  *
  *   H4.1 notifications: outbox drains to Telegram (or to the log when
  *        Telegram is not configured)
+ *   H4.2 alert policy: connection monitor feeds notifications/alert-policy
+ *   H4.6 restart window: disconnects classified by broker/restart-window
  */
 
 const hookup = require('../core/hookup');
@@ -73,7 +75,14 @@ function attachSupervisors(connections) {
     const supervisor = adapter && adapter.supervisor;
     if (!supervisor || supervisors.has(accountId)) continue;
     supervisors.set(accountId, supervisor);
+    // H4.2 / H4.6: alert policy, restart-window classification, connection_status
+    connectionAlerts().attach(accountId, supervisor);
   }
+  connectionAlerts().start();
+}
+
+function connectionAlerts() {
+  return require('../broker/connection-alerts');
 }
 
 /**
@@ -82,6 +91,7 @@ function attachSupervisors(connections) {
 function stop() {
   if (!started) return;
   try {
+    connectionAlerts().reset();
     require('../notifications').stop();
   } catch (err) {
     console.error('[H4] stop error:', err.message);

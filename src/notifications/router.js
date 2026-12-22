@@ -93,8 +93,9 @@ function isQuietHours() {
     return false;
   }
 
-  const now = clock.toDate();
-  const dayOfWeek = now.getUTCDay();
+  // Wall clock: UTC by default; quietHours.timeZone ('local' = this machine's
+  // zone, or an IANA name) makes quiet hours follow local time and DST (H4.2).
+  const { dayOfWeek, currentMinutes } = wallClock(clock.now(), config.quietHours.timeZone);
 
   // Check if today is a quiet day
   if (!config.quietHours.daysOfWeek.includes(dayOfWeek)) {
@@ -105,7 +106,6 @@ function isQuietHours() {
   const [startHour, startMin] = config.quietHours.start.split(':').map(Number);
   const [endHour, endMin] = config.quietHours.end.split(':').map(Number);
 
-  const currentMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
   const startMinutes = startHour * 60 + startMin;
   const endMinutes = endHour * 60 + endMin;
 
@@ -115,6 +115,20 @@ function isQuietHours() {
   }
 
   return currentMinutes >= startMinutes && currentMinutes < endMinutes;
+}
+
+const WEEKDAY = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
+function wallClock(ts, timeZone) {
+  if (!timeZone || timeZone === 'UTC') {
+    const d = new Date(ts);
+    return { dayOfWeek: d.getUTCDay(), currentMinutes: d.getUTCHours() * 60 + d.getUTCMinutes() };
+  }
+  const tz = timeZone === 'local' ? Intl.DateTimeFormat().resolvedOptions().timeZone : timeZone;
+  const parts = {};
+  const fmt = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  for (const p of fmt.formatToParts(new Date(ts))) parts[p.type] = p.value;
+  return { dayOfWeek: WEEKDAY[parts.weekday], currentMinutes: (Number(parts.hour) % 24) * 60 + Number(parts.minute) };
 }
 
 /**
