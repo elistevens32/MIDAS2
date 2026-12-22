@@ -105,10 +105,10 @@ try {
 
   // Check TIER 1 count
   const stats = getStats();
-  if (stats.tier1Count === 11) { // +watchdog_check (Hookup H1.3)
+  if (stats.tier1Count === 13) { // +watchdog_check, wind_down_start, wind_down_tick (Hookup H1)
     pass('TIER 1 has exactly 9 handlers');
   } else {
-    fail(`TIER 1 has ${stats.tier1Count} handlers, expected 11 (end_of_day_flatten, watchdog_check added)`);
+    fail(`TIER 1 has ${stats.tier1Count} handlers, expected 13 (end_of_day_flatten, watchdog_check, wind_down_start, wind_down_tick added)`);
   }
 
   // Check each TIER 1 handler exists and is a function

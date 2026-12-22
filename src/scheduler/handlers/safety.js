@@ -30,4 +30,19 @@ async function watchdogCheck(context = {}) {
   return result;
 }
 
-module.exports = { watchdogCheck };
+/**
+ * wind_down_start (close-15m): no new entries; force flatten at close-3m.
+ */
+async function windDownStart() {
+  return require('../../safety/wind-down-wiring').startEndOfDay();
+}
+
+/**
+ * wind_down_tick (every minute): complete when flat, force flatten when the
+ * grace period has expired.
+ */
+async function windDownTick() {
+  return require('../../safety/wind-down-wiring').tick();
+}
+
+module.exports = { watchdogCheck, windDownStart, windDownTick };

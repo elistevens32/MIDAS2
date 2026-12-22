@@ -776,21 +776,30 @@ router.post('/wind-down', async (req, res) => {
       return res.status(400).json({ error: 'Confirmation required' });
     }
 
-    // Would trigger wind-down via trading mode service
-    // For now, just log the action
+    // Hookup H1.4: a real wind-down (no new entries; force flatten when the
+    // grace period ends). Global: wind_down_active is a global cause.
+    const windDownWiring = require('../src/safety/wind-down-wiring');
+    const graceMinutes = Number(req.body.graceMinutes);
+    const started = windDownWiring.start({
+      initiatedBy: `control_center:${user}`,
+      ...(Number.isFinite(graceMinutes) && graceMinutes > 0 ? { gracePeriodMs: graceMinutes * 60000 } : {})
+    });
 
     logControlAction(database, {
       actor: user,
       action: 'wind-down',
       target: accountId || 'all',
       previousState: 'normal',
-      newState: 'close_only',
+      newState: 'wind_down',
       reason: reason || 'Wind down via Control Center',
-      result: 'success',
+      result: started.success ? 'success' : 'failed',
       accountId
     });
 
-    res.json({ success: true, message: 'Wind-down initiated' });
+    if (!started.success) {
+      return res.status(409).json({ success: false, error: started.reason, state: started.state || null });
+    }
+    res.json({ success: true, message: 'Wind-down initiated', state: started.state });
   } catch (err) {
     console.error('Wind down error:', err.message);
     res.status(500).json({ error: err.message });
