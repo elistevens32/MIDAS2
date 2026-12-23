@@ -248,3 +248,20 @@ failure_modes:
     blocked_by: null
     superseded_by: null
     notes: "No detection exists - error boundary needed in evaluation loop"
+
+  # Hookup Plan V2, H4.3
+  - id: RISK-017
+    tier: 2
+    scope: global
+    symptom: "Operator halted new entries from Telegram (/halt or /mode reduce_only)"
+    detection: "src/notifications/commands.js /halt, after /confirm from an allowed chat"
+    response: |
+      1. raiseModeCause('operator_halt') -> reduce_only: no new entries, exits allowed
+      2. Cleared by /mode normal (confirmed) or from the Health Dashboard
+    cause_key: operator_halt
+    ib_event: null
+    status: tested
+    last_tested: 2026-12-22
+    blocked_by: null
+    superseded_by: null
+    notes: "Integration test: test/phase-h4/telegram-commands.test.js"

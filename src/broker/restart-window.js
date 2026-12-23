@@ -17,16 +17,19 @@
  *
  * - Gateway not returned by window end = ALERT (missed recovery)
  *
- * CONFIGURATION:
- * All times are in UTC to match Standing Constraint #7.
+ * CONFIGURATION (Hookup Plan H4.6):
+ * IBC restarts Gateway at AutoRestartTime in the Mac's LOCAL time zone
+ * (America/Denver here), not UTC. Windows are therefore local wall-clock
+ * times in GATEWAY_RESTART_TZ (default: this machine's time zone), so they
+ * follow daylight saving time. Timestamps in and out stay UTC milliseconds.
  *
  * Daily restart (every day):
- *   GATEWAY_DAILY_RESTART_TIME (default: "23:45")
- *   GATEWAY_DAILY_WINDOW_MINUTES (default: 10)
+ *   GATEWAY_DAILY_RESTART_TIME   (default "23:45", = IBC AutoRestartTime)
+ *   GATEWAY_DAILY_WINDOW_MINUTES (default 15)
  *
- * Sunday cold restart (weekly):
- *   GATEWAY_COLD_RESTART_TIME (default: "07:00")
- *   GATEWAY_COLD_WINDOW_MINUTES (default: 30)
+ * Sunday cold restart (weekly, needs 2FA on the phone):
+ *   GATEWAY_COLD_RESTART_TIME    (default "07:05", = IBC ColdRestartTime)
+ *   GATEWAY_COLD_WINDOW_MINUTES  (default 30)
  */
 
 const clock = require('../core/clock');
@@ -48,51 +51,98 @@ const STATUS = Object.freeze({
   MISSED_RECOVERY: 'missed_recovery'
 });
 
-// Configuration with defaults matching IBC settings
-const config = {
-  // Daily restart at 23:45 UTC (AutoRestartTime in IBC)
-  dailyRestartHour: parseInt(process.env.GATEWAY_DAILY_RESTART_HOUR || '23', 10),
-  dailyRestartMinute: parseInt(process.env.GATEWAY_DAILY_RESTART_MINUTE || '45', 10),
-  dailyWindowMinutes: parseInt(process.env.GATEWAY_DAILY_WINDOW_MINUTES || '10', 10),
+function parseHHMM(text, fallback) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(text || '').trim());
+  if (!m) return fallback;
+  return { hour: Number(m[1]), minute: Number(m[2]) };
+}
 
-  // Sunday cold restart at 07:00 UTC (ColdRestartTime in IBC)
-  coldRestartHour: parseInt(process.env.GATEWAY_COLD_RESTART_HOUR || '7', 10),
-  coldRestartMinute: parseInt(process.env.GATEWAY_COLD_RESTART_MINUTE || '0', 10),
-  coldWindowMinutes: parseInt(process.env.GATEWAY_COLD_WINDOW_MINUTES || '30', 10)
-};
+function systemTimeZone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch (e) {
+    return 'UTC';
+  }
+}
+
+function defaultConfig() {
+  const daily = parseHHMM(process.env.GATEWAY_DAILY_RESTART_TIME, { hour: 23, minute: 45 });
+  const cold = parseHHMM(process.env.GATEWAY_COLD_RESTART_TIME, { hour: 7, minute: 5 });
+  return {
+    timeZone: process.env.GATEWAY_RESTART_TZ || systemTimeZone(),
+    dailyRestartHour: daily.hour,
+    dailyRestartMinute: daily.minute,
+    dailyWindowMinutes: parseInt(process.env.GATEWAY_DAILY_WINDOW_MINUTES || '15', 10),
+    coldRestartDay: 0, // Sunday
+    coldRestartHour: cold.hour,
+    coldRestartMinute: cold.minute,
+    coldWindowMinutes: parseInt(process.env.GATEWAY_COLD_WINDOW_MINUTES || '30', 10)
+  };
+}
+
+const config = defaultConfig();
 
 /**
- * Check if a timestamp is within a time window.
+ * Override configuration (tests, or a caller with its own settings).
+ * configure() with no argument restores the environment defaults.
+ */
+function configure(overrides) {
+  Object.assign(config, overrides ? { ...config, ...overrides } : defaultConfig());
+  return { ...config };
+}
+
+const WEEKDAYS = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+const formatters = new Map();
+
+/**
+ * Wall-clock parts of a UTC timestamp in a time zone.
+ * @returns {{dayOfWeek: number, hour: number, minute: number, second: number}}
+ */
+function localParts(timestamp, timeZone) {
+  let fmt = formatters.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone, weekday: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+    });
+    formatters.set(timeZone, fmt);
+  }
+  const parts = {};
+  for (const p of fmt.formatToParts(new Date(timestamp))) parts[p.type] = p.value;
+  return {
+    dayOfWeek: WEEKDAYS[parts.weekday],
+    hour: Number(parts.hour) % 24,
+    minute: Number(parts.minute),
+    second: Number(parts.second)
+  };
+}
+
+/**
+ * Check if a timestamp is within a daily local-time window.
  *
  * @param {number} timestamp - UTC timestamp to check
- * @param {number} windowStartHour - Window start hour (UTC)
+ * @param {number} windowStartHour - Window start hour (local, config.timeZone)
  * @param {number} windowStartMinute - Window start minute
  * @param {number} windowMinutes - Window duration in minutes
- * @returns {Object} { inWindow, windowStart, windowEnd }
+ * @param {number} [dayOfWeek] - Only on this local weekday (0 = Sunday)
+ * @returns {Object} { inWindow, windowStart, windowEnd } (UTC ms when inWindow)
  */
-function isInTimeWindow(timestamp, windowStartHour, windowStartMinute, windowMinutes) {
-  const date = new Date(timestamp);
+function isInTimeWindow(timestamp, windowStartHour, windowStartMinute, windowMinutes, dayOfWeek) {
+  const local = localParts(timestamp, config.timeZone);
+  const nowMin = local.hour * 60 + local.minute;
+  const startMin = windowStartHour * 60 + windowStartMinute;
+  const sinceStart = (nowMin - startMin + 1440) % 1440; // minutes since the most recent start
+  // The window may cross local midnight; its weekday is the day it started.
+  const startDay = nowMin >= startMin ? local.dayOfWeek : (local.dayOfWeek + 6) % 7;
 
-  // Get window start time for today
-  const windowStart = Date.UTC(
-    date.getUTCFullYear(),
-    date.getUTCMonth(),
-    date.getUTCDate(),
-    windowStartHour,
-    windowStartMinute,
-    0,
-    0
-  );
-
-  const windowEnd = windowStart + (windowMinutes * 60 * 1000);
-
-  // Check if timestamp is within window
-  const inWindow = timestamp >= windowStart && timestamp < windowEnd;
-
+  const inWindow = sinceStart < windowMinutes && (dayOfWeek === undefined || startDay === dayOfWeek);
+  if (!inWindow) {
+    return { inWindow: false, windowStart: null, windowEnd: null };
+  }
+  const windowStart = timestamp - (sinceStart * 60 + local.second) * 1000 - (timestamp % 1000);
   return {
-    inWindow,
+    inWindow: true,
     windowStart,
-    windowEnd
+    windowEnd: windowStart + windowMinutes * 60 * 1000
   };
 }
 
@@ -104,16 +154,15 @@ function isInTimeWindow(timestamp, windowStartHour, windowStartMinute, windowMin
  */
 function getWindowStatus(timestamp) {
   const now = timestamp || clock.now();
-  const date = new Date(now);
-  const dayOfWeek = date.getUTCDay(); // 0 = Sunday
 
   // Check Sunday cold restart window first (takes priority)
-  if (dayOfWeek === 0) {
+  {
     const coldWindow = isInTimeWindow(
       now,
       config.coldRestartHour,
       config.coldRestartMinute,
-      config.coldWindowMinutes
+      config.coldWindowMinutes,
+      config.coldRestartDay
     );
 
     if (coldWindow.inWindow) {
@@ -327,5 +376,7 @@ module.exports = {
   logDisconnect,
   logReconnect,
   getDashboardStatus,
-  getConfig
+  getConfig,
+  configure,
+  localParts
 };

@@ -65,89 +65,84 @@ async function connectionHealth(context) {
   }
 }
 
+// connection_status is written by every connection supervisor on each state
+// change (src/broker/connection-status.js, H4.10); isConnectionStatusUp() reads it.
+const CHECK_SPAN_MS = 5 * 60 * 1000; // these tasks run every 5 minutes
+
 /**
- * Gateway Restart Pending - fires 5 minutes before daily restart.
+ * Gateway Restart Pending - the daily restart starts within 5 minutes.
  *
- * Currently: logging only.
- * Future: raise reduce_only cause, drain working orders.
+ * H4.6: IBC restarts Gateway at AutoRestartTime in LOCAL time (23:45 on this
+ * Mac), so the task runs every 5 minutes and asks broker/restart-window
+ * whether a window starts before the next run (the old fixed 23:40 UTC cron
+ * was 7 hours off and ignored daylight saving time).
  */
 async function gatewayRestartPending(context) {
   const { timestamp } = context;
+  const restartWindow = require('../../broker/restart-window');
+  if (restartWindow.getWindowStatus(timestamp).inWindow) return;
+  const ahead = restartWindow.getWindowStatus(timestamp + CHECK_SPAN_MS);
+  if (!ahead.inWindow || ahead.type !== restartWindow.WINDOW_TYPE.DAILY) return;
 
-  console.log('[GATEWAY] Daily restart in 5 minutes');
-
+  console.log(`[GATEWAY] Daily restart at ${new Date(ahead.windowStart).toLocaleTimeString()} (window until ${new Date(ahead.windowEnd).toLocaleTimeString()})`);
   eventLog.logEvent('gateway_restart_pending', 'scheduler', {
     timestamp,
-    expectedRestartTime: '23:45 UTC',
-    expectedReturnTime: '~23:47 UTC'
+    windowStart: ahead.windowStart,
+    windowEnd: ahead.windowEnd
   });
-
-  // Future enhancement: raise reduce_only mode cause
-  // tradingModes.raiseCause({
-  //   causeKey: 'gateway:restart_pending',
-  //   mode: 'reduce_only',
-  //   sourceModule: 'scheduler',
-  //   detail: 'Gateway restart in 5 minutes'
-  // });
 }
 
 /**
- * Gateway Restart Verify - fires 10 minutes after daily restart.
+ * Gateway Restart Verify - a restart window ended within the last 5 minutes.
  *
- * Checks if Gateway has returned. If not, alerts and halts trading.
+ * Records whether Gateway came back. The alert for a Gateway that did not
+ * return is sent by the alert policy (src/notifications/alert-policy.js),
+ * which watches the connection continuously; this task does not send a
+ * second one.
  */
 async function gatewayRestartVerify(context) {
   const { timestamp } = context;
+  const restartWindow = require('../../broker/restart-window');
+  const before = restartWindow.getWindowStatus(timestamp - CHECK_SPAN_MS);
+  if (!before.inWindow || before.windowEnd > timestamp) return;
 
-  // Query connection status
   const connected = isConnectionStatusUp();
-
   if (!connected) {
-    console.error('[GATEWAY] Did not return from daily restart!');
-
-    eventLog.logEvent('gateway_restart_failed', 'scheduler', {
-      timestamp,
-      connected: false,
-      action: 'alert_raised'
-    });
-
-    // Future: send Telegram alert
-    // Future: raise halt mode cause
+    console.error(`[GATEWAY] Did not return from the ${before.type} restart`);
+    eventLog.logEvent('gateway_restart_failed', 'scheduler', { timestamp, windowType: before.type, connected: false });
   } else {
-    console.log('[GATEWAY] Returned from daily restart successfully');
-
-    eventLog.logEvent('gateway_restart_verified', 'scheduler', {
-      timestamp,
-      connected: true
-    });
+    console.log(`[GATEWAY] Returned from the ${before.type} restart`);
+    eventLog.logEvent('gateway_restart_verified', 'scheduler', { timestamp, windowType: before.type, connected: true });
   }
 }
 
 /**
- * Cold Restart Pending - fires 30 minutes before Sunday cold restart.
- *
- * This is the one unavoidable manual step: 2FA on the phone.
- * Sends Telegram alert (when wired).
+ * Cold Restart Pending - the Sunday cold restart (2FA on the phone) starts
+ * within 30 minutes. Runs every 5 minutes; sends one heads-up alert.
  */
 async function coldRestartPending(context) {
   const { timestamp } = context;
+  const restartWindow = require('../../broker/restart-window');
+  const in30 = restartWindow.getWindowStatus(timestamp + 30 * 60 * 1000);
+  const in25 = restartWindow.getWindowStatus(timestamp + 25 * 60 * 1000);
+  // Fire once: the window starts between 25 and 30 minutes from now.
+  if (!in30.inWindow || in30.type !== restartWindow.WINDOW_TYPE.COLD) return;
+  if (in25.inWindow && in25.type === restartWindow.WINDOW_TYPE.COLD) return;
 
-  console.warn('[GATEWAY] Sunday cold restart in 30 minutes - 2FA REQUIRED');
+  const at = new Date(in30.windowStart).toLocaleTimeString();
+  console.warn(`[GATEWAY] Sunday cold restart at ${at} - 2FA REQUIRED`);
+  const notifications = require('../../notifications');
+  const sent = notifications.alert('gateway.cold_restart_pending',
+    `Gateway weekly cold restart at ${at}: approve the IBKR 2FA push on your phone.`, 'warning');
 
   eventLog.logEvent('cold_restart_pending', 'scheduler', {
     timestamp,
+    windowStart: in30.windowStart,
     message: 'Sunday cold restart requires 2FA on phone',
-    alertSent: false  // Will be true when Telegram is wired
+    alertSent: sent.queued === true
   });
 
-  // Future: send Telegram alert
-  // telegram.send({
-  //   message: 'MIDAS: Gateway cold restart in 30 minutes. 2FA required.',
-  //   priority: 'high'
-  // });
-
-  // Update system state for Health Dashboard
-  systemKv.set('pending_cold_restart', { pending: true, alertedAt: timestamp }, timestamp);
+  systemKv.set('pending_cold_restart', { pending: true, alertedAt: timestamp, windowStart: in30.windowStart }, timestamp);
 }
 
 /**

@@ -444,18 +444,18 @@ failure_modes:
     tier: 2
     scope: global
     symptom: "System clock has drifted beyond acceptable threshold"
-    detection: "NTP check shows clock drift > configured threshold"
+    detection: "Hookup Plan H4.7: supervisor heartbeat reqCurrentTime every 30 s -> broker/clock-drift; drift > 5 s twice in a row"
     response: |
-      1. Log clock drift with delta
-      2. raiseModeCause('system_clock_drift')
-      3. Block trading until clock synchronized
+      1. Log clock drift with delta (events clock_drift_alert)
+      2. trading-mode-policy.applyPolicy('system_clock_drift') -> reduce_only (config/trading-mode-policy.yaml)
+      3. Telegram alert; cleared when drift is back within 2 s
     cause_key: system_clock_drift
-    ib_event: null
-    status: planned
-    last_tested: null
+    ib_event: "EventName.currentTime"
+    status: tested
+    last_tested: 2026-12-22
     blocked_by: null
     superseded_by: null
-    notes: "No detection exists - NTP monitoring needed"
+    notes: "Integration test: test/phase-h4/clock-drift.test.js. Compares with IBKR server time (1 s resolution), not NTP"
 
   - id: CONN-037
     tier: 2

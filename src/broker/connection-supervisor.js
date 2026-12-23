@@ -226,6 +226,8 @@ class ConnectionSupervisor extends EventEmitter {
     this.connectionManager.on('stateChange', (event) => {
       this.emit('stateChange', event);
       this._updateStateStore();
+      // H4.10: system_state connection_status, read by the scheduler tasks
+      require('./connection-status').report(this.accountId, event.to);
 
       // Emit 'ready' only when ConnectionManager has received BOTH handshake events
       // and transitioned to READY state
@@ -432,7 +434,10 @@ class ConnectionSupervisor extends EventEmitter {
     // Count a disconnect only when we had a working connection. Failed
     // reconnect attempts while Gateway is down are not new disconnects
     // (they turned health red: 9 "disconnects" for one Gateway restart).
-    if (this.connectionManager.isReady()) {
+    // H4.6: a disconnect inside the nightly / Sunday Gateway restart window is
+    // expected maintenance (broker/restart-window), not counted either.
+    const restartClass = require('./restart-window').classifyDisconnect(this.lastDisconnectAt);
+    if (this.connectionManager.isReady() && restartClass.shouldIncrementCounter) {
       this.disconnectsToday++;
     }
 
@@ -462,7 +467,8 @@ class ConnectionSupervisor extends EventEmitter {
       accountId: this.accountId,
       disconnectsToday: this.disconnectsToday,
       failureClass: failure.class,
-      inCredentialWindow
+      inCredentialWindow,
+      expectedRestart: restartClass.expected ? restartClass.type : null // H4.6
     });
 
     // Schedule reconnect based on failure class

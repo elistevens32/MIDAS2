@@ -31,13 +31,17 @@ const WIRED = [
   'broker/account-state',
   'broker/account-summary',
   'broker/adapter-registry',
+  'broker/clock-drift', // H4.7
+  'broker/connection-alerts', // H4.2
   'broker/connection-manager',
+  'broker/connection-status', // H4.10
   'broker/connection-supervisor',
   'broker/connectivity-events', // H0.2
   'broker/constants',
   'broker/event-dispatcher',
   'broker/farm-health',
   'broker/gateway-launcher',
+  'broker/gateway-probe', // H4.5
   'broker/ibkr-session-provider',
   'broker/instrument-spec',
   'broker/market-data-type',
@@ -45,6 +49,9 @@ const WIRED = [
   'broker/no-trade-guard',
   'broker/order-gateway',
   'broker/paper-guard',
+  'broker/request-tap', // H4.8
+  'broker/request-tracker', // H4.8
+  'broker/restart-window', // H4.6
   'broker/test-adapter',
   'control/control-random',
   'control/cycle-verifier',
@@ -71,10 +78,15 @@ const WIRED = [
   'data/bar-store',
   'data/subscription-manager',
   'logging/decision-log',
+  'notifications/alert-policy', // H4.2
+  'notifications/commands', // H4.3
   'notifications/channel',
   'notifications/dedup',
+  'notifications/healthchecks', // H4.4
+  'notifications/index', // H4.1
   'notifications/outbox',
   'notifications/router',
+  'notifications/settings', // H4.1
   'notifications/telegram',
   'orders/bracket-validator',
   'orders/chaser', // H2.9
@@ -142,6 +154,7 @@ const WIRED = [
   'scheduler/task-config', // loads config/scheduled-tasks.yaml
   'startup/account-readiness', // H1.10
   'startup/orchestrator',
+  'startup/h4-wiring', // H4
   'startup/pipeline-factory',
   'startup/start-scheduler',
   'startup/wire-event-handlers',

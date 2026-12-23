@@ -144,7 +144,10 @@ class RequestTracker extends EventEmitter {
    */
   stop() {
     if (this._checkInterval) {
-      clearInterval(this._checkInterval);
+      // registerInterval returns the registry NAME, not a timer: clear it
+      // through the registry (the global clearInterval(name) did nothing, so
+      // a stopped tracker kept running).
+      resourceRegistry.clearInterval(this._checkInterval);
       this._checkInterval = null;
     }
 

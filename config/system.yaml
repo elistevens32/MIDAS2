@@ -73,6 +73,16 @@ hookup:
   # H3: MIDAS-side tripwires (stop, target, elapsed time) armed on entry fills
   # and evaluated on every bar close; a firing tripwire submits an exit.
   h3_tripwires: true
+  # H4: alerts and connection visibility. h4: false switches off every h4_* step.
+  h4: true
+  h4_notifications: true       # H4.1 outbox delivers to Telegram (log only without it)
+  h4_alert_policy: true        # H4.2 connection alerts by market phase, recovery message
+  h4_commands: true            # H4.3 Telegram /status /mode /halt /flatten
+  h4_healthchecks: true        # H4.4 Healthchecks.io pings for six subsystems
+  h4_probe: true               # H4.5 Gateway probe (down vs 2FA needed), gateway_probes table
+  h4_clock_drift: true         # H4.7 IBKR server time vs local clock
+  h4_request_tracker: true     # H4.8 timeouts for IBKR requests that never answer
+  h4_health: true              # H4.9 health page knows market hours, 2FA, last probe
 
 strategyState:
   # Maximum size of strategy state JSON (bytes) - 64KB limit enforced in code
@@ -102,10 +112,13 @@ notifications:
       respectQuietHours: false
       bypassDedup: false
 
+  # Quiet hours hold back info and warning alerts (error and critical always
+  # go out). Local time of this Mac, following DST (H4.2).
   quietHours:
     enabled: true
-    start: '04:00'  # UTC
-    end: '12:00'    # UTC
+    timeZone: local
+    start: '22:00'
+    end: '06:00'
     daysOfWeek: [0, 1, 2, 3, 4, 5, 6]
 
   dedup:

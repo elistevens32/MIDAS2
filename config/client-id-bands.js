@@ -78,10 +78,11 @@ const CLIENT_ID_BANDS = {
   probe: {
     start: 200,
     end: 209,
-    description: 'verify-gateway.js and ad-hoc probes',
+    description: 'verify-gateway.js and ad-hoc probes; 202 = MIDAS gateway-probe service (H4.5)',
     defaults: {
       paper: 200,
-      live: 201
+      live: 201,
+      service: 202
     }
   }
 };

@@ -226,6 +226,31 @@ Goal: when something goes wrong, Eli hears about it, and the health page tells t
 
 Exit: an alert reaches the phone for a forced disconnect and clears on recovery; a stopped MIDAS produces a Healthchecks.io alert; health shows standby overnight.
 
+**H4 done 2026-12-22 (branch `hookup/h4`).** Everything H4 starts goes through `src/startup/h4-wiring.js` (three marked call sites in the orchestrator). Switches: `hookup.h4` plus `h4_notifications`, `h4_alert_policy`, `h4_commands`, `h4_healthchecks`, `h4_probe`, `h4_clock_drift`, `h4_request_tracker`, `h4_health`. Tests: `test/phase-h4/*` (9 files).
+
+| Step | Result |
+|---|---|
+| H4.1 | `notifications/settings.js` reads env vars; outbox drains to Telegram, or a log-only channel without it (alert logged, marked undelivered). Fixed: the scheduler drain read a `notification_outbox` table that never existed; plain-text rows that 15 modules insert straight into `outbox` were treated as corrupt. Escalations now repeat the alert text. |
+| H4.2 | `notifications/alert-policy.js` + `broker/connection-alerts.js`. Regular/pre-market: critical after 3 failed reconnects; ramp 5 min; after hours 30 min; overnight 3 failed probes; weekend never; silent inside restart windows, alerts on overrun; recovery message acknowledges the alert. Quiet hours now local time (22:00-06:00) and a held-back alert is retried. `connection_status` in system_state is now written (nothing wrote it). |
+| H4.3 | `/status`, `/mode`, `/mode reduce_only|normal`, `/halt`, `/flatten` (kill switch), `/ack`, `/help`; changes need `/confirm`; only allowed chats; commands sent while MIDAS was down are skipped; paper/live never switched from Telegram. New cause `operator_halt` (RISK-017). |
+| H4.4 | `healthcheck_ping` pings six checks (success or `/fail`); restart window and weekend are not broker failures. |
+| H4.5 | `broker/gateway-probe.js`, client id 202, migration 340 `gateway_probes`. Port checked with lsof first; connects only when the port listens and MIDAS is not connected. Paper only. Unit-tested against fakes only. |
+| H4.6 | `broker/restart-window.js` works in local time (23:45 daily, Sunday 07:05 cold restart, DST-aware); orchestrator's copy removed; supervisor does not count disconnects in the window; restart tasks run every 5 min and ask restart-window. |
+| H4.7 | Supervisor heartbeat -> `broker/clock-drift`; > 5 s twice raises `system_clock_drift` through the trading-mode policy (reduce_only, `config/trading-mode-policy.yaml`) and alerts; clears within 2 s. |
+| H4.8 | `broker/request-tap.js` tracks positions, open orders, account summary, contract details, historical data and executions until answered (15 s / 60 s); a timeout alerts. Fixed `RequestTracker.stop()`. |
+| H4.9 | IBKR organ: standby overnight, red "2FA required" at any hour, scheduled restart, last probe age; `/health/ibkr` adds alert state, requests in flight, restart window. |
+
+H4.10 done: every connection supervisor writes `connection_status` (`{ status, accountId, at, accounts }`, `broker/connection-status.js`) on each state change; `status` is `ready` while any account is ready. Test: `test/phase-h4/connection-status.test.js`.
+
+**Scheduled tasks (Eli's policy: `enabled: true` in the YAML is the only switch).** H4's tasks are in `config/scheduled-tasks.yaml` with `enabled: false`: `outbox_drain`, `escalation_check`, `healthcheck_ping`, `gateway_restart_pending`, `gateway_restart_verify`, `cold_restart_pending`. Recommended to switch on (H4.10 is done, so the connection readers now see real data): `escalation_check` (re-sends unacknowledged critical alerts), `healthcheck_ping` (needed for the Healthchecks.io exit criterion; sends nothing without `HEALTHCHECKS_PING_KEY`), `cold_restart_pending` (Sunday 2FA heads-up), `gateway_restart_verify` and `connection_health` (log only). Optional: `outbox_drain` (backstop; the outbox drains itself every second), `gateway_restart_pending` (log only). The Telegram alerts, the connection alert policy, the probe, clock drift and request tracking do not depend on any scheduled task.
+
+**Pending for Eli (needs the phone, the real Gateway or a restart):**
+1. Set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (optionally `TELEGRAM_ALLOWED_CHAT_IDS`) and `HEALTHCHECKS_PING_KEY` in `.env` (see `.env.example`), after merging: stop MIDAS, `node scripts/run-migrations.js --up` (applies 340; until then the schema check holds MIDAS in reduce_only), restart outside market hours. Eli enabled 5 H4 tasks on 2026-12-22: escalation_check, healthcheck_ping, cold_restart_pending, gateway_restart_verify, connection_health.
+2. In Healthchecks.io, after the first pings create the six `midas-*` checks, set each to period 5 min, grace 10 min (auto-created checks default to 1 day).
+3. Phone tests: `/status` answers; stop the paper Gateway during a weekday evening and see the alert (after-hours rule: 30 min) and the "recovered" message; stop MIDAS and see Healthchecks.io alert.
+4. First real probe run: watch `gateway_probes` rows and `/health/ibkr` for a day, including the 23:45 restart and Sunday's cold restart (2FA).
+5. Confirm IBC's `ColdRestartTime` in `~/ibc/config-paper.ini` is 07:05; if not, set `GATEWAY_COLD_RESTART_TIME` (and `GATEWAY_DAILY_RESTART_TIME` if AutoRestartTime is not 23:45).
+
 ### H5: Data quality (2 sessions)
 
 Goal: strategies never act on stale, missing or adjusted bars.
@@ -292,7 +317,7 @@ Update this table as each phase moves.
 | H1 Safe when unattended | done on branch `hookup/h1-h2-rebased` (2026-12-22, rebased onto main d79eaf7), not merged; paper-session exit pending | 113 / 162 before H2 (every H1 module reachable; `core/durability` deleted) | see H1 notes below |
 | H2 Order lifecycle | done on branch `hookup/h1-h2-rebased` (2026-12-22), not merged; paper-session exit pending | 125 / 164 on the branch (`node scripts/module-map.js`; all H1/H2 modules in WIRED) | see H2 notes below. Migration 370 |
 | H3 Exits and rules | built 2026-12-22 on `hookup/h3`; paper session pending | 114 / 163 (with H0) | +4 new modules (rules/runtime, rules/stage, rules/context, tripwire/manager); rules/* and tripwire/* reachable. Switches: `hookup.h3_rules`, `hookup.h3_tripwires`. H2.2 / H2.3 / H2.5 hand-off notes under H3 |
-| H4 Alerts and connection visibility | not started | | |
+| H4 Alerts and connection visibility | done 2026-12-22 (branch `hookup/h4`, not merged) | 116 / 167 on the branch (main + H4) | +14 H4 modules reachable, incl. 7 new files (connection-status too): notifications index/commands/healthchecks (+ new settings, alert-policy), broker restart-window/clock-drift/request-tracker (+ new request-tap, gateway-probe, connection-alerts), new startup/h4-wiring. H4.10 done. Migration 340. H4 tasks in the YAML are `enabled: false` pending Eli. Pending: phone and real-Gateway checks (see H4 notes) |
 | H5 Data quality | not started | | |
 | H6 Attribution and Control verification | not started | | |
 | H7 Multi-instance, live readiness | not started | | |

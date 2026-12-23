@@ -59,6 +59,10 @@ router.get('/ibkr', (req, res) => {
     // Who keeps Gateway running: 'running', 'starting', 'waiting_to_retry',
     // 'locked_out' (needs a person), or 'off'.
     health.gatewayLauncher = require('../src/broker/gateway-launcher').getStatus();
+    // H4: connection alerts (open alert, failure counters) and IBKR requests in flight
+    try { health.connectionAlerts = require('../src/broker/connection-alerts').getStatus(); } catch (e) { /* H4 off */ }
+    try { health.requests = require('../src/broker/request-tap').getStatus(); } catch (e) { /* H4 off */ }
+    try { health.restartWindow = require('../src/broker/restart-window').getWindowStatus(Date.now()); } catch (e) { /* ignore */ }
     res.json(health);
   } catch (err) {
     res.status(500).json({ error: err.message });

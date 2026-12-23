@@ -157,15 +157,34 @@ function getIbkrHealth() {
 
   // Overall status: reconnecting is amber, disconnected is red
   const reconnecting = state.reconnecting || false;
-  const overallStatus = !connected && reconnecting ? STATUS.AMBER :
+  let overallStatus = !connected && reconnecting ? STATUS.AMBER :
     !connected ? STATUS.RED :
     [latencyStatus, disconnectStatus].includes(STATUS.RED) ? STATUS.RED :
     [latencyStatus, disconnectStatus].includes(STATUS.AMBER) ? STATUS.AMBER :
     STATUS.GREEN;
 
+  // H4.9: market-hours-aware view (standby when the market is closed,
+  // red "2FA required" at any hour, last probe, launcher state)
+  const gateway = gatewayView(clock.now(), connected);
+  let display = connected ? 'Connected' : (reconnecting ? 'Reconnecting' : 'Disconnected');
+  if (gateway) {
+    display = gateway.display;
+    if (gateway.status) {
+      overallStatus = !connected || gateway.status === STATUS.RED ? gateway.status : overallStatus;
+    }
+  }
+
+  let clockDrift = state.clockDrift !== undefined ? state.clockDrift : null;
+  try {
+    const drift = require('../broker/clock-drift').getStatus();
+    if (drift.lastDriftMs !== null) clockDrift = drift.lastDriftMs;
+  } catch (e) { /* not loaded */ }
+
   return {
     organ: 'ibkr',
     status: overallStatus,
+    display,
+    gateway,
     connected,
     latencyMs: latency,
     latencyStatus,
@@ -174,9 +193,90 @@ function getIbkrHealth() {
     account: state.account !== undefined ? state.account : null,
     marketDataType: state.marketDataType !== undefined ? state.marketDataType : null,
     farms: state.farms || [],
-    clockDrift: state.clockDrift !== undefined ? state.clockDrift : null,
+    clockDrift,
     reconnecting: state.reconnecting || false,
     updatedAt: state.updatedAt !== undefined ? state.updatedAt : null
+  };
+}
+
+/**
+ * H4.9: what the Gateway state means right now (IBKR_CONNECT_PLAN phase 5).
+ *
+ *   connected                               green  "Connected"
+ *   last probe: 2FA / login needed          red    "2FA required" (any hour,
+ *                                                  outside restart windows)
+ *   restart window, not connected           green  "Scheduled restart" (amber in market hours)
+ *   regular hours / pre-market, not conn.   red    "Disconnected"
+ *   pre-open ramp, not connected            amber
+ *   market closed, probe healthy            green  "Standby, Gateway healthy"
+ *   market closed, probe unreachable        amber  "Standby, Gateway unreachable"
+ *
+ * Reads only in-memory state (state store, Bell, restart window). Returns
+ * null when H4 is off or the Bell has no session provider yet (then the
+ * plain connected/disconnected status stands).
+ *
+ * @returns {object|null} { status, display, marketPhase, lastProbe, launcher, restartWindow }
+ */
+function gatewayView(now, connected) {
+  let hookup;
+  try {
+    hookup = require('../core/hookup');
+  } catch (e) {
+    return null;
+  }
+  if (!hookup.isEnabled('h4') || !hookup.isEnabled('h4_health')) return null;
+  let bell;
+  try {
+    bell = require('../scheduler/bell');
+  } catch (e) {
+    return null;
+  }
+  if (!bell.hasProvider()) return null;
+
+  const { marketPhase, PHASE } = require('../notifications/alert-policy');
+  const phase = marketPhase(now, bell);
+  const gatewayState = stateStore.getAll(NAMESPACES.GATEWAY) || {};
+  const probes = gatewayState.probes || {};
+  const latest = Object.values(probes).sort((a, b) => b.probed_at - a.probed_at)[0] || null;
+  const lastProbe = latest ? {
+    outcome: latest.outcome,
+    at: latest.probed_at,
+    minutesAgo: Math.max(0, Math.round((now - latest.probed_at) / 60000)),
+    detail: latest.detail
+  } : null;
+  const launcher = gatewayState.launcher ? { state: gatewayState.launcher.state, detail: gatewayState.launcher.detail } : null;
+  let restartWindow = null;
+  try {
+    const w = require('../broker/restart-window').getWindowStatus(now);
+    if (w.inWindow) restartWindow = { type: w.type, endsAt: w.windowEnd, message: w.message };
+  } catch (e) { /* ignore */ }
+
+  const probeText = lastProbe ? `last probe ${lastProbe.minutesAgo} min ago, ${lastProbe.outcome}` : 'not probed yet';
+  const marketOpen = phase === PHASE.REGULAR || phase === PHASE.PREMARKET;
+  const view = { marketPhase: phase, lastProbe, launcher, restartWindow };
+
+  if (lastProbe && lastProbe.outcome === 'unauthenticated' && !restartWindow) {
+    return { ...view, status: STATUS.RED, display: `2FA required: ${lastProbe.detail || 'Gateway needs a login'}` };
+  }
+  if (connected) {
+    return { ...view, status: null, display: 'Connected' };
+  }
+  if (restartWindow) {
+    return { ...view, status: marketOpen ? STATUS.AMBER : STATUS.GREEN, display: `Scheduled restart (${restartWindow.message}), ${probeText}` };
+  }
+  if (marketOpen) {
+    return { ...view, status: STATUS.RED, display: `Disconnected (market ${phase}), ${probeText}` };
+  }
+  if (phase === PHASE.RAMP) {
+    return { ...view, status: STATUS.AMBER, display: `Disconnected, market opens within the hour, ${probeText}` };
+  }
+  if (lastProbe && lastProbe.outcome === 'healthy') {
+    return { ...view, status: STATUS.GREEN, display: `Standby (market ${phase.replace('_', ' ')}), Gateway healthy, ${probeText}` };
+  }
+  return {
+    ...view,
+    status: STATUS.AMBER,
+    display: `Standby (market ${phase.replace('_', ' ')}), Gateway ${lastProbe ? (lastProbe.outcome === 'timeout' ? 'not answering (dialog?)' : 'unreachable') : 'not probed yet'}, ${probeText}`
   };
 }
 
@@ -628,6 +728,7 @@ function reset() {
 
 module.exports = {
   getDiskHealth,
+  gatewayView,
   // Constants
   STATUS,
   DEFAULT_THRESHOLDS,

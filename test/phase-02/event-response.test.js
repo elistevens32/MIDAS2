@@ -33,6 +33,8 @@ const clock = require('../../src/core/clock');
 const db = require('../../src/core/db');
 const migrations = require('../../src/core/migrations');
 const restartWindow = require('../../src/broker/restart-window');
+// H4.6: windows are local wall-clock times; these cases are written in UTC with the IBC defaults.
+restartWindow.configure({ timeZone: 'UTC', dailyRestartHour: 23, dailyRestartMinute: 45, coldRestartHour: 7, coldRestartMinute: 5 });
 const wireEventHandlers = require('../../src/startup/wire-event-handlers');
 const { dispatcher, EventType } = require('../../src/broker/event-dispatcher');
 

@@ -113,7 +113,16 @@
       "properties": {
         "h0": { "type": "boolean", "default": true, "description": "H0: act on IBKR connectivity messages 1100/1101/1102" },
         "h3_rules": { "type": "boolean", "default": true, "description": "H3: rules engine stage in the signal pipeline (config/rules/*.yaml)" },
-        "h3_tripwires": { "type": "boolean", "default": true, "description": "H3: MIDAS-side tripwires armed on entry fills and evaluated on every bar" }
+        "h3_tripwires": { "type": "boolean", "default": true, "description": "H3: MIDAS-side tripwires armed on entry fills and evaluated on every bar" },
+        "h4": { "type": "boolean", "default": true, "description": "H4: alerts and connection visibility" },
+        "h4_notifications": { "type": "boolean", "default": true },
+        "h4_alert_policy": { "type": "boolean", "default": true },
+        "h4_commands": { "type": "boolean", "default": true },
+        "h4_healthchecks": { "type": "boolean", "default": true },
+        "h4_probe": { "type": "boolean", "default": true },
+        "h4_clock_drift": { "type": "boolean", "default": true },
+        "h4_request_tracker": { "type": "boolean", "default": true },
+        "h4_health": { "type": "boolean", "default": true }
       }
     },
     "strategyState": {

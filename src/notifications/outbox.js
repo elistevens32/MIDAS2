@@ -100,7 +100,7 @@ function queue(message) {
   const result = stmt.run(
     message.channel,
     message.severity,
-    JSON.stringify({ text: message.text, alertKey: message.alertKey }),
+    JSON.stringify({ text: message.text, alertKey: message.alertKey, suppressedCount: message.suppressedCount || 0 }),
     message.alertKey || null,
     now
   );
@@ -236,12 +236,11 @@ async function drain() {
 
     result.processed++;
 
-    // Parse the message
-    let messageData;
-    try {
-      messageData = JSON.parse(row.message);
-    } catch {
-      // Corrupt message - mark as failed
+    // Parse the message. queue() stores JSON {text, alertKey}; many modules
+    // (kill switch, governor, watchdog, ...) INSERT INTO outbox directly with
+    // the plain text as the message. Both are delivered (H4.1).
+    const messageData = parseMessage(row.message);
+    if (!messageData) {
       markFailed(row.id, 'Corrupt message data');
       result.failed++;
       return result;
@@ -267,7 +266,9 @@ async function drain() {
       // Handle failure
       const newRetryCount = row.retry_count + 1;
 
-      if (newRetryCount >= config.maxRetries) {
+      // A channel that can never deliver (e.g. Telegram not configured) says
+      // so with `permanent`; retrying would only delay the log line.
+      if (sendResult.permanent || newRetryCount >= config.maxRetries) {
         // Max retries exceeded - mark as failed
         markFailed(row.id, sendResult.error || 'Max retries exceeded');
         result.failed++;
@@ -292,6 +293,24 @@ async function drain() {
   }
 
   return result;
+}
+
+/**
+ * Parse a stored message: JSON {text, ...} from queue(), or plain text from
+ * modules that insert into the outbox directly.
+ *
+ * @param {string} raw
+ * @returns {object|null} { text, ... } or null if empty
+ */
+function parseMessage(raw) {
+  if (raw === null || raw === undefined || raw === '') return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && typeof parsed.text === 'string') return parsed;
+    return { text: typeof parsed === 'string' ? parsed : String(raw) };
+  } catch {
+    return { text: String(raw) };
+  }
 }
 
 /**
@@ -452,5 +471,6 @@ module.exports = {
   getStats,
   loadPending,
   calculateRetryDelay,
+  parseMessage,
   reset
 };
