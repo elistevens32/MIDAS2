@@ -99,8 +99,8 @@ Eli's #1 metric is net profit, and net profit is only comparable if every instan
 # config/strategies/defaults.yaml (proposed)
 virtual_capital: 25000         # dollars, per instance (Eli, Dec 23)
 risk_per_trade_pct: 0.25       # of virtual capital = $62.50 (Eli, Dec 23)
-max_position_notional: 25000   # dollars per position (pending, see below)
-max_instance_notional: 50000   # all open positions of one instance (pending, see below)
+max_position_notional: 5000    # dollars per position (Eli, Dec 23)
+max_instance_notional: 25000   # all open positions of one instance = its capital, no leverage
 ```
 
 Creating a new variant is one new entry in `instances.yaml` (or one row written by the nightly loop); nothing is set up at IBKR. MIDAS computes each instance's returns, Sharpe and drawdown % on its own $25k, so adding instances never changes another instance's numbers.
@@ -108,20 +108,20 @@ Creating a new variant is one new entry in `instances.yaml` (or one row written 
 **What the real account has to cover.** Every instance still sends real orders to DUR448597. So at any moment the open positions of all instances together must fit inside that one account's buying power. The $100k paper account (a margin account) typically gets intraday buying power of several times its equity under US day-trading rules (often quoted as up to 4x); read the actual figure from the account summary MIDAS already pulls, rather than assuming it.
 
 **Sizing a trade.**
-1. Shares = $62.50 / (entry price - stop price), rounded down.
-2. Cap at `max_position_notional` / entry price.
-3. Refuse the entry if it would push the instance past `max_instance_notional`.
+1. Shares = $62.50 / (entry price - stop price), rounded down. Every trade risks the same $62.50.
+2. Skip the entry if shares x entry price is above `max_position_notional` ($5,000). The trade is not shrunk to fit, so risk per trade stays equal.
+3. Skip the entry if it would push the instance past `max_instance_notional` ($25,000, so at most five full-size positions open at once).
 4. Refuse the entry if it would push the whole account's open notional past a share of IBKR-reported buying power (suggested 80%).
 
-**Caps (pending).** Eli approved $25k per position and $50k per instance on Dec 23. On $25k of virtual capital, a $50k instance cap allows 2x leverage; whether that's intended is being confirmed. The alternative is $12.5k per position and $25k per instance (no leverage). The defaults above change to whichever Eli confirms.
+**Caps (decided Dec 23).** $5,000 per position and $25,000 of open positions per instance, equal to its capital, so no leverage. The cap is a ceiling, not the usual size: a $50 stock with a $1 stop is 62 shares, about $3,100, well inside it.
 
-**Watch out: tight stops make big positions.** At $62.50 risk, a stop 50 cents away on a $600 stock is 125 shares, about $75k of stock, three times the virtual capital. The notional cap in step 2 will often be the real limit for ORB and other tight-stop day trades (with a $25k cap that trade becomes 41 shares, risking about $20). That's fine for fairness because every instance gets the same cap.
+**Where the cap bites.** Tight stops on pricier stocks. A $200 stock with a 50-cent stop is 125 shares, about $25,000, so that entry is skipped. ORB uses tight stops, so it will skip more entries than a wide-stop strategy, and its results will lean toward cheaper stocks and wider ranges. Every sheet shows how many entries were skipped for size, so this is visible. If it skips too much, the fix is a variant (for example a far-side stop or a cheaper universe), not changing the cap for one strategy.
 
-**Commissions weigh more at this size.** The Dec 23 round trips cost about $2 each in commissions (6 round trips, $12.40). Against $62.50 of risk, that's about 3% of 1R per trade, and more when the cap shrinks the trade. A strategy needs an edge comfortably above that to show a profit, so every sheet shows commissions as a share of gross P&L (6.2), and the nightly loop should treat a variant that trades more often as paying more for it. Check IBKR's paper commission plan (fixed or tiered per share) before comparing with live costs.
+**Commissions weigh more at this size.** The Dec 23 round trips cost about $2 each in commissions (6 round trips, $12.40). Against $62.50 of risk, that's about 3% of 1R per trade. A strategy needs an edge comfortably above that to show a profit, so every sheet shows commissions as a share of gross P&L (6.2), and the nightly loop should treat a variant that trades more often as paying more for it. Check IBKR's paper commission plan (fixed or tiered per share) before comparing with live costs.
 
-**Account capacity.** At $25k per instance, a $100k account holds four instances fully invested without leverage, and more with intraday buying power. With caps in place, MIDAS checks the account-wide limit in step 4 on every entry.
+**Account capacity.** At $25k per instance, a $100k account holds four instances fully invested without leverage, and more with intraday buying power. In practice instances are rarely fully invested at the same time; MIDAS checks the account-wide limit in step 4 on every entry.
 
-**When it doesn't fit.** An entry refused in step 3 or 4 is logged as `blocked_capacity` and excluded from that strategy's results, with a count on its sheet. MIDAS does not shrink the order to squeeze it in, because then instances would no longer be on equal footing. If capacity refusals become common, that's the signal to move the long tail to shadow mode (4.6).
+**When it doesn't fit.** An entry skipped in step 2, 3 or 4 is logged as `blocked_capacity` and excluded from that strategy's results, with a count on its sheet. MIDAS does not shrink the order to squeeze it in, because then trades would no longer risk the same amount. If capacity refusals become common, that's the signal to move the long tail to shadow mode (4.6).
 
 **Resetting the paper account.** IBKR lets you reset a paper account's balance from Client Portal settings. MIDAS's virtual books don't depend on the IBKR balance, so a reset doesn't change any strategy's numbers, but it should be recorded in the event log and done on a weekend with the account flat.
 
@@ -313,10 +313,10 @@ Proposed v1 spec (a starting point for Eli to change; once its first cycle start
 | Entry | Long when a 5-second bar closes above the range high; short when one closes below the range low. Market order on that bar close | Long only or both sides |
 | Filter | Skip if the range is wider than a set share of the average daily range (for example 50% of 14-day ATR); skip if the day's first bar is a halt or the symbol isn't shortable for shorts | Whether to filter |
 | Trades per symbol per day | One | One, or one each way |
-| Stop | Opposite side of the range, or the range midpoint if that's too wide for the notional cap | Which |
+| Stop | Opposite side of the range (wider stop, fewer skips for size) or the range midpoint (tighter, more skips) | Which |
 | Target | 2R, or none (exit by time) | Which |
 | Time stop | No new entries after 11:00 ET; flat by 15:45 ET | Times |
-| Sizing | Section 4.3: $62.50 risk, notional cap | Cap value (pending) |
+| Sizing | Section 4.3: $62.50 risk, skip if over $5,000 | |
 
 Variants the nightly loop is likely to propose later: 5 vs 30 minute range, midpoint vs far-side stop, 1R/2R/3R targets, volume filter, stocks-in-play universe from a gap scanner (the scanner is still deferred).
 
@@ -358,11 +358,11 @@ Scope notes:
 
 ## 10. Open questions for Eli
 
-Decided Dec 23: $25k virtual capital and 0.25% risk per trade (about $62.50) for every strategy, set in MIDAS config with no extra IBKR accounts; Control is test-only; ORB and the primary strategy are the real strategies; plan stays in `to-do-plans/`. Market data sharing to paper is switched on.
+Decided Dec 23: $25k virtual capital, 0.25% risk per trade (about $62.50), $5,000 max per position and $25k max open per strategy (entries over the cap are skipped and counted) for every strategy, set in MIDAS config with no extra IBKR accounts; Control is test-only; ORB and the primary strategy are the real strategies; plan stays in `to-do-plans/`. Market data sharing to paper is switched on.
 
 1. **Data check**: after restarting the paper Gateway, does `scripts/verify-gateway.js --port 4002` now show SPY bars? That's the one thing blocking Phase 0.
 2. **What the UI showed**: when you looked, was `node app.js` running, and did `harness-SPY` appear in the list with 6 trades today? That tells me whether the only problem is the missing bars.
-3. **Notional caps**: you approved $25k per position and $50k per instance. On $25k of capital that's up to 2x leverage per strategy. Keep that, or use $12.5k and $25k (no leverage)? And keep the whole account under 80% of IBKR buying power?
+3. **Account limit**: keep the whole account's open positions under 80% of IBKR-reported buying power?
 4. **ORB v1 spec**: the "Eli to confirm" column in 8.2 (names, range length, long only or both, stop, target, cut-off time).
 5. **Same symbol**: OK for instances to trade the same symbol independently (recommended), or one position per symbol?
 6. **Shadow mode**: OK to run the long tail of variants in shadow (simulated fills) and keep real paper orders for champions and a few challengers?
