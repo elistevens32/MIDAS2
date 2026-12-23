@@ -43,8 +43,8 @@ Parent plan: `to-do-plans/MULTI_STRATEGY_PLAN.md`.
 
 ## 6. Risk and sizing
 
-- Risk per trade: _TBD (plan suggests 0.25% of $100k virtual capital = $250)_
-- Max position notional: _TBD_
+- Risk per trade: 0.25% of $100k virtual capital = $250 (decided Dec 23 for every strategy, from config defaults; no separate IBKR account)
+- Max position notional: from config defaults (plan section 4.3; suggested $25k), unless this strategy needs a different cap
 - Max concurrent positions: _TBD_
 - Daily loss limit for the instance: _TBD (stop new entries for the day after this)_
 - Max trades per day: _TBD_

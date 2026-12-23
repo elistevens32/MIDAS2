@@ -1,6 +1,6 @@
 # MIDAS multi-strategy paper trading: development plan
 
-Status: draft for Eli's review, 2026-12-23. Planning only; no code has changed.
+Status: draft for Eli's review, 2026-12-23 (revised the same day with Eli's answers on budgets, strategies and market data). Planning only; no code has changed.
 Companion file: `to-do-plans/PRIMARY_DAY_STRATEGY_STUB.md` (Eli's primary day-trading strategy, to be filled in).
 
 ## Summary
@@ -10,7 +10,9 @@ Companion file: `to-do-plans/PRIMARY_DAY_STRATEGY_STUB.md` (Eli's primary day-tr
 - **Why the paper UI is empty.** The paper dashboard (`/strategies/paper`) reads only the local database. Its chart draws stored bars, and stored bars come only from the live feed that IBKR is refusing, so the chart has nothing to show. The trade markers and position overlays are drawn on top of those bars. The stats panel can show today's trades for `harness-SPY`, but only if the app server is reading the same database the round-trip script wrote to. No page shows a trade list yet, even though an API for one already exists (`/strategies/api/paper/:id/trades`). Details in section 2.
 - **Good news for scaling.** Most of the plumbing for many strategies in one account is already there. Each strategy instance has its own positions (`positions` is keyed by account, instance and symbol), its own fills and orders, and its own round-trip attribution (`src/logging/attribution.js`). Reconciliation already sums every instance's position per contract and compares the total with IBKR. Slippage capture (`src/analytics/slippage.js`) already records decision, submission and fill prices. What's missing is mostly the layer on top: versioned strategy files, equal capital budgets, the trade list, tear sheets, a comparison view and the nightly loop.
 - **The main risk is statistical.** With 20 to 50 variants, a one-month leaderboard mostly picks luck. With 20 strategies that have no edge at all, the luckiest one will typically show an annualized Sharpe of about 6.8 after 20 trading days (section 6.4). The plan builds in a trial count, minimum samples and out-of-sample checks so the loop doesn't chase noise.
-- **Order of work.** Phase 0 is still the MVP: Control trading by itself for a full session. Then visibility (UI, trade list, daily sheet), then 3 strategies, then a QA period, then full tear sheets and the comparison view, then the nightly loop, then scaling to 20 to 50. Section 9 has the phases and section 10 the open questions.
+- **Equal footing needs no extra IBKR accounts.** Every strategy gets $100k of virtual capital and 0.25% risk per trade (Eli, Dec 23). These are numbers in MIDAS's config that every new instance inherits automatically. All strategies still trade through the one paper account, DUR448597. The real limit is that account's buying power, so MIDAS caps the dollar size of each position and of all open positions together (section 4.3).
+- **Strategies.** Control is a plumbing test only and is retired once real strategies run. The real strategies are ORB (built first, because its rules are known) and Eli's primary day-trading strategy (stub, rules coming). A third real strategy is picked later.
+- **Order of work.** Phase 0 is still the MVP: Control trading by itself for a full session. Then visibility (UI, trade list, daily sheet), then ORB and the primary strategy, then a QA period, then full tear sheets and the comparison view, then the nightly loop, then scaling to 20 to 50. Section 9 has the phases and section 10 the open questions.
 
 ## 1. Ground rules (carried over)
 
@@ -53,13 +55,17 @@ What hooking it up takes (Phase 1):
 Done when: `node app.js` runs a full regular session on DUR448597, `harness-SPY` opens and closes paper positions on its own from live bars, the database matches IBKR at the close (positions, orders, fills), and the account ends flat.
 
 Steps:
-1. **Eli:** add the US equity data subscription on the live login in Client Portal and turn on market data sharing to the paper user. Then run `scripts/verify-gateway.js --port 4002` and confirm 5-second bars arrive for SPY (no error 420).
+1. **Eli:** add the US equity data subscription on the live login in Client Portal and turn on market data sharing to the paper user (done Dec 23, sharing from the live user). Then restart the paper Gateway, run `scripts/verify-gateway.js --port 4002` and confirm 5-second bars arrive for SPY with no error 420 (no permission), 354 (not subscribed) or 10197 (competing live session).
+
+   **One data session at a time.** IBKR market data shared to paper is tied to the live username, and IBKR serves it to one session at a time. If the live user is logged in elsewhere while MIDAS runs (Client Portal, TWS, IBKR Mobile, the website's trading screens), the paper session can lose its data and IBKR reports error 10197. While MIDAS trades, avoid logging in to the live user anywhere that shows quotes, or check after doing so that bars are still arriving. MIDAS should alert on 10197 (Phase 1). Check the exact behaviour on this account in the first week rather than relying on this description.
 2. **Eli or a Mac session:** start `node app.js` before the open with `MIDAS_NO_TRADE` off for paper only. The paper-only guard still blocks live.
 3. Let the scheduled tasks run the day: `session_open`, Control cycles, `end_of_day_flatten`, `session_close`, `post_session_reconcile`, `daily_summary`.
 4. After the close: compare `control_cycles`, `orders` and `fills` with IBKR's executions for the day. Write down every difference.
 5. Check the paper dashboard shows the chart, markers and today's stats.
 
 Open item from earlier (still waiting): the trading gate as built, DAY stops and targets, and skipping the flip's second leg after 15:45 ET. Defaults stand unless Eli says otherwise.
+
+Control's role after Phase 0: it stays as a plumbing test. It runs on its own after code changes to the order path, or for a day when something looks wrong, and is otherwise disabled once ORB is running. Its results never appear on leaderboards.
 
 ## 4. Many strategies in one IBKR paper account
 
@@ -83,12 +89,35 @@ Recommendation: let instances trade independently, each with its own bracket, an
 - Short availability and locate failures are logged per instance as `blocked_shortability`, not counted as losses.
 - Alternative if this proves messy: one position per symbol per account, first signal wins. Simpler, but it biases results toward faster strategies. I don't recommend it.
 
-### 4.3 Capital and sizing
+### 4.3 Capital and sizing (decided Dec 23)
 
-Eli's #1 metric is net profit. Net profit is only comparable if every instance plays with the same budget. So:
-- Every instance gets the same **virtual capital** (suggested $100k notional each, as if it had the account to itself) and the same **risk per trade** (suggested 0.25% = $250, so position size = $250 / stop distance, capped at a notional limit per position).
-- Returns for Sharpe and drawdown % are computed on that virtual capital, so a strategy's numbers don't change when others are added.
-- The real account has finite buying power. An account-level gate (the existing exposure ledger in `src/risk/exposure-ledger.js`) refuses an entry when the account is full. That refusal is logged as `blocked_capacity` and excluded from the strategy's results, with a count shown on its sheet. If capacity refusals become common, that's the signal to move the long tail to shadow mode (4.6).
+Eli's #1 metric is net profit, and net profit is only comparable if every instance plays with the same budget. Eli chose $100k virtual capital and 0.25% risk per trade for every strategy.
+
+**No separate paper accounts.** Virtual capital is a bookkeeping number, not money in an account. One defaults block in config sets it, and every instance inherits it unless it overrides:
+
+```yaml
+# config/strategies/defaults.yaml (proposed)
+virtual_capital: 100000        # dollars, per instance
+risk_per_trade_pct: 0.25       # of virtual capital = $250
+max_position_notional: 25000   # dollars per position, per instance (to confirm)
+max_instance_notional: 50000   # all open positions of one instance (to confirm)
+```
+
+Creating a new variant is one new entry in `instances.yaml` (or one row written by the nightly loop); nothing is set up at IBKR. MIDAS computes each instance's returns, Sharpe and drawdown % on its own $100k, so adding instances never changes another instance's numbers.
+
+**What the real account has to cover.** Every instance still sends real orders to DUR448597. So at any moment the open positions of all instances together must fit inside that one account's buying power. A $100k margin account typically gets intraday buying power of several times its equity under US day-trading rules (often quoted as up to 4x); read the actual figure from the account summary MIDAS already pulls, rather than assuming it.
+
+**Sizing a trade.**
+1. Shares = $250 / (entry price - stop price), rounded down.
+2. Cap at `max_position_notional` / entry price.
+3. Refuse the entry if it would push the instance past `max_instance_notional`.
+4. Refuse the entry if it would push the whole account's open notional past a share of IBKR-reported buying power (suggested 80%).
+
+**Watch out: tight stops make big positions.** At 0.25% risk, a stop 50 cents away on a $600 stock is 500 shares, about $300k of stock, which is three times the virtual capital. The notional cap in step 2 will often be the real limit for ORB and other tight-stop day trades, so most trades will risk less than $250. That's fine for fairness because every instance gets the same cap, but the cap value matters and is an open question (section 10).
+
+**When it doesn't fit.** An entry refused in step 3 or 4 is logged as `blocked_capacity` and excluded from that strategy's results, with a count on its sheet. MIDAS does not shrink the order to squeeze it in, because then instances would no longer be on equal footing. If capacity refusals become common, that's the signal to move the long tail to shadow mode (4.6).
+
+**Resetting the paper account.** IBKR lets you reset a paper account's balance from Client Portal settings. MIDAS's virtual books don't depend on the IBKR balance, so a reset doesn't change any strategy's numbers, but it should be recorded in the event log and done on a weekend with the account flat.
 
 ### 4.4 Versioned strategy files
 
@@ -96,10 +125,11 @@ Today a strategy is one module (`src/strategies/test-harness.js`) loaded by name
 
 ```
 src/strategies/
-  control/v1.js
-  primary-day/v1.js          # Eli's strategy, section 8
-  orb/v1.js
+  control/v1.js              # test harness, plumbing only
+  orb/v1.js                  # first real strategy, section 8.2
+  primary-day/v1.js          # Eli's strategy, section 8.1
 config/strategies/
+  defaults.yaml              # virtual capital, risk per trade, caps (4.3)
   instances.yaml             # one entry per running instance
   locked.json                # sha256 of each locked file + params
 ```
@@ -256,9 +286,52 @@ Later, only if Eli says so: a standing permission for the loop to start new **sh
 
 Why not change strategies every day: a strategy changed daily never builds a sample, so its numbers are always the luck of the last few days. Daily review is fine; daily changes to a running variant aren't. New variants can start any day; each is judged on its own 20 days.
 
-## 8. Eli's primary day-trading strategy
+## 8. Real strategies
 
-Stub in `to-do-plans/PRIMARY_DAY_STRATEGY_STUB.md`. It lists what needs to be decided (universe, timeframe, entry, exits, risk, session rules) and what MIDAS must support for it. It becomes `src/strategies/primary-day/v1.js` once Eli describes the rules and Phase 0 is done.
+Control is a test, not a strategy (section 3). The real strategies, in build order:
+
+### 8.1 Eli's primary day-trading strategy
+
+Stub in `to-do-plans/PRIMARY_DAY_STRATEGY_STUB.md`. It lists what needs to be decided (universe, timeframe, entry, exits, risk, session rules) and what MIDAS must support for it. It becomes `src/strategies/primary-day/v1.js` once Eli describes the rules.
+
+### 8.2 ORB v1 (opening range breakout)
+
+Recommended as the first real strategy: its rules are standard and can be written now, while Eli writes up his primary strategy, and it exercises everything the primary strategy will need (strategy-owned stops and targets, a time window, end-of-day exit).
+
+Proposed v1 spec (a starting point for Eli to change; once its first cycle starts, changes become variants):
+
+| Item | Proposed v1 | Eli to confirm |
+|---|---|---|
+| Universe | Fixed list of liquid names: SPY, QQQ, and a handful of large caps (for example AAPL, MSFT, NVDA, AMZN, TSLA, AMD) | Which names |
+| Opening range | High and low of the first 15 minutes (9:30 to 9:45 ET) | 5, 15 or 30 minutes |
+| Entry | Long when a 5-second bar closes above the range high; short when one closes below the range low. Market order on that bar close | Long only or both sides |
+| Filter | Skip if the range is wider than a set share of the average daily range (for example 50% of 14-day ATR); skip if the day's first bar is a halt or the symbol isn't shortable for shorts | Whether to filter |
+| Trades per symbol per day | One | One, or one each way |
+| Stop | Opposite side of the range, or the range midpoint if that's too wide for the notional cap | Which |
+| Target | 2R, or none (exit by time) | Which |
+| Time stop | No new entries after 11:00 ET; flat by 15:45 ET | Times |
+| Sizing | Section 4.3: $250 risk, notional cap | Cap value |
+
+Variants the nightly loop is likely to propose later: 5 vs 30 minute range, midpoint vs far-side stop, 1R/2R/3R targets, volume filter, stocks-in-play universe from a gap scanner (the scanner is still deferred).
+
+What MIDAS needs for ORB v1:
+
+| Need | Status on `main` |
+|---|---|
+| Live 5-second bars, stored 1- and 5-minute bars | Built; waiting on Phase 0 data |
+| Opening range from the first N minutes of bars | To write (a small indicator helper) |
+| Market entry on bar close | Built (order builder supports MKT and LMT entries; no stop-entry orders, which v1 doesn't need) |
+| Strategy-owned stop and target per trade | Missing: strategy contract v2 (4.5) |
+| No entries after a set time; flat by end of day | End-of-day flatten built; entry cut-off goes in the strategy |
+| Several symbols per instance | Watchlist and pipeline take a symbol per bar; needs a multi-symbol test |
+| ATR filter | Needs daily bars (historical request at startup) |
+| Shortability check | Built (`src/risk/shortability.js`) |
+
+Testing path: unit tests on fixed bars, replay on stored historical bars, a few shadow days, then real paper orders and the first 20-day cycle.
+
+### 8.3 Third real strategy
+
+Not chosen yet. VWAP reclaim was second on Eli's earlier list (Dec 21); gap-and-go needs the scanner.
 
 ## 9. Phased roadmap
 
@@ -266,23 +339,25 @@ Stub in `to-do-plans/PRIMARY_DAY_STRATEGY_STUB.md`. It lists what needs to be de
 |---|---|---|---|
 | 0. MVP | Data subscription on paper; Control trades a full session by itself; reconcile | Eli's subscription | Section 3 criteria |
 | 1. Visibility | Chart backfill, trade list in UI, account strip with attribution check, live refresh, daily sheet v1 (daily metrics only), unattributed book | 0 | One day of Control shows end to end in the UI and in `reports/` |
-| 2. Three strategies | Contract v2 (exits), versioned files and lock check, instance registry fields, equal budgets, capacity gate logging, same-symbol test on paper; run Control + primary-day v1 + one more | 1, Eli's strategy rules | 3 instances trade a day without attribution mismatch |
+| 2. Real strategies | Contract v2 (exits), versioned files and lock check, defaults.yaml with equal budgets, sizing and notional caps, capacity gate logging, same-symbol test on paper; ORB v1 first, then primary-day v1 when Eli's rules are in; Control disabled except as a plumbing test | 1; Eli's rules for primary-day | ORB trades a full day, then ORB and primary-day trade a day together, with no attribution mismatch |
 | 3. Validation period | Two 20-day cycles minimum: data gaps, fill quality vs bars, slippage vs signal, paper vs realistic fills, daily attribution check green | 2 | Eli signs off that results can be trusted |
 | 4. Full tear sheets | Weekly, monthly, quarterly sheets, PSR, trial count, comparison view and leaderboard | 1 (can overlap 3) | Golden tests pass; sheets for every instance |
 | 5. Nightly loop | Scheduled Claude run: analysis first, proposals on cycle boundaries, branch only | 4 | Two cycles of proposals reviewed by Eli |
 | 6. Scale | Shared data fan-out, shadow mode with fill model, pacing tests, 20 to 50 instances | 3, 5 | 20+ instances for a cycle without capacity or pacing faults |
 
 Scope notes:
-- Phases 0 to 2 are the critical path. Phase 4's math can be written while Phase 3 runs, because it's pure code over stored data.
+- Phases 0 to 2 are the critical path. ORB v1 can be coded during Phase 1 since its spec doesn't wait on anyone, but it only trades after Phase 0 passes. Phase 4's math can be written while Phase 3 runs, because it's pure code over stored data.
 - Scanner, multi-symbol universes and gap-and-go stay deferred, per the MVP rule, unless the primary-day strategy needs a scanner. If it does, that moves into Phase 2 and is the biggest scope risk in this plan.
 - Phase 6 is the most likely to grow. Shadow mode is the cheapest way to get to 50 without fighting account capacity.
 
 ## 10. Open questions for Eli
 
-1. **Market data**: is the US data subscription added and shared to paper? That's the one thing blocking Phase 0.
+Decided Dec 23: $100k virtual capital and 0.25% risk per trade for every strategy, set in MIDAS config with no extra IBKR accounts; Control is test-only; ORB and the primary strategy are the real strategies; plan stays in `to-do-plans/`. Market data sharing to paper is switched on.
+
+1. **Data check**: after restarting the paper Gateway, does `scripts/verify-gateway.js --port 4002` now show SPY bars? That's the one thing blocking Phase 0.
 2. **What the UI showed**: when you looked, was `node app.js` running, and did `harness-SPY` appear in the list with 6 trades today? That tells me whether the only problem is the missing bars.
-3. **Budget per instance**: same virtual capital and same risk per trade for every instance (suggested $100k virtual, 0.25% risk per trade)? This is what makes net profit comparable.
-4. **The three strategies**: Control + your primary + which third? ORB was first on your earlier list.
+3. **Notional caps**: $25k per position and $50k per instance (suggested), and keep the whole account under 80% of IBKR buying power?
+4. **ORB v1 spec**: the "Eli to confirm" column in 8.2 (names, range length, long only or both, stop, target, cut-off time).
 5. **Same symbol**: OK for instances to trade the same symbol independently (recommended), or one position per symbol?
 6. **Shadow mode**: OK to run the long tail of variants in shadow (simulated fills) and keep real paper orders for champions and a few challengers?
 7. **Nightly loop authority**: proposals on a branch only (recommended to start), or later a standing yes to start shadow variants without a merge?
