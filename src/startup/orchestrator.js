@@ -69,6 +69,27 @@ function isInRestartWindow() {
  * @param {string[]} [options.accounts] - Specific account IDs (all enabled if omitted)
  * @returns {Promise<void>}
  */
+/**
+ * Clear the startup "no IBKR connection" cause once an account is ready.
+ * Raised in Step 5 when no connection is ready within 30 s; before this,
+ * nothing cleared it, so a slow Gateway at one start blocked entries for
+ * every later start too (the cause row persists in the database).
+ */
+function clearStartupGatewayUnavailable(accountId) {
+  try {
+    const r = enforcer.clearModeCause('gateway_unavailable', {
+      resource: 'startup',
+      clearedBy: 'orchestrator',
+      reason: `IBKR connection ready (${accountId})`
+    });
+    if (r && r.wasCleared) console.log(`[STARTUP] Cleared gateway_unavailable (startup): ${accountId} connected`);
+    return r;
+  } catch (err) {
+    console.error(`[STARTUP] Could not clear gateway_unavailable: ${err.message}`);
+    return null;
+  }
+}
+
 async function startup(options = {}) {
   console.log('[STARTUP] MIDAS V2 starting...');
 
@@ -291,6 +312,7 @@ async function startup(options = {}) {
         firstReady: firstReady
       });
       console.log(`[STARTUP] Step 5: At least one connection ready (${firstReady})`);
+      clearStartupGatewayUnavailable(firstReady);
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -329,6 +351,7 @@ async function startup(options = {}) {
     for (const { accountId, adapter } of connectionPromises) {
       const supervisor = adapter.supervisor;
       supervisor.on('ready', () => {
+        clearStartupGatewayUnavailable(accountId);
         if (!supervisor.ib) return;
         accountReadiness.prepareAccount(accountId, supervisor.ib, { trigger: 'reconnect' })
           .catch(err => console.error(`[STARTUP] ${accountId} readiness after reconnect failed: ${err.message}`));
@@ -425,6 +448,7 @@ function getStatus() {
 }
 
 module.exports = {
+  clearStartupGatewayUnavailable,
   startup,
   shutdown,
   getStatus,
