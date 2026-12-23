@@ -11,6 +11,8 @@
  * 3. A rule that throws = VETO (fail closed)
  * 4. A DISABLED rule (circuit breaker) = SKIPPED, not veto
  * 5. Exit guard applied AFTER evaluation - exits never blocked
+ * 6. A rule in mode 'log_only' is evaluated and its veto recorded
+ *    (logOnlyVetoes), but it does not veto (Hookup Plan V2, H3.4)
  *
  * The signal is vetoed if ANY rule vetoes.
  * The decision log records ALL vetoers and ALL passers.
@@ -73,9 +75,13 @@ function setRules(newRules) {
  * @param {Object} signal - The signal to evaluate
  * @param {Object} context - Evaluation context
  * @param {Object} [paramOverrides] - Per-rule parameter overrides
+ * @param {Object} [options]
+ * @param {Array<Object>} [options.rules] - Rule set to use instead of the
+ *   engine's own (the rules runtime passes each instance's effective set)
  * @returns {Object} Evaluation result
  */
-function evaluate(signal, context, paramOverrides = {}) {
+function evaluate(signal, context, paramOverrides = {}, options = {}) {
+  const ruleSet = options.rules || rules;
   const startTime = clock.now();
   const startNs = process.hrtime.bigint();
 
@@ -96,7 +102,7 @@ function evaluate(signal, context, paramOverrides = {}) {
   }
 
   // Get applicable rules (respects scoping and enabled state)
-  const scopingSummary = scoping.getScopingSummary(rules, context, signal);
+  const scopingSummary = scoping.getScopingSummary(ruleSet, context, signal);
   let applicableRules = scopingSummary.applicable;
 
   // Sort for deterministic evaluation order (priority then ID)
@@ -108,6 +114,7 @@ function evaluate(signal, context, paramOverrides = {}) {
   const skippedRules = [];
   const timedOutRules = [];
   const erroredRules = [];
+  const logOnlyVetoes = [];
 
   // Evaluate ALL applicable rules - NO SHORT CIRCUIT
   for (const rule of applicableRules) {
@@ -153,6 +160,17 @@ function evaluate(signal, context, paramOverrides = {}) {
       });
       circuitBreaker.recordFailure(ruleId, ruleResult.error);
 
+      if (rule.mode === 'log_only') {
+        logOnlyVetoes.push({
+          id: ruleId,
+          version: rule.version,
+          contentHash: rule._contentHash,
+          reason: 'rule_threw_exception',
+          detail: { error: ruleResult.error.message }
+        });
+        continue;
+      }
+
       // Add to vetoing rules
       vetoingRules.push({
         id: ruleId,
@@ -167,7 +185,21 @@ function evaluate(signal, context, paramOverrides = {}) {
     // Normal evaluation completed
     circuitBreaker.recordSuccess(ruleId);
 
-    if (ruleResult.result.veto) {
+    if (ruleResult.result.veto && rule.mode === 'log_only') {
+      logOnlyVetoes.push({
+        id: ruleId,
+        version: rule.version,
+        contentHash: rule._contentHash,
+        reason: ruleResult.result.reason || 'veto',
+        detail: ruleResult.result.detail || {}
+      });
+      passingRules.push({
+        id: ruleId,
+        version: rule.version,
+        contentHash: rule._contentHash,
+        logOnlyVeto: true
+      });
+    } else if (ruleResult.result.veto) {
       vetoingRules.push({
         id: ruleId,
         version: rule.version,
@@ -197,6 +229,7 @@ function evaluate(signal, context, paramOverrides = {}) {
     skippedRules,
     timedOutRules,
     erroredRules,
+    logOnlyVetoes,
     filteredRules: scopingSummary.filtered,
     disabledRules: scopingSummary.disabled,
     evaluationMs,

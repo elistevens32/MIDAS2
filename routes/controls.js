@@ -807,44 +807,131 @@ router.post('/wind-down', async (req, res) => {
 });
 
 /**
- * Get rules - Phase 12.8
+ * Get rules - Phase 12.8, made real in Hookup H3.6.
+ * The loaded rules (rules/ + config/rules/*.yaml), their state, circuit
+ * breaker and vetoes since midnight New York.
  */
 router.get('/rules', (req, res) => {
-  // Would fetch from rules module
-  res.json({
-    rules: [
-      { id: 'max-position', name: 'Max Position Size', description: 'Limits position size', enabled: true, vetoesToday: 0 },
-      { id: 'max-exposure', name: 'Max Exposure', description: 'Limits total exposure', enabled: true, vetoesToday: 0 },
-      { id: 'instance-drawdown', name: 'Instance Drawdown', description: 'Halts on drawdown', enabled: true, vetoesToday: 0 },
-      { id: 'account-drawdown', name: 'Account Drawdown', description: 'Halts account on drawdown', enabled: true, vetoesToday: 0 }
-    ]
-  });
+  try {
+    const runtime = require('../src/rules/runtime');
+    const hookupOn = require('../src/core/hookup').isEnabled('h3_rules');
+    runtime.ensureLoaded();
+    const status = runtime.getStatus();
+    const vetoes = vetoesTodayByRule();
+    res.json({
+      hookupEnabled: hookupOn,
+      ready: status.ready,
+      errors: status.errors,
+      warnings: status.warnings,
+      loadedAt: status.loadedAt,
+      configFiles: status.configFiles,
+      rules: status.rules.map(r => ({
+        id: r.id,
+        name: r.id,
+        version: r.version,
+        description: r.description + (r.mode === 'log_only' ? ' (log only)' : '') +
+          (r.circuitDisabled ? ' [disabled by circuit breaker]' : ''),
+        enabled: r.enabled,
+        configEnabled: r.configEnabled,
+        mode: r.mode,
+        circuit: r.circuit,
+        parameters: r.parameters,
+        appliesTo: r.appliesTo,
+        toggle: r.toggle,
+        vetoesToday: vetoes[r.id] || 0
+      }))
+    });
+  } catch (err) {
+    console.error('Get rules error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
 });
 
+function vetoesTodayByRule() {
+  try {
+    const since = require('../src/rules/context').startOfNyDay(Date.now());
+    const rows = db.query(`
+      SELECT rbd.rule_id, COUNT(*) AS n
+      FROM rule_block_details rbd JOIN rule_blocks rb ON rb.id = rbd.block_id
+      WHERE rbd.result = 'veto' AND rb.timestamp >= ?
+      GROUP BY rbd.rule_id
+    `, [since]);
+    return Object.fromEntries(rows.map(r => [r.rule_id, r.n]));
+  } catch (err) {
+    return {};
+  }
+}
+
 /**
- * Toggle rule - Phase 12.8
+ * Toggle rule - Phase 12.8, made real in Hookup H3.6.
+ * Lasts until restart (config/rules/*.yaml is the permanent setting).
+ * Disabling a rule lowers safety and needs { confirmed: true }.
  */
 router.post('/rule/:ruleId/toggle', (req, res) => {
   try {
     const user = getUserInfo(req);
     const { ruleId } = req.params;
-    const { enabled, reason } = req.body;
+    const { enabled, reason, confirmed } = req.body || {};
     const database = db.getDb();
 
-    // Would toggle rule in rules module
+    if (typeof enabled !== 'boolean') {
+      return res.status(400).json({ error: 'enabled must be true or false' });
+    }
+    if (enabled === false && !confirmed) {
+      return res.status(400).json({ error: 'Confirmation required to disable a rule' });
+    }
+
+    const runtime = require('../src/rules/runtime');
+    runtime.ensureLoaded();
+    const r = runtime.setRuleEnabled(ruleId, enabled, { by: user, reason: reason || 'Manual toggle' });
+    if (!r.ok) {
+      return res.status(404).json({ error: r.error });
+    }
+
     logControlAction(database, {
       actor: user,
       action: 'rule-toggle',
       target: ruleId,
-      previousState: !enabled ? 'enabled' : 'disabled',
+      previousState: r.previous ? 'enabled' : 'disabled',
       newState: enabled ? 'enabled' : 'disabled',
       reason: reason || 'Manual toggle',
       result: 'success'
     });
 
-    res.json({ success: true, message: `Rule ${enabled ? 'enabled' : 'disabled'}` });
+    res.json({ success: true, message: `Rule ${enabled ? 'enabled' : 'disabled'} until restart` });
   } catch (err) {
     console.error('Rule toggle error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * Re-arm a rule whose circuit breaker opened (Hookup H3.6).
+ */
+router.post('/rule/:ruleId/circuit-reset', (req, res) => {
+  try {
+    const user = getUserInfo(req);
+    const { ruleId } = req.params;
+    const runtime = require('../src/rules/runtime');
+    runtime.ensureLoaded();
+    if (!runtime.getStatus().rules.some(r => r.id === ruleId)) {
+      return res.status(404).json({ error: `no such rule: ${ruleId}` });
+    }
+    const circuitBreaker = require('../src/rules/circuit-breaker');
+    const previous = circuitBreaker.getStatus(ruleId);
+    circuitBreaker.manualClose(ruleId);
+    logControlAction(db.getDb(), {
+      actor: user,
+      action: 'rule-circuit-reset',
+      target: ruleId,
+      previousState: previous ? previous.state : 'closed',
+      newState: 'closed',
+      reason: (req.body && req.body.reason) || 'Manual circuit reset',
+      result: 'success'
+    });
+    res.json({ success: true, message: `Rule ${ruleId} circuit breaker reset` });
+  } catch (err) {
+    console.error('Rule circuit reset error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });

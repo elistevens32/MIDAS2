@@ -157,6 +157,23 @@ const WIRED = [
   'ui/health-aggregator',
   'ui/health-collector',
   'ui/sse',
+  // H3: exits and rules
+  'rules/circuit-breaker',
+  'rules/context',
+  'rules/engine',
+  'rules/exit-guard',
+  'rules/loader',
+  'rules/recorder',
+  'rules/runtime',
+  'rules/scoping',
+  'rules/stage',
+  'rules/validator',
+  'tripwire/manager',
+  'tripwire/registry',
+  'tripwire/types/elapsed-time',
+  'tripwire/types/stop',
+  'tripwire/types/target',
+  'tripwire/watcher',
 ];
 
 // Deleted on purpose; must not come back.

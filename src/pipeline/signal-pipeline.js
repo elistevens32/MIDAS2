@@ -9,6 +9,7 @@
  * Signal Flow:
  * 1. Context Builder - assembles bars, position, account state
  * 2. Assay (signal source) - emits normalized target (-1.0 to +1.0)
+ * 2b. Rules (optional, Hookup H3.5) - may veto an entry; never an exit
  * 3. Risk Gate - one real check (trading mode)
  * 4. Position Sizer - real formula converts target to shares
  * 5. Intent Translator - flat→long handling
@@ -25,6 +26,7 @@ const decisionLog = require('../logging/decision-log');
 // Pipeline stages (injected to avoid circular deps)
 let contextBuilder = null;
 let signalSource = null;
+let rulesStage = null;
 let riskGate = null;
 let positionSizer = null;
 let intentTranslator = null;
@@ -49,6 +51,7 @@ function init(stages) {
   instanceId = stages.instanceId;
   contextBuilder = stages.contextBuilder;
   signalSource = stages.signalSource;
+  rulesStage = stages.rulesStage || null;
   riskGate = stages.riskGate;
   positionSizer = stages.positionSizer;
   intentTranslator = stages.intentTranslator;
@@ -66,6 +69,7 @@ function reset() {
   instanceId = null;
   contextBuilder = null;
   signalSource = null;
+  rulesStage = null;
   riskGate = null;
   positionSizer = null;
   intentTranslator = null;
@@ -137,6 +141,17 @@ function evaluate({ symbol, conId, barTimestamp, bar }) {
       result.outcome = 'no_position_change';
       logDecision(result);
       return result;
+    }
+
+    // Stage 2b: Rules (Hookup H3.5). Vetoes entries only; exits always pass.
+    if (rulesStage) {
+      const rules = rulesStage.check(context, signal, { evaluationId });
+      result.stages.rules = { success: true, ...rules, timestamp: clock.now() };
+      if (!rules.permitted) {
+        result.outcome = 'blocked_by_rules';
+        logDecision(result);
+        return result;
+      }
     }
 
     // Stage 3: Risk gate check
@@ -320,6 +335,7 @@ function logDecision(result) {
     stages: result.stages,
     error: result.error,
     orderIds: result.stages.submission ? result.stages.submission.orderIds : undefined,
+    ruleVerdicts: result.stages.rules && result.stages.rules.result ? result.stages.rules.result : undefined,
     durationMs: result.durationMs
   });
 }
@@ -342,6 +358,7 @@ function getStatus() {
     instanceId,
     hasContextBuilder: contextBuilder !== null,
     hasSignalSource: signalSource !== null,
+    hasRulesStage: rulesStage !== null,
     hasRiskGate: riskGate !== null,
     hasPositionSizer: positionSizer !== null,
     hasIntentTranslator: intentTranslator !== null,

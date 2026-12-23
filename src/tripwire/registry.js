@@ -245,11 +245,12 @@ function adjustStopQuantity(tripwireId, newQuantity) {
     throw new Error(`Only stop tripwires can have quantity adjusted. Got: ${tripwire.type}`);
   }
 
-  if (tripwire.fired_at || tripwire.disarmed_at) {
+  // getTripwire returns the normalized (camelCase, parsed) row
+  if (tripwire.firedAt || tripwire.disarmedAt) {
     throw new Error(`Cannot adjust fired or disarmed tripwire`);
   }
 
-  const params = JSON.parse(tripwire.params);
+  const params = typeof tripwire.params === 'string' ? JSON.parse(tripwire.params) : { ...tripwire.params };
   params.quantity = newQuantity;
 
   db.run(`

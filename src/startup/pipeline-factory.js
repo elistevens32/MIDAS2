@@ -8,6 +8,7 @@
  *
  * Stage 1: contextBuilder      - Assembles bars, position, account state
  * Stage 2: signalSource        - Assay engine (strategy evaluation)
+ * Stage 2b: rulesStage       - Rules engine veto (Hookup H3.5, hookup.h3_rules)
  * Stage 3: riskGate            - Checks trading mode, limits
  * Stage 4: positionSizer       - Converts target to shares
  * Stage 5: intentTranslator    - Handles flat→long transitions
@@ -18,6 +19,7 @@
 const signalPipeline = require('../pipeline/signal-pipeline');
 const contextBuilder = require('../pipeline/context-builder');
 const assayEngine = require('../assay/engine');
+const rulesStage = require('../rules/stage');
 const riskGate = require('../risk/gate');
 const positionSizer = require('../risk/position-sizer');
 const intentTranslator = require('../orders/intent-translator');
@@ -109,6 +111,7 @@ function createPipelineInstance(instanceId) {
     instanceId,
     contextBuilder,
     signalSource: assayEngine,  // Assay engine wraps strategy evaluation
+    rulesStage,                 // switched by hookup.h3_rules inside the stage
     riskGate,
     positionSizer,
     intentTranslator,
