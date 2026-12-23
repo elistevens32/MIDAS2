@@ -492,16 +492,6 @@ function waitUntil(predicate, timeoutMs, pollMs) {
  *   3. wait until the instance is flat
  * Never pretends: success is false with the reason when anything is left.
  */
-// Copy of order-manager lastPriceCents (exported on hookup/h1-h2, H2.8) for
-// branches without it. Delete once H2 is merged.
-function lastBarCloseCents(conId, now) {
-  const row = db.queryOne(
-    'SELECT close_cents, open_time FROM bars WHERE con_id = ? ORDER BY open_time DESC LIMIT 1', [conId]);
-  if (!row || !(row.close_cents > 0)) return null;
-  const openMs = row.open_time < 1e12 ? row.open_time * 1000 : row.open_time;
-  return now - openMs <= 15 * 60 * 1000 ? row.close_cents : null;
-}
-
 async function flattenInstance(accountId, instanceId, options = {}) {
   const { reason = 'flatten', cancelWaitMs = 10000, fillWaitMs = 15000, pollMs = 250 } = options;
   const orderManager = require('../src/orders/order-manager');
@@ -536,9 +526,7 @@ async function flattenInstance(accountId, instanceId, options = {}) {
         isExit: true,
         // Same rule as order-manager closeAllPositions (H2): newest bar close
         // within 15 min, else the average entry.
-        decisionPriceCents: (typeof orderManager.lastPriceCents === 'function'
-          ? orderManager.lastPriceCents(pos.conId)
-          : lastBarCloseCents(pos.conId, clock.now())) || pos.avgEntryCents,
+        decisionPriceCents: orderManager.lastPriceCents(pos.conId) || pos.avgEntryCents,
         decisionTime: clock.now()
       };
       const r = orderManager.submit([order], { accountId, instanceId });
