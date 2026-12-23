@@ -79,6 +79,8 @@ function init(options) {
  * @param {string} message.text - Message text
  * @param {string} message.severity - info | warning | error | critical
  * @param {string} [message.alertKey] - Alert key for deduplication tracking
+ * @param {string} [message.topic] - Telegram topic (trade_log, daily_summary, system_alerts, general)
+ * @param {boolean} [message.html] - text is already HTML (sent as is)
  * @returns {number} Outbox entry ID
  */
 function queue(message) {
@@ -100,7 +102,14 @@ function queue(message) {
   const result = stmt.run(
     message.channel,
     message.severity,
-    JSON.stringify({ text: message.text, alertKey: message.alertKey, suppressedCount: message.suppressedCount || 0 }),
+    JSON.stringify({
+      text: message.text,
+      alertKey: message.alertKey,
+      suppressedCount: message.suppressedCount || 0,
+      // Telegram topic (trade_log, daily_summary, ...) and pre-built HTML text
+      ...(message.topic ? { topic: message.topic } : {}),
+      ...(message.html ? { html: true } : {})
+    }),
     message.alertKey || null,
     now
   );
@@ -251,7 +260,9 @@ async function drain() {
       text: messageData.text,
       severity: row.severity,
       alertKey: row.alert_key,
-      suppressedCount: messageData.suppressedCount
+      suppressedCount: messageData.suppressedCount,
+      topic: messageData.topic,
+      html: messageData.html === true
     });
 
     if (sendResult.success) {

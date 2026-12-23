@@ -102,8 +102,10 @@ strategyState:
 
 # Phase 3 - Notifications
 notifications:
+  # Telegram is on when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set, unless
+  # TELEGRAM_ENABLED=false (src/notifications/settings.js). Topic ids come from
+  # TELEGRAM_TOPIC_TRADE_LOG / _DAILY_SUMMARY / _SYSTEM_ALERTS.
   telegram:
-    enabled: ${TELEGRAM_ENABLED:-false}
     botToken: ${TELEGRAM_BOT_TOKEN}
     chatId: ${TELEGRAM_CHAT_ID}
     apiTimeout: 10000

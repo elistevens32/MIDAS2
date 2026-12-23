@@ -84,8 +84,9 @@ async function dailySummary(context) {
 
   console.log(`[REPORT] Daily summary: ${summary.orders.total_orders} orders, ${summary.positions.position_count} positions`);
 
-  // Future: send via Telegram/email
-  // notificationOutbox.enqueue('daily_summary', summary);
+  // Telegram Daily Summary topic: per strategy net P&L, trades, open positions.
+  const sent = require('../../notifications/trade-messages').notifyDailySummary(timestamp);
+  if (!sent.queued) console.log(`[REPORT] Daily summary not sent to Telegram (${sent.reason})`);
 }
 
 /**

@@ -137,8 +137,8 @@ function startCommands(deps = {}) {
     request: deps.request,
     pollTimeoutSec: deps.pollTimeoutSec,
     errorDelayMs: deps.errorDelayMs,
-    onMessage: async ({ chatId, text }) => {
-      const r = await commands.process({ chatId, text }, { statusText });
+    onMessage: async ({ chatId, text, threadId }) => {
+      const r = await commands.process({ chatId, text }, { statusText, threadId });
       if (r.unauthorized) {
         console.warn(`[H4] Telegram command from a chat that is not allowed was ignored: ${String(text).slice(0, 40)}`);
         return null;

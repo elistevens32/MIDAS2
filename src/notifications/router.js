@@ -150,9 +150,14 @@ function route(alert) {
 
   const { alertKey, text, severity } = alert;
   const routingConfig = config.routing[severity] || config.routing.info;
+  // Telegram topic and pre-built HTML ride along to the channel unchanged.
+  const extra = {};
+  if (alert.topic) extra.topic = alert.topic;
+  if (alert.html) extra.html = true;
 
-  // Critical ALWAYS sends - no quiet hours
-  if (severity !== 'critical' && routingConfig.respectQuietHours && isQuietHours()) {
+  // Critical ALWAYS sends - no quiet hours. alert.ignoreQuietHours: trade log
+  // and daily summary messages report what already happened, so they go out.
+  if (severity !== 'critical' && !alert.ignoreQuietHours && routingConfig.respectQuietHours && isQuietHours()) {
     return {
       queued: false,
       suppressed: true,
@@ -179,13 +184,14 @@ function route(alert) {
         alertKey,
         text,
         severity,
-        suppressedCount: dedupResult.suppressedCount
+        suppressedCount: dedupResult.suppressedCount,
+        ...extra
       });
     }
   }
 
   // Normal send
-  return queueToChannels(routingConfig.channels, { alertKey, text, severity });
+  return queueToChannels(routingConfig.channels, { alertKey, text, severity, ...extra });
 }
 
 /**
@@ -205,7 +211,9 @@ function queueToChannels(channels, alert) {
         text: alert.text,
         severity: alert.severity,
         alertKey: alert.alertKey,
-        suppressedCount: alert.suppressedCount
+        suppressedCount: alert.suppressedCount,
+        topic: alert.topic,
+        html: alert.html
       });
       queued = true;
     } catch (err) {

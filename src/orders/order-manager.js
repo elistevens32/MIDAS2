@@ -1198,6 +1198,9 @@ function handleCommissionReport(accountId, e) {
   const r = e.commissionReport || e;
   if (!r || !r.execId) return { matched: false };
   const res = commission.handleCommissionReport({ ...r, accountId });
+  // Trade Log message: once per execution, now that commission and realized
+  // P&L are on the fill. Never throws; silent when notifications are off.
+  if (res.success && !res.duplicate) require('../notifications/trade-messages').notifyFill(r.execId);
   return { matched: !!res.success, duplicate: !!res.duplicate };
 }
 

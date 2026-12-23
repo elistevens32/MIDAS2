@@ -10,8 +10,15 @@
  * and only logs its alerts.
  *
  * Environment variables (all optional, see .env.example):
+ *   TELEGRAM_ENABLED          false switches Telegram off even with a token;
+ *                             anything else (or unset): token + chat id decide
  *   TELEGRAM_BOT_TOKEN        bot token from @BotFather
  *   TELEGRAM_CHAT_ID          chat that receives alerts (your user id or a group id)
+ *   TELEGRAM_TOPIC_TRADE_LOG, TELEGRAM_TOPIC_DAILY_SUMMARY,
+ *   TELEGRAM_TOPIC_SYSTEM_ALERTS
+ *                             topic (message_thread_id) for fills, the daily
+ *                             summary and alerts in a group with topics;
+ *                             unset = the group's General topic
  *   TELEGRAM_ALLOWED_CHAT_IDS comma-separated chats allowed to send commands
  *                             (default: TELEGRAM_CHAT_ID)
  *   TELEGRAM_COMMANDS_ENABLED false to stop reading commands (default true)
@@ -55,6 +62,12 @@ function listOf(value) {
   return String(value).replace(/[[\]\s]/g, '').split(',').filter(Boolean);
 }
 
+/** A topic id is a positive integer above 1 (1 is General); else null. */
+function topicId(v) {
+  const n = Number(String(v ?? '').trim());
+  return Number.isInteger(n) && n > 1 ? n : null;
+}
+
 function emptyToNull(v) {
   return v === undefined || v === null || v === '' ? null : v;
 }
@@ -73,15 +86,25 @@ function load(options = {}) {
   const file = options.file || path.join(__dirname, '..', '..', 'config', 'system.yaml');
   const n = readYamlSection(file, env);
 
-  const botToken = emptyToNull(env.TELEGRAM_BOT_TOKEN || n.telegram?.botToken);
-  const chatId = emptyToNull(env.TELEGRAM_CHAT_ID || n.telegram?.chatId);
+  // TELEGRAM_ENABLED=false is the off switch; otherwise a token and a chat id
+  // turn Telegram on. (system.yaml's telegram.enabled is not used.)
+  const switchedOff = String(env.TELEGRAM_ENABLED || '').trim().toLowerCase() === 'false';
+  const botToken = switchedOff ? null : emptyToNull(env.TELEGRAM_BOT_TOKEN || n.telegram?.botToken);
+  const chatId = switchedOff ? null : emptyToNull(env.TELEGRAM_CHAT_ID || n.telegram?.chatId);
+  const topics = {
+    trade_log: topicId(env.TELEGRAM_TOPIC_TRADE_LOG || n.telegram?.topics?.tradeLog),
+    daily_summary: topicId(env.TELEGRAM_TOPIC_DAILY_SUMMARY || n.telegram?.topics?.dailySummary),
+    system_alerts: topicId(env.TELEGRAM_TOPIC_SYSTEM_ALERTS || n.telegram?.topics?.systemAlerts)
+  };
   const telegram = {
     ...(n.telegram || {}),
     botToken,
     chatId,
+    topics,
+    switchedOff,
     configured: Boolean(botToken && chatId)
   };
-  delete telegram.enabled; // presence of token + chat id decides
+  delete telegram.enabled;
 
   let allowed = listOf(env.TELEGRAM_ALLOWED_CHAT_IDS || n.commands?.allowedChatIds);
   if (allowed.length === 0 && chatId) allowed = [String(chatId)];
@@ -120,7 +143,12 @@ function load(options = {}) {
  */
 function describe(settings) {
   return {
-    telegram: settings.telegram.configured ? 'configured' : 'not configured (alerts are logged only)',
+    telegram: settings.telegram.configured
+      ? `configured (topics: ${['trade_log', 'daily_summary', 'system_alerts']
+        .map(t => `${t}=${settings.telegram.topics?.[t] || 'General'}`).join(', ')})`
+      : settings.telegram.switchedOff
+        ? 'off (TELEGRAM_ENABLED=false; alerts are logged only)'
+        : 'not configured (alerts are logged only)',
     commands: settings.commands.enabled ? `on (${settings.commands.allowedChatIds.length} allowed chat(s))` : 'off',
     healthchecks: settings.healthchecks.configured
       ? `configured (${Object.values(settings.healthchecks.urls).filter(Boolean).length} of ${SUBSYSTEMS.length} checks)`

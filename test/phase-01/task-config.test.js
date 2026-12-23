@@ -43,9 +43,10 @@ function provider() {
 // Approved 2026-12-22. Change this list together with the YAML.
 // H4 tasks approved by Eli 2026-12-22: cold_restart_pending, connection_health,
 // escalation_check, gateway_restart_verify, healthcheck_ping.
+// daily_summary approved by Eli 2026-12-23 (Telegram Daily Summary topic).
 const EXPECTED_ON = [
   'backup_verify', 'cold_restart_pending', 'connection_daily_reset',
-  'connection_health', 'database_backup_daily', 'escalation_check',
+  'connection_health', 'daily_summary', 'database_backup_daily', 'escalation_check',
   'gateway_restart_verify', 'healthcheck_ping', 'heartbeat',
   'session_close', 'session_open'
 ];

@@ -169,7 +169,7 @@ tasks:
     description: Generate and send daily trading summary
     schedule: "close+30m"
     catch_up_policy: run_late
-    enabled: false
+    enabled: true          # Eli 2026-12-23: posts to the Telegram Daily Summary topic
 
   # ─────────────────────────────────────────────────────────────────────────────
   # RECONCILIATION (4 tasks)
