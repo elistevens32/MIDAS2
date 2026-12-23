@@ -75,16 +75,16 @@ try {
     fail(`TIER 1 has ${stats.tier1Count} handlers, expected 14 (end_of_day_flatten, watchdog_check, wind_down_start, wind_down_tick, chase_orders added)`);
   }
 
-  if (stats.tier2Count === 23) {
-    pass('TIER 2 has 23 handlers');
+  if (stats.tier2Count === 24) {
+    pass('TIER 2 has 24 handlers');
   } else {
-    fail(`TIER 2 has ${stats.tier2Count} handlers, expected 23 (connection_daily_reset added, H0.4)`);
+    fail(`TIER 2 has ${stats.tier2Count} handlers, expected 24 (connection_daily_reset H0.4, decision_log_rollup H6.2)`);
   }
 
-  if (stats.totalCount === 37) { // + H1/H2 safety handlers (Hookup)
-    pass('Total handlers: 37');
+  if (stats.totalCount === 38) { // 14 TIER 1 (H1/H2) + 24 TIER 2 (H6.2 decision_log_rollup)
+    pass('Total handlers: 38');
   } else {
-    fail(`Total handlers: ${stats.totalCount}, expected 37`);
+    fail(`Total handlers: ${stats.totalCount}, expected 38`);
   }
 
 } catch (err) {
@@ -121,6 +121,7 @@ try {
     'daily_summary',
     'weekly_report',
     'autonomy_metrics',
+    'decision_log_rollup',
     'outbox_drain',
     'escalation_check'
   ];

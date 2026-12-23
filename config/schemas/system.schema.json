@@ -130,7 +130,8 @@
         "h5_retention": { "type": "boolean", "default": true, "description": "H5.4: bar retention through data/retention" },
         "h5_contracts": { "type": "boolean", "default": true, "description": "H5.5: daily contract details refresh" },
         "h5_calendar": { "type": "boolean", "default": true, "description": "H5.6: holidays and half days" },
-        "h5_deferred": { "type": "boolean", "default": true, "description": "H5.7: one-shot deferred tasks on each scheduler tick" }
+        "h5_deferred": { "type": "boolean", "default": true, "description": "H5.7: one-shot deferred tasks on each scheduler tick" },
+        "h6": { "type": "boolean", "default": true, "description": "H6: attribution, rollup, harness leak detection, close-position button" }
       }
     },
     "strategyState": {

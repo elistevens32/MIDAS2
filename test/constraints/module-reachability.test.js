@@ -58,7 +58,9 @@ const WIRED = [
   'control/cycle-verifier',
   'control/harness-cli',
   'control/harness-recovery',
+  'control/leak-detector', // H6.4
   'control/pipeline-stages',
+  'control/session-verification', // H6.4
   'core/account-registry',
   'core/account-resolver',
   'core/clock',
@@ -86,9 +88,12 @@ const WIRED = [
   'data/retention', // H5.4
   'data/staleness', // H5.1
   'data/subscription-manager',
+  'logging/attribution', // H6.1
   'logging/decision-log',
   'notifications/alert-policy', // H4.2
   'notifications/commands', // H4.3
+  'logging/query', // H6.3
+  'logging/rollup', // H6.2
   'notifications/channel',
   'notifications/dedup',
   'notifications/healthchecks', // H4.4

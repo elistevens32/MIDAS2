@@ -243,8 +243,41 @@ function calculateAutonomyScore(interventions, escalations, uptimePercent) {
   return Math.max(0, Math.round(score));
 }
 
+/**
+ * Decision Log Rollup (H6.2) - nightly.
+ *
+ * Decision-log rows older than the detail retention window (30 days) are
+ * summarised into attribution_rollup, one row per instance per run, and
+ * marked rolled_up_at. Rows are marked, not deleted (decision_log is
+ * append-only).
+ * Off when hookup.h6 is false.
+ */
+async function decisionLogRollup(context) {
+  const { timestamp } = context;
+  const hookup = require('../../core/hookup');
+  if (!hookup.isEnabled('h6')) {
+    console.log('[ROLLUP] hookup.h6 is off; skipped');
+    return { skipped: 'hookup_off' };
+  }
+
+  const rollup = require('../../logging/rollup');
+  const result = rollup.run();
+
+  eventLog.logEvent('decision_log_rollup', 'scheduler', {
+    timestamp,
+    rowsRolled: result.rowsRolled,
+    rowsRetained: result.rowsRetained,
+    instancesProcessed: result.instancesProcessed || 0,
+    cutoff: result.cutoff
+  });
+
+  console.log(`[ROLLUP] Rolled up ${result.rowsRolled} decision-log rows (${result.rowsRetained} kept in detail)`);
+  return result;
+}
+
 module.exports = {
   dailySummary,
   weeklyReport,
-  autonomyMetrics
+  autonomyMetrics,
+  decisionLogRollup
 };

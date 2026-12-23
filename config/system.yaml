@@ -92,6 +92,9 @@ hookup:
   h5_contracts: true           # H5.5 daily contract details refresh
   h5_calendar: true            # H5.6 holidays and half days
   h5_deferred: true            # H5.7 one-shot deferred tasks on each scheduler tick
+  # H6: attribution on the strategies page, nightly decision-log rollup,
+  # leak detection around Control harness runs, close-position button
+  h6: true
 
 strategyState:
   # Maximum size of strategy state JSON (bytes) - 64KB limit enforced in code

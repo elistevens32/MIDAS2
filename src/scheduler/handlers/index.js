@@ -92,6 +92,7 @@ const tier2 = {
   'daily_summary': reporting.dailySummary,
   'weekly_report': reporting.weeklyReport,
   'autonomy_metrics': reporting.autonomyMetrics,
+  'decision_log_rollup': reporting.decisionLogRollup, // H6.2
 
   // Notification handlers
   'outbox_drain': notifications.outboxDrain,

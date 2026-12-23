@@ -18,6 +18,9 @@ const router = express.Router();
 const db = require('../src/core/db');
 const accountRegistry = require('../src/core/account-registry');
 const adapterRegistry = require('../src/broker/adapter-registry');
+const attribution = require('../src/logging/attribution');
+const decisionQuery = require('../src/logging/query');
+const hookup = require('../src/core/hookup');
 
 /**
  * Get strategy instances for an account type.
@@ -356,7 +359,7 @@ router.post('/api/:accountType/:instanceId/start', (req, res) => {
  * Closes any open position at market price and pauses the instance.
  * Requires typed confirmation for live accounts.
  */
-router.post('/api/:accountType/:instanceId/flatten', (req, res) => {
+router.post('/api/:accountType/:instanceId/flatten', async (req, res) => {
   try {
     const { accountType, instanceId } = req.params;
     const { reason, confirmation } = req.body;
@@ -390,12 +393,24 @@ router.post('/api/:accountType/:instanceId/flatten', (req, res) => {
         AND quantity != 0
     `, [instanceId]);
 
-    // Pause the instance
+    // Pause the instance first, so the pipeline does not trade against the close
     db.run(`
       UPDATE strategy_instances
       SET enabled = 0
       WHERE id = ?
     `, [instanceId]);
+
+    // H6.5: cancel the instance's working orders, then close its positions at
+    // market through the order manager (paper guard and MIDAS_NO_TRADE apply).
+    let close = null;
+    if (hookup.isEnabled('h6')) {
+      close = await flattenInstance(instance.account_id, instanceId, {
+        reason: 'flatten_and_pause',
+        ...(flattenTimings || {})
+      });
+    } else if (position) {
+      console.log(`[Strategies] hookup.h6 off: not closing ${instanceId} position of ${position.quantity}`);
+    }
 
     // Log the action
     try {
@@ -408,36 +423,146 @@ router.post('/api/:accountType/:instanceId/flatten', (req, res) => {
         'flatten_and_pause',
         instanceId,
         position ? `position:${position.quantity}` : 'flat',
-        'paused:flat',
+        close ? (close.success ? 'paused:flat' : 'paused:not_flat') : (position ? 'paused:position_left_open' : 'paused:flat'),
         reason || 'Flatten and pause from strategy dashboard',
-        'success',
+        close && !close.success ? `incomplete: ${close.error}` : 'success',
         instance.account_id
       ]);
     } catch (e) {
       console.warn('[Strategies] Could not log control action:', e.message);
     }
 
-    // If there's a position, we would close it here
-    // This is a placeholder - actual order submission would go through the order service
-    if (position) {
-      console.log(`[Strategies] Would close position for ${instanceId}: ${position.quantity} @ market`);
-      // TODO: Submit market order to close position
-      // orderService.closePosition(instanceId, 'market', 'flatten_and_pause');
+    if (close && !close.success) {
+      return res.json({
+        success: false,
+        error: `Instance paused, but not flat: ${close.error}`,
+        instance: { ...instance, enabled: false },
+        close
+      });
+    }
+
+    let message;
+    if (close) {
+      message = close.closeOrders.length
+        ? `Position closed and instance paused (had ${position ? position.quantity : '?'} shares)`
+        : 'Instance paused (no position to close)';
+    } else {
+      message = position
+        ? `Instance paused; position of ${position.quantity} left open (hookup.h6 is off)`
+        : 'Instance paused (no position to close)';
     }
 
     res.json({
       success: true,
-      message: position
-        ? `Position closed and instance paused (had ${position.quantity} shares)`
-        : 'Instance paused (no position to close)',
+      message,
       instance: { ...instance, enabled: false },
-      positionClosed: !!position
+      positionClosed: !!(close && close.closeOrders.length),
+      close
     });
   } catch (err) {
     console.error('[Strategies] Flatten error:', err);
     res.status(500).json({ error: err.message });
   }
 });
+
+// Test hook: shorter waits for the flatten route.
+let flattenTimings = null;
+router._setFlattenTimings = (t) => { flattenTimings = t; };
+
+function waitUntil(predicate, timeoutMs, pollMs) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const tick = () => {
+      let ok = false;
+      try { ok = predicate(); } catch (e) { ok = false; }
+      if (ok || Date.now() - started >= timeoutMs) return resolve(ok);
+      setTimeout(tick, pollMs);
+    };
+    tick();
+  });
+}
+
+/**
+ * Close one instance's positions (H6.5), using only the order manager's
+ * public functions:
+ *   1. cancel the instance's working orders (protective stop/target too) and
+ *      wait for IBKR to confirm (submit() refuses to send an exit while a
+ *      protective order is still working)
+ *   2. send a market order closing each open position of the instance
+ *   3. wait until the instance is flat
+ * Never pretends: success is false with the reason when anything is left.
+ */
+// Copy of order-manager lastPriceCents (exported on hookup/h1-h2, H2.8) for
+// branches without it. Delete once H2 is merged.
+function lastBarCloseCents(conId, now) {
+  const row = db.queryOne(
+    'SELECT close_cents, open_time FROM bars WHERE con_id = ? ORDER BY open_time DESC LIMIT 1', [conId]);
+  if (!row || !(row.close_cents > 0)) return null;
+  const openMs = row.open_time < 1e12 ? row.open_time * 1000 : row.open_time;
+  return now - openMs <= 15 * 60 * 1000 ? row.close_cents : null;
+}
+
+async function flattenInstance(accountId, instanceId, options = {}) {
+  const { reason = 'flatten', cancelWaitMs = 10000, fillWaitMs = 15000, pollMs = 250 } = options;
+  const orderManager = require('../src/orders/order-manager');
+  const positionTracker = require('../src/positions/tracker');
+  const orderBuilder = require('../src/orders/order-builder');
+  const clock = require('../src/core/clock');
+
+  const summary = { accountId, instanceId, success: false, cancelled: [], closeOrders: [], error: null };
+  const openPositions = () => positionTracker.getAllPositions({ accountId }).filter(p => p.instanceId === instanceId);
+  const working = () => orderManager.getWorkingOrders({ accountId, instanceId });
+
+  try {
+    const before = working();
+    summary.cancelled = before.length ? orderManager.requestCancel(accountId, before, reason) : [];
+    await waitUntil(() => working().length === 0, cancelWaitMs, pollMs);
+    const still = working();
+    if (still.length) {
+      summary.remainingWorking = still.map(o => o.client_order_id);
+      summary.error = `${still.length} order(s) still working after cancel wait`;
+      return summary;
+    }
+
+    for (const pos of openPositions()) {
+      const order = {
+        clientOrderId: orderBuilder.generateClientOrderId('flat'),
+        symbol: pos.symbol,
+        conId: pos.conId,
+        action: pos.quantity > 0 ? 'SELL' : 'BUY',
+        quantity: Math.abs(pos.quantity),
+        orderType: 'MKT',
+        tif: 'DAY',
+        isExit: true,
+        // Same rule as order-manager closeAllPositions (H2): newest bar close
+        // within 15 min, else the average entry.
+        decisionPriceCents: (typeof orderManager.lastPriceCents === 'function'
+          ? orderManager.lastPriceCents(pos.conId)
+          : lastBarCloseCents(pos.conId, clock.now())) || pos.avgEntryCents,
+        decisionTime: clock.now()
+      };
+      const r = orderManager.submit([order], { accountId, instanceId });
+      summary.closeOrders.push({ symbol: pos.symbol, quantity: pos.quantity, clientOrderId: order.clientOrderId, ...r });
+      if (!r.submitted) {
+        summary.error = `close for ${pos.symbol} not sent: ${r.reason}${r.error ? ' (' + r.error + ')' : ''}`;
+      }
+    }
+    if (summary.error) return summary;
+
+    await waitUntil(() => openPositions().length === 0, fillWaitMs, pollMs);
+    const left = openPositions();
+    if (left.length) {
+      summary.remainingPositions = left.map(p => ({ symbol: p.symbol, quantity: p.quantity }));
+      summary.error = `${left.length} position(s) still open after close wait`;
+      return summary;
+    }
+    summary.success = true;
+    return summary;
+  } catch (err) {
+    summary.error = err.message;
+    return summary;
+  }
+}
 
 /**
  * GET /strategies/api/:accountType/:instanceId/stats - Get instance statistics
@@ -474,33 +599,57 @@ router.get('/api/:accountType/:instanceId/stats', (req, res) => {
     const todayMs = todayStart.getTime();
 
     let todayStats = { trades: 0, pnl: 0, wins: 0, losses: 0 };
-    try {
-      const todayFills = db.query(`
-        SELECT * FROM fills
-        WHERE instance_id = ?
-          AND timestamp >= ?
-          AND is_entry = 0
-      `, [instanceId, todayMs]);
-
-      todayStats.trades = todayFills.length;
-      // P&L calculation would require more complex logic
-    } catch (e) {
-      // fills table may not exist or have different schema
-    }
-
-    // Get all-time stats
     let allTimeStats = { trades: 0, wins: 0, losses: 0, winRate: 0 };
-    try {
-      const allFills = db.query(`
-        SELECT COUNT(*) as count FROM fills
-        WHERE instance_id = ?
-          AND is_entry = 0
-      `, [instanceId]);
+    let attributionSource = 'fills';
 
-      allTimeStats.trades = allFills[0]?.count || 0;
-      // Win rate calculation would require P&L tracking
-    } catch (e) {
-      // fills table may not exist
+    if (hookup.isEnabled('h6')) {
+      // H6.1: round trips, P&L, drawdown from logging/attribution
+      const today = attribution.getForInstance(instanceId, { since: todayMs });
+      const all = attribution.getForInstance(instanceId);
+      todayStats = {
+        trades: today.tradeCount,
+        pnl: today.netPnLCents / 100,
+        pnlCents: today.netPnLCents,
+        wins: today.winCount,
+        losses: today.lossCount
+      };
+      allTimeStats = {
+        trades: all.tradeCount,
+        wins: all.winCount,
+        losses: all.lossCount,
+        winRate: all.winRate,
+        grossPnLCents: all.grossPnLCents,
+        commissionCents: all.commissionCents,
+        netPnLCents: all.netPnLCents,
+        expectancyCents: all.expectancyCents,
+        maxDrawdownCents: all.maxDrawdownCents,
+        currentDrawdownCents: all.currentDrawdownCents,
+        marginBps: all.marginBps,
+        turnoverCents: all.turnoverCents
+      };
+      attributionSource = 'attribution';
+    } else {
+      try {
+        const todayFills = db.query(`
+          SELECT * FROM fills
+          WHERE instance_id = ?
+            AND timestamp >= ?
+            AND is_entry = 0
+        `, [instanceId, todayMs]);
+        todayStats.trades = todayFills.length;
+      } catch (e) {
+        // fills table may not exist or have different schema
+      }
+      try {
+        const allFills = db.query(`
+          SELECT COUNT(*) as count FROM fills
+          WHERE instance_id = ?
+            AND is_entry = 0
+        `, [instanceId]);
+        allTimeStats.trades = allFills[0]?.count || 0;
+      } catch (e) {
+        // fills table may not exist
+      }
     }
 
     res.json({
@@ -511,10 +660,99 @@ router.get('/api/:accountType/:instanceId/stats', (req, res) => {
         side: position.side
       } : null,
       today: todayStats,
-      allTime: allTimeStats
+      allTime: allTimeStats,
+      source: attributionSource
     });
   } catch (err) {
     console.error('[Strategies] Stats error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// H6.3: decision log and attribution queries (logging/query.js)
+// All bounded by query.MAX_RESULTS. 503 when hookup.h6 is off.
+// ═══════════════════════════════════════════════════════════════════════════
+
+function requireH6(req, res, next) {
+  if (!hookup.isEnabled('h6')) return res.status(503).json({ error: 'hookup.h6 is off' });
+  next();
+}
+
+function intParam(v) {
+  const n = parseInt(v, 10);
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
+}
+
+/**
+ * GET /strategies/api/:accountType/:instanceId/decisions?outcome=&since=&until=&limit=&offset=
+ */
+router.get('/api/:accountType/:instanceId/decisions', requireH6, (req, res) => {
+  try {
+    const { instanceId } = req.params;
+    res.json(decisionQuery.queryDecisions({
+      instanceId,
+      outcome: req.query.outcome || undefined,
+      since: intParam(req.query.since),
+      until: intParam(req.query.until),
+      limit: intParam(req.query.limit) || 100,
+      offset: intParam(req.query.offset) || 0
+    }));
+  } catch (err) {
+    console.error('[Strategies] Decisions error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * GET /strategies/api/:accountType/:instanceId/diagnostics?since=&until=
+ * Outcome counts and the no-signal breakdown.
+ */
+router.get('/api/:accountType/:instanceId/diagnostics', requireH6, (req, res) => {
+  try {
+    const opts = { instanceId: req.params.instanceId, since: intParam(req.query.since), until: intParam(req.query.until) };
+    res.json({
+      instanceId: req.params.instanceId,
+      outcomes: decisionQuery.getOutcomeBreakdown(opts),
+      noSignal: decisionQuery.getNoSignalBreakdown(opts)
+    });
+  } catch (err) {
+    console.error('[Strategies] Diagnostics error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * GET /strategies/api/:accountType/:instanceId/trades?since=&until=&limit=
+ * Closed round trips (newest first) and the instance's attribution summary.
+ */
+router.get('/api/:accountType/:instanceId/trades', requireH6, (req, res) => {
+  try {
+    const { instanceId } = req.params;
+    const opts = { since: intParam(req.query.since), until: intParam(req.query.until) };
+    res.json({
+      instanceId,
+      attribution: decisionQuery.queryAttribution({ instanceId, ...opts }),
+      trades: decisionQuery.queryTrades(instanceId, { ...opts, limit: intParam(req.query.limit) })
+    });
+  } catch (err) {
+    console.error('[Strategies] Trades error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * GET /strategies/api/:accountType/:instanceId/chain/:chainId
+ * Decision -> orders -> fills for one evaluation (chain id or evaluation id).
+ */
+router.get('/api/:accountType/:instanceId/chain/:chainId', requireH6, (req, res) => {
+  try {
+    const chain = decisionQuery.getTradeChain(req.params.chainId);
+    const foreign = chain.decisions.some(d => d.instance_id !== req.params.instanceId);
+    if (chain.decisions.length === 0 || foreign) return res.status(404).json({ error: 'Chain not found for this instance' });
+    res.json(chain);
+  } catch (err) {
+    console.error('[Strategies] Chain error:', err);
     res.status(500).json({ error: err.message });
   }
 });

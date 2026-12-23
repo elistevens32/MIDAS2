@@ -15,6 +15,7 @@
  */
 
 const db = require('../core/db');
+const clock = require('../core/clock');
 const telegram = require('../notifications/telegram');
 
 /**
@@ -27,6 +28,10 @@ let sessionCounters = {
   tripwiresDisarmed: 0,
   sessionStart: null
 };
+
+// What the session covers: one harness instance (and run) from sessionStart.
+// No instanceId = every instance (the original behaviour).
+let sessionScope = { instanceId: null, runId: null };
 
 /**
  * Alert thresholds
@@ -41,57 +46,97 @@ const THRESHOLDS = {
 };
 
 let checkInterval = null;
-let statements = null;
+
+const WORKING_STATUSES = ['pending', 'submitted', 'presubmitted', 'chasing', 'unknown'];
 
 /**
- * Initialize prepared statements
+ * Leaks visible in the database for a scope.
+ *
+ * - reservations: exposure_reservations never released
+ * - tripwires: tripwires neither fired nor disarmed
+ * - protective orders (final check only): stop/target orders still working
+ *   for the instance, from any run. During a run a working stop is normal (a
+ *   position is open); at the end of a run one left working is a stale order
+ *   at the broker.
+ *
+ * @param {Object} scope - { instanceId?, since?, final? }
+ * @returns {{ reservations: number, tripwires: number, protectiveOrders: number|null, protectiveOrderIds: string[] }}
  */
-function initStatements() {
-  if (statements) return;
+function checkScope({ instanceId = null, since = 0, final = false } = {}) {
+  const out = { reservations: 0, tripwires: 0, protectiveOrders: final ? 0 : null, protectiveOrderIds: [] };
+  const inst = instanceId ? ' AND instance_id = ?' : '';
+  const args = (extra) => (instanceId ? [since || 0, instanceId, ...extra] : [since || 0, ...extra]);
 
-  const database = db.getDb();
+  try {
+    out.reservations = db.queryOne(`
+      SELECT COUNT(*) AS count FROM exposure_reservations
+      WHERE released_at IS NULL AND created_at >= ?${inst}
+    `, args([])).count;
+  } catch {
+    // Table may not exist
+  }
 
-  statements = {
-    getReservationCount: database.prepare(`
-      SELECT COUNT(*) as count FROM exposure_reservations
-      WHERE released_at IS NULL
-    `),
+  try {
+    out.tripwires = db.queryOne(`
+      SELECT COUNT(*) AS count FROM tripwires
+      WHERE disarmed_at IS NULL AND fired_at IS NULL AND armed_at >= ?${inst}
+    `, args([])).count;
+  } catch {
+    // Table may not exist
+  }
 
-    getTripwireCount: database.prepare(`
-      SELECT COUNT(*) as count FROM tripwires
-      WHERE disarmed_at IS NULL
-    `),
+  if (final) {
+    // Not limited by `since`: a stop/target still working when the run ends
+    // is a stale order at the broker whichever run placed it.
+    try {
+      const rows = db.query(`
+        SELECT client_order_id FROM orders
+        WHERE is_protective = 1
+          AND status IN (${WORKING_STATUSES.map(() => '?').join(',')})${inst}
+      `, instanceId ? [...WORKING_STATUSES, instanceId] : WORKING_STATUSES);
+      out.protectiveOrders = rows.length;
+      out.protectiveOrderIds = rows.map(r => r.client_order_id);
+    } catch {
+      // Table may not exist
+    }
+  }
 
-    getSessionStats: database.prepare(`
-      SELECT
-        SUM(tripwires_armed) as total_armed,
-        SUM(tripwires_disarmed) as total_disarmed,
-        COUNT(*) as cycle_count
-      FROM control_cycles
-      WHERE created_at >= ?
-    `)
-  };
+  return out;
 }
 
 /**
  * Start leak detection for a session
  */
-function startSession() {
+function startSession(options = {}) {
   sessionCounters = {
     reservationsCreated: 0,
     reservationsReleased: 0,
     tripwiresArmed: 0,
     tripwiresDisarmed: 0,
-    sessionStart: Date.now()
+    sessionStart: options.since || clock.now()
   };
+  sessionScope = { instanceId: options.instanceId || null, runId: options.runId || null };
 
   // Start periodic check
   if (checkInterval) {
     clearInterval(checkInterval);
   }
-  checkInterval = setInterval(checkForLeaks, THRESHOLDS.checkIntervalMs);
+  checkInterval = setInterval(() => checkForLeaks(), THRESHOLDS.checkIntervalMs);
+  if (checkInterval.unref) checkInterval.unref();
 
-  console.log('[LeakDetector] Session started');
+  console.log('[LeakDetector] Session started', sessionScope);
+}
+
+/**
+ * Is a session running (optionally: for this instance)?
+ */
+function isActive(instanceId) {
+  if (!sessionCounters.sessionStart || !checkInterval) return false;
+  return !instanceId || sessionScope.instanceId === instanceId;
+}
+
+function getScope() {
+  return { ...sessionScope, since: sessionCounters.sessionStart };
 }
 
 /**
@@ -103,14 +148,16 @@ function stopSession() {
     checkInterval = null;
   }
 
-  // Final check
-  const leaks = checkForLeaks();
+  // Final check (includes protective orders left working)
+  const leaks = checkForLeaks({ final: true });
+  leaks.scope = getScope();
 
   console.log('[LeakDetector] Session stopped', {
     ...sessionCounters,
     leaks
   });
 
+  sessionCounters.sessionStart = null;
   return leaks;
 }
 
@@ -143,50 +190,39 @@ function recordTripwiresDisarmed(count = 2) {
 }
 
 /**
- * Check for leaks and alert if found
- * Returns { reservationLeak, tripwireLeak }
+ * Check for leaks and alert if found.
+ * Session counters (record* calls) and the database are both checked; the
+ * larger count wins. Database checks cover the session's scope.
+ *
+ * @param {Object} [options] - { final }: also count protective orders still working
+ * @returns {{ reservationLeak, tripwireLeak, protectiveOrderLeak, protectiveOrderIds, timestamp }}
  */
-function checkForLeaks() {
-  initStatements();
-
+function checkForLeaks(options = {}) {
+  const final = !!options.final;
   const leaks = {
     reservationLeak: 0,
     tripwireLeak: 0,
-    timestamp: Date.now()
+    protectiveOrderLeak: final ? 0 : null,
+    protectiveOrderIds: [],
+    timestamp: clock.now()
   };
 
-  // Check unreleased reservations from counter
-  const reservationDelta = sessionCounters.reservationsCreated -
-    sessionCounters.reservationsReleased;
-  if (reservationDelta > 0) {
-    leaks.reservationLeak = reservationDelta;
-  }
+  const reservationDelta = sessionCounters.reservationsCreated - sessionCounters.reservationsReleased;
+  if (reservationDelta > 0) leaks.reservationLeak = reservationDelta;
 
-  // Also check database directly
-  try {
-    const dbReservations = statements.getReservationCount.get();
-    if (dbReservations.count > leaks.reservationLeak) {
-      leaks.reservationLeak = dbReservations.count;
-    }
-  } catch {
-    // Table may not exist
-  }
+  const tripwireDelta = sessionCounters.tripwiresArmed - sessionCounters.tripwiresDisarmed;
+  if (tripwireDelta > 0) leaks.tripwireLeak = tripwireDelta;
 
-  // Check unarmed tripwires from counter
-  const tripwireDelta = sessionCounters.tripwiresArmed -
-    sessionCounters.tripwiresDisarmed;
-  if (tripwireDelta > 0) {
-    leaks.tripwireLeak = tripwireDelta;
-  }
-
-  // Also check database directly
-  try {
-    const dbTripwires = statements.getTripwireCount.get();
-    if (dbTripwires.count > leaks.tripwireLeak) {
-      leaks.tripwireLeak = dbTripwires.count;
-    }
-  } catch {
-    // Table may not exist
+  const dbLeaks = checkScope({
+    instanceId: sessionScope.instanceId,
+    since: sessionCounters.sessionStart || 0,
+    final
+  });
+  leaks.reservationLeak = Math.max(leaks.reservationLeak, dbLeaks.reservations);
+  leaks.tripwireLeak = Math.max(leaks.tripwireLeak, dbLeaks.tripwires);
+  if (final) {
+    leaks.protectiveOrderLeak = dbLeaks.protectiveOrders;
+    leaks.protectiveOrderIds = dbLeaks.protectiveOrderIds;
   }
 
   // Alert if thresholds exceeded
@@ -198,7 +234,18 @@ function checkForLeaks() {
     alertTripwireLeak(leaks.tripwireLeak);
   }
 
+  if (final && leaks.protectiveOrderLeak > 0) {
+    console.error('[LeakDetector] Protective orders still working at end of session:', leaks.protectiveOrderIds);
+  }
+
   return leaks;
+}
+
+/**
+ * Total leaks in a result (0 = clean).
+ */
+function totalLeaks(leaks) {
+  return (leaks.reservationLeak || 0) + (leaks.tripwireLeak || 0) + (leaks.protectiveOrderLeak || 0);
 }
 
 /**
@@ -210,8 +257,10 @@ function getStatus() {
   return {
     ...sessionCounters,
     ...leaks,
+    scope: getScope(),
+    active: isActive(),
     sessionDurationMs: sessionCounters.sessionStart
-      ? Date.now() - sessionCounters.sessionStart
+      ? clock.now() - sessionCounters.sessionStart
       : 0
   };
 }
@@ -220,14 +269,20 @@ function getStatus() {
  * Get aggregate stats from database
  */
 function getAggregateStats() {
-  initStatements();
-
   if (!sessionCounters.sessionStart) {
     return null;
   }
 
   try {
-    const stats = statements.getSessionStats.get(sessionCounters.sessionStart);
+    const inst = sessionScope.instanceId ? ' AND instance_id = ?' : '';
+    const stats = db.queryOne(`
+      SELECT
+        SUM(tripwires_armed) as total_armed,
+        SUM(tripwires_disarmed) as total_disarmed,
+        COUNT(*) as cycle_count
+      FROM control_cycles
+      WHERE created_at >= ?${inst}
+    `, sessionScope.instanceId ? [sessionCounters.sessionStart, sessionScope.instanceId] : [sessionCounters.sessionStart]);
     return {
       totalArmed: stats.total_armed || 0,
       totalDisarmed: stats.total_disarmed || 0,
@@ -288,6 +343,7 @@ function reset() {
     tripwiresDisarmed: 0,
     sessionStart: null
   };
+  sessionScope = { instanceId: null, runId: null };
 
   if (checkInterval) {
     clearInterval(checkInterval);
@@ -303,6 +359,10 @@ module.exports = {
   recordTripwiresArmed,
   recordTripwiresDisarmed,
   checkForLeaks,
+  checkScope,
+  totalLeaks,
+  isActive,
+  getScope,
   getStatus,
   getAggregateStats,
   reset,

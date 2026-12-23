@@ -36,7 +36,7 @@ function setupTestDb() {
   migrations.migrateUp(MIGRATIONS_DIR);
 
   // These tests drive the task engine with their own tasks; drop the ones
-  // migrations seed (e.g. 336 connection_daily_reset).
+  // migrations seed (336 connection_daily_reset, 380 decision_log_rollup).
   db.run('DELETE FROM scheduled_tasks');
 }
 

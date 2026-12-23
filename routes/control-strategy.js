@@ -636,8 +636,7 @@ router.get('/api/pnl-delta', (req, res) => {
         filled_qty,
         commission_cents,
         expected_pnl_cents,
-        recorded_pnl_cents,
-        commission_final
+        recorded_pnl_cents
       FROM control_cycles
       WHERE outcome = 'completed'
         AND expected_pnl_cents IS NOT NULL
@@ -667,7 +666,9 @@ router.get('/api/pnl-delta', (req, res) => {
       const expectedCommission = 100; // $1 in cents
       totalCommissionExpected += expectedCommission;
 
-      if (c.commission_final) {
+      // control_cycles has no commission_final column (the old query failed
+      // on every call); a cycle's commission is final once it is recorded.
+      if (c.commission_cents != null) {
         final++;
       } else {
         provisional++;
@@ -791,6 +792,38 @@ router.get('/api/cycle/:cycleNumber', (req, res) => {
     });
   } catch (err) {
     console.error('Error fetching cycle details:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// =============================================================================
+// H6.3 Attribution check (logging/attribution, logging/query)
+// =============================================================================
+
+/**
+ * GET /control-strategy/api/attribution?instanceId=&since=
+ * Harness attribution summary, decision outcome counts, and the per-cycle
+ * cross-check of control_cycles (cycle verifier) against attribution.
+ * 503 when hookup.h6 is off.
+ */
+router.get('/api/attribution', (req, res) => {
+  try {
+    const hookup = require('../src/core/hookup');
+    if (!hookup.isEnabled('h6')) return res.status(503).json({ error: 'hookup.h6 is off' });
+    const attribution = require('../src/logging/attribution');
+    const query = require('../src/logging/query');
+    const harnessCli = require('../src/control/harness-cli');
+
+    const instanceId = harnessCli.resolveInstanceId(req.query.instanceId || undefined);
+    const since = parseInt(req.query.since, 10) || 0;
+    res.json({
+      instanceId,
+      attribution: attribution.getForInstance(instanceId),
+      outcomes: query.getOutcomeBreakdown({ instanceId, since: since || undefined }),
+      cycleCheck: attribution.reconcileControlCycles(instanceId, { since })
+    });
+  } catch (err) {
+    console.error('Error fetching attribution check:', err);
     res.status(500).json({ error: err.message });
   }
 });

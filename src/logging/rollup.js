@@ -85,18 +85,24 @@ function run() {
   let totalRolled = 0;
 
   for (const { instance_id } of instances) {
-    // Compute attribution for the period being rolled up
-    const periodStart = db.queryOne(`
+    // Windows are half-open [period_start, period_end) and chained: each one
+    // starts where the instance's previous rollup ended, so a round trip is
+    // never counted in two rollups and none falls between them.
+    const previous = db.queryOne(`
+      SELECT MAX(period_end) AS end_ts FROM attribution_rollup WHERE instance_id = ?
+    `, [instance_id]);
+    const firstRow = db.queryOne(`
       SELECT MIN(created_at) as start_ts FROM decision_log
       WHERE instance_id = ? AND created_at < ? AND rolled_up_at IS NULL
     `, [instance_id, cutoff]).start_ts;
+    const periodStart = previous && previous.end_ts != null ? previous.end_ts : firstRow;
 
     const periodEnd = cutoff;
 
-    // Get fill-based metrics for this period
+    // Fill-based metrics for round trips that exited in the window
     const metrics = attribution.getForInstance(instance_id, {
       since: periodStart,
-      until: periodEnd
+      until: periodEnd - 1
     });
 
     // Insert rollup record
