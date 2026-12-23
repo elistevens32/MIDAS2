@@ -40,8 +40,9 @@ rules:
   daily-trade-limit:
     enabled: true
 
-  # Needs per-instance attribution (Hookup Plan H6). Until then any veto is
-  # only recorded.
+  # Attribution is wired (H6, hookup.h6): drawdown in cents from the net
+  # equity peak of closed round trips; the instance declares max_drawdown in
+  # cents in its params. Still log_only: switching to enforce is Eli's call.
   instance-drawdown:
     enabled: true
     mode: log_only

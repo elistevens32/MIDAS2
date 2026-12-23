@@ -9,7 +9,8 @@
  * soft: a missing field makes the rule that needs it pass (the rules are
  * written that way), and the gap is listed in `missing` for the decision log.
  *
- * Not filled yet: instance.attribution (H6), dataQuality gaps/backfill (H5).
+ * instance.attribution comes from logging/attribution (H6, hookup.h6); not
+ * filled yet: dataQuality gaps/backfill (H5).
  */
 
 const clock = require('../core/clock');
@@ -124,6 +125,21 @@ function getTodayTradeCount(instanceId, now, missing) {
   }
 }
 
+/**
+ * Attribution for the instance-drawdown rule (H6): cents, `drawdown` is the
+ * current drawdown from the net equity peak of closed round trips.
+ * undefined (rule fails open) when hookup.h6 is off or attribution fails.
+ */
+function getAttribution(instanceId, missing) {
+  try {
+    if (!require('../core/hookup').isEnabled('h6')) return undefined;
+    return require('../logging/attribution').getRuleAttribution(instanceId);
+  } catch (err) {
+    missing.push('attribution');
+    return undefined;
+  }
+}
+
 function getLastExit(instanceId, missing) {
   try {
     const row = db.queryOne(`
@@ -174,7 +190,7 @@ function build(context, options = {}) {
       id: instanceId,
       todayTradeCount: getTodayTradeCount(instanceId, now, missing),
       lastExit: getLastExit(instanceId, missing),
-      attribution: undefined, // H6
+      attribution: getAttribution(instanceId, missing),
       config: context.params || {}
     },
     dataQuality,
