@@ -58,6 +58,16 @@ function parseHHMM(text, fallback) {
 }
 
 function systemTimeZone() {
+  // IBC restarts Gateway on the machine's wall clock. MIDAS itself runs with
+  // TZ=America/New_York (.env), so the process zone is NOT the machine's:
+  // read the machine's zone from /etc/localtime first (found 2026-12-23: the
+  // 23:45 MST restart was classified as unexpected because 23:45 was read as
+  // Eastern time).
+  try {
+    const link = require('fs').readlinkSync('/etc/localtime');
+    const m = /zoneinfo\/(.+)$/.exec(link);
+    if (m) return m[1];
+  } catch (e) { /* no symlink (Linux container, Windows): fall back */ }
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   } catch (e) {

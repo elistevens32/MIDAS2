@@ -221,7 +221,8 @@ class MarketDataGate {
     const timeoutId = setTimeout(() => {
       if (this._pendingCheck) {
         this.status = GateStatus.FAILED;
-        this.failureReason = `Market data type check timed out after ${this.checkTimeoutMs}ms`;
+        this.failureReason = `Market data type check timed out after ${this.checkTimeoutMs}ms` +
+          ' (usually: no live market data subscription for the API on this account; IBKR answers live requests with error 420/10089)';
         console.error(`[MarketDataGate:${this.accountId}] FAILED - ${this.failureReason}`);
 
         this._pendingCheck.resolve({
