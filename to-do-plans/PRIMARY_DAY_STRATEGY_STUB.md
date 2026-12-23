@@ -43,8 +43,8 @@ Parent plan: `to-do-plans/MULTI_STRATEGY_PLAN.md`.
 
 ## 6. Risk and sizing
 
-- Risk per trade: 0.25% of $100k virtual capital = $250 (decided Dec 23 for every strategy, from config defaults; no separate IBKR account)
-- Max position notional: from config defaults (plan section 4.3; suggested $25k), unless this strategy needs a different cap
+- Risk per trade: 0.25% of $25k virtual capital = $62.50 (decided Dec 23 for every strategy, from config defaults; no separate IBKR account)
+- Max position notional: from config defaults (plan section 4.3; $25k approved, pending a leverage check), unless this strategy needs a different cap
 - Max concurrent positions: _TBD_
 - Daily loss limit for the instance: _TBD (stop new entries for the day after this)_
 - Max trades per day: _TBD_
