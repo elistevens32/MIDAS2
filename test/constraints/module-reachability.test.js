@@ -56,13 +56,17 @@ const WIRED = [
   'core/clock',
   'core/config',
   'core/db',
+
+  'core/disk-monitor', // H1.8
   'core/event-log',
+  'core/event-loop-monitor', // H1.8
   'core/hookup', // H0.2: hookup.<phase> switches
-  'core/migration-check', // H0.5: startup schema check
-  'core/system-kv', // H0.6: system_state key/value helper
   'core/logger',
+  'core/migration-check', // H0.5: startup schema check
+  'core/process-health', // H1.8
   'core/resource-registry',
   'core/state-store',
+  'core/system-kv', // H0.6: system_state key/value helper
   'data/aggregator',
   'data/bar-store',
   'data/subscription-manager',
@@ -73,10 +77,19 @@ const WIRED = [
   'notifications/router',
   'notifications/telegram',
   'orders/bracket-validator',
+  'orders/chaser', // H2.9
+  'orders/commission', // H2.3
+  'orders/fill-handler', // H2.3
+  'orders/inactive-classifier', // H2.7
   'orders/intent-translator',
   'orders/journal',
   'orders/order-builder',
   'orders/order-manager',
+  'orders/pacer', // H2.2
+  'orders/replace-tracker', // H2.8
+  'orders/routing-assertion', // H2.6
+  'orders/state-machine', // H2.1
+  'orders/tif', // H2.10
   'pipeline/bar-utils',
   'pipeline/context-builder',
   'pipeline/signal-pipeline',
@@ -94,13 +107,24 @@ const WIRED = [
   'risk/limits',
   'risk/overnight',
   'risk/position-sizer',
+  'risk/post-trade', // H2.5
   'risk/shortability',
   'safety/break-classifier',
-  'safety/kill-switch-wiring',
+  'safety/classifiers/expected', // H1.6
+  'safety/crash-recovery', // H1.1
+  'safety/expectations', // H1.6
   'safety/kill-switch',
+  'safety/kill-switch-wiring',
   'safety/reconciler',
+  'safety/shutdown', // H1.2
+  'safety/shutdown-wiring', // H1.2
   'safety/startup-reconciliation',
+  'safety/trading-mode-policy', // H1.5
   'safety/trading-modes',
+  'safety/watchdog', // H1.3
+  'safety/watchdog-wiring', // H1.3
+  'safety/wind-down', // H1.4
+  'safety/wind-down-wiring', // H1.4
   'scheduler/bell',
   'scheduler/expression-resolver',
   'scheduler/handlers/backup',
@@ -111,10 +135,12 @@ const WIRED = [
   'scheduler/handlers/notifications',
   'scheduler/handlers/reconciliation',
   'scheduler/handlers/reporting',
+  'scheduler/handlers/safety', // H1.3
   'scheduler/handlers/session',
   'scheduler/index',
   'scheduler/recurring-tasks',
   'scheduler/task-config', // loads config/scheduled-tasks.yaml
+  'startup/account-readiness', // H1.10
   'startup/orchestrator',
   'startup/pipeline-factory',
   'startup/start-scheduler',
@@ -122,8 +148,8 @@ const WIRED = [
   'strategies/test-harness',
   'trading/bracket-pricer',
   'trading/market-data-gate',
-  'trading/session-runner-registry',
   'trading/session-runner',
+  'trading/session-runner-registry',
   'trading/snapshot-quote',
   'triage/enforcer',
   'triage/registry',
@@ -135,6 +161,7 @@ const WIRED = [
 
 // Deleted on purpose; must not come back.
 const RETIRED = [
+  'core/durability', // H1.9: write-behind batching not needed (SQLite WAL ~0.014 ms per insert)
   'core/system-state', // H0.6: superseded by safety/trading-modes + triage/enforcer
 ];
 

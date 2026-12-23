@@ -270,8 +270,8 @@ Update this table as each phase moves.
 |---|---|---|---|
 | Baseline 2026-12-22 | — | 97 / 156 | 59 not connected, 10 half-built |
 | H0 Groundwork and connection events | done 2026-12-22 | 102 / 160 | +5 new modules (connectivity-events, hookup, migration-check, system-kv, scheduler/task-config), core/system-state deleted; `node scripts/module-map.js`. Switch: `hookup.h0`. Scheduled tasks: YAML loaded at startup, `enabled: true` is the only switch (see H0.4 note). ~30 raw `system_state` statements left for their owning phases (decision: convert when each phase touches its file) |
-| H1 Safe when unattended | done on branch `hookup/h1-h2` (2026-12-22), not merged; paper-session exit pending | 113 / 162 on the branch (H0's module-map script; every H1 module reachable; `core/durability` deleted) | see H1 notes below |
-| H2 Order lifecycle | not started | | |
+| H1 Safe when unattended | done on branch `hookup/h1-h2-rebased` (2026-12-22, rebased onto main d79eaf7), not merged; paper-session exit pending | 113 / 162 before H2 (every H1 module reachable; `core/durability` deleted) | see H1 notes below |
+| H2 Order lifecycle | done on branch `hookup/h1-h2-rebased` (2026-12-22), not merged; paper-session exit pending | 125 / 164 on the branch (`node scripts/module-map.js`; all H1/H2 modules in WIRED) | see H2 notes below. Migration 370 |
 | H3 Exits and rules | not started | | |
 | H4 Alerts and connection visibility | not started | | |
 | H5 Data quality | not started | | |
@@ -280,7 +280,7 @@ Update this table as each phase moves.
 
 Target at the end of H7: 152 of 155 modules reachable (156 minus the deleted `core/system-state`). The three that stay unreachable on purpose are the script-only tools: `core/migrations`, `control/control-scenario` and `testing/chaos-injector`. If `core/durability` is retired in H1.9, the target becomes 151 of 154.
 
-## 7. H1 notes (2026-12-22, branch `hookup/h1-h2`)
+## 7. H1 notes (2026-12-22, branch `hookup/h1-h2-rebased`; the original `hookup/h1-h2` is frozen at 49f3253)
 
 All ten steps are committed, one per step, with integration tests in `test/hookup-h1/` (real dispatcher, order gateway, order manager, journal and scheduler; fake IBKR `test/mocks/mock-ib-gateway.js` via `test/mocks/hookup-harness.js`). Switches: `h1` plus one `h1_*` key per step in `config/system.yaml` (read by `src/core/hookup.js`, same file as H0's).
 
@@ -309,6 +309,37 @@ All ten steps are committed, one per step, with integration tests in `test/hooku
 **Pending (needs Eli or a paper session):**
 - Restart MIDAS on the merged code outside market hours, then check the startup log for step 9/10 lines (`entries OPEN`), `Loaded N scheduled task(s)`, and no `trading-mode-policy.yaml` errors.
 - Paper exit criterion: one Control harness afternoon ending with the automatic wind-down to flat (15:45 wind-down, 15:57 flatten).
-- After the merge, add the H1 modules to the WIRED list in `test/constraints/module-reachability.test.js` (H0): crash-recovery, shutdown, watchdog, wind-down, trading-mode-policy, expectations, event-loop-monitor, disk-monitor, classifiers/expected.
+- Done at the end of H2: the H1 and H2 modules are in the WIRED list of `test/constraints/module-reachability.test.js`, `core/durability` in RETIRED.
 - The Mac's data disk was at 9.9% free on 2026-12-22: the health page shows Disk amber; at 5% MIDAS goes reduce_only.
 
+## 8. H2 notes (2026-12-22, branch `hookup/h1-h2-rebased`)
+
+One commit per step, integration tests in `test/hookup-h2/` (same harness and fake IBKR as H1). Switches: `h2` plus one `h2_*` key per step in `config/system.yaml`.
+
+| Step | Commit | Where it landed | Test |
+|---|---|---|---|
+| H2.1 state machine | 9242cde | every status change goes through `setStatus` → `stateMachine.transition()`; illegal ones logged and refused | `state-machine.test.js` |
+| H2.2 pacer | a9c254b | `orderManager.submitPaced`: a bracket is queued as one item (exits first), broker ids allocated and guards re-run at send time; 10 messages per second | `pacer.test.js` |
+| H2.3 fills, commissions | aa8817f | `fillHandler.adjustProtectiveStop` resizes the stop/target at IBKR on partial fills; `commission.handleCommissionReport` (IBKR's Double.MAX treated as "no value", realized P&L = IBKR realizedPNL × 100) | `fills.test.js` |
+| H2.4 fill barrier | 2eb79d7 | not wired: evaluation is synchronous, so a fill can never land mid-evaluation | `fill-barrier-not-needed.test.js` (fails if evaluation becomes async) |
+| H2.5 post-trade | fa4c5ff, e54f836, ccc7417 | after each fill: price tolerance (non-protective orders only), protection present at IBKR; a naked position raises its cause through the policy. An armed MIDAS tripwire alone does not count as protection. Flatten closes are priced at the last bar (≤15 min) and a miss is info only | `post-trade.test.js` |
+| H2.6 routing | b0f43cd, 50f4abf | gateway asserts the account; entries for another account's instance refused; exits always sent (logged and alerted); foreign executions/open orders ignored | `routing.test.js` |
+| H2.7 inactive | eec2386 | `inactiveClassifier`: rejected, temporary (stays working, reason kept), terminated; every rejection alerted, critical when protective | `inactive.test.js` |
+| H2.8 modifications | 2f7004c | `orderManager.modifyWorkingOrder` through the replace tracker (migration 370: stop prices, failure reason); timeouts in the watchdog task; unresolved ones checked against IBKR at readiness | `modifications.test.js` |
+| H2.9 chaser | dccb507 | task `chase_orders` (60 s, `enabled: false`) reprices or abandons unfilled entry limits | `chaser.test.js` |
+| H2.10 time in force | 1bf6ce3 | order builder uses `tif`; protective orders GTC; after each fill the open-order view is checked, non-GTC stop at IBKR is a critical alert | `tif.test.js` |
+| H2.11 circuit breaker | a0640a0 | real positions per instance; closes through `orderManager.flattenAccount(accountId, {instanceId})` | `circuit-breaker.test.js` |
+
+**Found and fixed on the way:**
+- Post-trade naked-position check would have counted a MIDAS-side tripwire as protection.
+- The routing check refused `scripts/place-test-bracket.js` (instance on another account) and emergency exits; the script now picks an instance on the chosen account, and exits are never refused.
+- Commission reports with IBKR's "no value" (Double.MAX) would have been booked as huge commissions.
+
+**Deliberately not done:**
+- H2.4: no fill barrier needed (see above). `safety/fill-barrier` stays unwired; it duplicates `routing-assertion`. Deleting it and its two tests is Eli's call.
+- Post-trade limit, exposure and daily-loss checks are not wired (the risk gate already covers them before the order).
+
+**Pending (needs Eli or a paper session):**
+- Restart MIDAS on the merged code outside market hours (picks up migration 370 and the new code).
+- Paper exit criteria: `scripts/place-test-bracket.js --send` on the paper account, then one Control harness run with zero state-machine violations in the log.
+- Switch on the new tasks when wanted: `watchdog_check`, `wind_down_start`, `wind_down_tick`, `chase_orders` (all `enabled: false`).
