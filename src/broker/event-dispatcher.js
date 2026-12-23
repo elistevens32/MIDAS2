@@ -541,15 +541,34 @@ class EventDispatcher {
     handlers.set(EventName.realtimeBar, handleRealtimeBar);
     client.on(EventName.realtimeBar, handleRealtimeBar);
 
-    function handleHistoricalData(reqId, bar) {
+    // @stoqey/ib 1.6.x emits historical bars as positional arguments, one
+    // call per bar, and marks the end of an answer with one more call whose
+    // time is "finished-<start>-<end>" (it never emits historicalDataEnd).
+    // Consumers get {reqId, bar} objects and a HISTORICAL_DATA_END event.
+    function historicalBar(time, open, high, low, close, volume, count, WAP) {
+      return { time, open, high, low, close, volume, count, wap: WAP };
+    }
+
+    function handleHistoricalData(reqId, time, open, high, low, close, volume, count, WAP) {
+      if (typeof time === 'string' && time.startsWith('finished')) {
+        // "finished-<start>-<end>"; dates may contain spaces but not dashes
+        const parts = time.split('-');
+        dispatcher.dispatch(accountId, EventType.HISTORICAL_DATA_END, {
+          reqId,
+          start: parts[1] || null,
+          end: parts[2] || null
+        });
+        return;
+      }
       dispatcher.dispatch(accountId, EventType.HISTORICAL_DATA, {
         reqId,
-        bar
+        bar: historicalBar(time, open, high, low, close, volume, count, WAP)
       });
     }
     handlers.set(EventName.historicalData, handleHistoricalData);
     client.on(EventName.historicalData, handleHistoricalData);
 
+    // Kept for library versions that do emit a separate end event
     function handleHistoricalDataEnd(reqId, start, end) {
       dispatcher.dispatch(accountId, EventType.HISTORICAL_DATA_END, {
         reqId,
@@ -560,10 +579,10 @@ class EventDispatcher {
     handlers.set(EventName.historicalDataEnd, handleHistoricalDataEnd);
     client.on(EventName.historicalDataEnd, handleHistoricalDataEnd);
 
-    function handleHistoricalDataUpdate(reqId, bar) {
+    function handleHistoricalDataUpdate(reqId, time, open, high, low, close, volume, count, WAP) {
       dispatcher.dispatch(accountId, EventType.HISTORICAL_DATA_UPDATE, {
         reqId,
-        bar
+        bar: historicalBar(time, open, high, low, close, volume, count, WAP)
       });
     }
     handlers.set(EventName.historicalDataUpdate, handleHistoricalDataUpdate);
