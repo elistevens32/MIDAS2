@@ -200,88 +200,94 @@ failure_modes:
     tier: 2
     scope: global
     symptom: "Market data feed is stale or unavailable"
-    detection: "All symbols showing stale data beyond threshold"
+    detection: "data-quality stale_data_check: every tracked symbol without bars beyond the freshness threshold during the regular session (staleness.detectFeedDeath), resource 'bar-feed'"
     response: |
       1. Log feed staleness
       2. raiseModeCause('stale_market_data')
       3. Block all new positions until fresh data
     cause_key: stale_market_data
     ib_event: null
-    status: planned
-    last_tested: null
+    status: tested
+    last_tested: 2026-12-22
     blocked_by: null
     superseded_by: null
     notes: |
       DIFFERENT from stale_quote (symbol-scoped). This is for feed-level
-      staleness affecting all symbols. No detection exists.
+      staleness affecting all symbols. H5.1: checked every minute during the
+      regular session (3-minute opening grace); cleared automatically when
+      bars return (only the 'bar-feed' resource it raised).
 
   - id: MKTD-017
-    tier: 1
-    scope: global
-    symptom: "Gap detected in market data sequence"
-    detection: "Sequence gap in tick or bar data"
+    tier: 2
+    scope: symbol
+    symptom: "One-minute bars missing for a symbol in a recent regular session"
+    detection: "data-quality repairGaps() at startup and pre-open (gap-detector over the last 2 sessions)"
     response: |
-      1. Log gap details
-      2. Alert (informational)
-      3. May trigger backfill
+      1. raiseModeCause('market_data_gap', { resource: symbol }) - its bars are not used
+      2. Re-fetch the missing minutes from IBKR within historical-data pacing (backfill)
+      3. Clear when IBKR has answered for every gap; alert if it could not
     cause_key: market_data_gap
     ib_event: null
-    status: planned
-    last_tested: null
+    status: tested
+    last_tested: 2026-12-22
     blocked_by: null
     superseded_by: null
-    notes: "No detection exists - sequence tracking needed"
+    notes: |
+      H5.2 (was tier 1, alert only, with no detection). Tier 2 so a strategy
+      never acts on a hole in its bars. Note: mode_causes are not yet filtered
+      by symbol (trading-modes.getCurrentMode), so any symbol cause blocks all
+      new entries.
 
   - id: MKTD-018
     tier: 2
     scope: symbol
     symptom: "Bar data correction detected for symbol"
-    detection: "Historical bar differs from previously received bar"
+    detection: "data-quality: a re-fetched bar (subscription backfill or around a repaired gap) differs from a stored bar that a strategy already used (adjustment-detector)"
     response: |
       1. Log correction details
       2. raiseModeCause('bar_correction', { resource: symbol })
       3. Block trading for affected symbol
     cause_key: bar_correction
     ib_event: null
-    status: planned
-    last_tested: null
+    status: tested
+    last_tested: 2026-12-22
     blocked_by: null
     superseded_by: null
-    notes: "No detection exists - bar history comparison needed"
+    notes: "H5.3: bars never used are simply corrected (no cause). Only fires once bars are marked consumed (bar-store.markConsumed), which the 5s pipeline does not do yet."
 
   - id: MKTD-019
     tier: 2
     scope: symbol
     symptom: "Split/dividend adjustment divergence detected"
-    detection: "Price adjustment doesn't match expected factor"
+    detection: "data-quality: re-fetched bars differ from stored ones by a split-like factor (adjustment-detector detectSplit)"
     response: |
       1. Log adjustment divergence
       2. raiseModeCause('adjustment_divergence', { resource: symbol })
       3. Block trading for affected symbol
     cause_key: adjustment_divergence
     ib_event: null
-    status: planned
-    last_tested: null
+    status: tested
+    last_tested: 2026-12-22
     blocked_by: null
     superseded_by: null
-    notes: "No detection exists - corporate action tracking needed"
+    notes: "H5.3: raised with a critical alert; instances trading the symbol are marked not warmed up. Clear manually after a full re-backfill."
 
   - id: MKTD-020
     tier: 2
     scope: symbol
     symptom: "Symbol trading halted by exchange"
-    detection: "Trading halt notification received"
+    detection: "data-quality stale_data_check: no bars for the symbol beyond the freshness threshold while other symbols update (src/data/data-quality.js)"
     response: |
       1. Log halt notification
       2. raiseModeCause('symbol_halted', { resource: symbol })
       3. Block trading for affected symbol
     cause_key: symbol_halted
     ib_event: null
-    status: planned
-    last_tested: null
+    status: tested
+    last_tested: 2026-12-22
     blocked_by: null
     superseded_by: null
-    notes: "No detection exists - halt status tracking needed"
+    notes: "H5.1: detected from bar freshness, not an exchange halt message. Cleared automatically when bars return."
 
   # ═══════════════════════════════════════════════════════════════════════════
   # STALENESS/BACKFILL PLANNED - Detection points land with backfill/staleness integration
@@ -339,7 +345,10 @@ failure_modes:
     status: planned
     last_tested: null
     blocked_by: null
-    superseded_by: null
+    superseded_by: MKTD-016
     notes: |
       Distinct from stale_quote (per-symbol) and market_data_delayed
       (type degradation). Feed death is total.
+      H5.1 raises feed death as stale_market_data (MKTD-016, resource
+      'bar-feed'), the detector config/trading-mode-policy.yaml already
+      gives reduce_only.

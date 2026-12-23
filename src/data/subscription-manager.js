@@ -17,6 +17,7 @@ const db = require('../core/db');
 const clock = require('../core/clock');
 const barStore = require('./bar-store');
 const aggregator = require('./aggregator');
+const barEvents = require('./bar-events');
 
 // Subscription states
 const SUBSCRIPTION_STATE = Object.freeze({
@@ -32,6 +33,10 @@ const subscriptions = new Map();
 
 // Request ID counter
 let nextRequestId = 1;
+
+// Data quality (H5.3): looks at a backfill bar before it overwrites a stored
+// one. Returns true when it has dealt with the bar itself.
+let backfillReviewer = null;
 
 // Configuration
 let config = {
@@ -66,6 +71,15 @@ function init(options = {}) {
   if (options.barSettleWaitMs !== undefined) {
     config.barSettleWaitMs = options.barSettleWaitMs;
   }
+}
+
+/**
+ * Register the backfill reviewer (data-quality, H5.3); null removes it.
+ *
+ * @param {Function|null} fn - (barData) => boolean handled
+ */
+function setBackfillReviewer(fn) {
+  backfillReviewer = typeof fn === 'function' ? fn : null;
 }
 
 /**
@@ -297,12 +311,17 @@ function handleBar({ reqId, bar }) {
     source: subscription.state === SUBSCRIPTION_STATE.BACKFILLING ? 'backfill' : 'live'
   };
 
-  // Store the bar
-  barStore.storeBar(barData);
+  // Store the bar (a re-fetched bar that differs from the stored one is
+  // decided by the data-quality reviewer instead)
+  const reviewed = barData.source === 'backfill' && backfillReviewer ? backfillReviewer(barData) : false;
+  if (!reviewed) barStore.storeBar(barData);
 
   // Update subscription state
   subscription.lastBarTime = openTime;
   subscription.barsReceived++;
+
+  // Data quality (H5): every stored bar counts as a sign of life
+  barEvents.emitBar({ symbol: subscription.symbol, timeframe: '1m', openTime, source: barData.source });
 
   // If still backfilling and we receive current bars, transition to streaming
   const now = clock.now();
@@ -560,6 +579,7 @@ module.exports = {
   // Lifecycle
   init,
   reset,
+  setBackfillReviewer,
 
   // Subscription management
   subscribe,

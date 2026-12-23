@@ -213,9 +213,16 @@ async function memoryCheck(context) {
 /**
  * Stale Data Check - check for stale market data.
  *
- * Queries last bar timestamp and alerts if too old during market hours.
+ * With hookup.h5 on, data-quality decides (src/data/data-quality.js).
+ * Switched off: the pre-H5 check below, which only logs.
  */
 async function staleDataCheck(context) {
+  // H5.1: staleness module (feed death -> reduce_only, halted symbols)
+  const dataQuality = require('../../data/data-quality');
+  if (dataQuality.isEnabled('staleness')) {
+    return dataQuality.staleDataCheck(context);
+  }
+
   const { timestamp } = context;
 
   // Query last bar timestamps per symbol

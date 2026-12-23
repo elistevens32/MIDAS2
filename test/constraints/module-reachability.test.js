@@ -38,6 +38,7 @@ const WIRED = [
   'broker/connection-supervisor',
   'broker/connectivity-events', // H0.2
   'broker/constants',
+  'broker/contract-details', // H5.5
   'broker/event-dispatcher',
   'broker/farm-health',
   'broker/gateway-launcher',
@@ -62,6 +63,7 @@ const WIRED = [
   'core/account-resolver',
   'core/clock',
   'core/config',
+  'core/contract-ref', // H5.5
   'core/db',
 
   'core/disk-monitor', // H1.8
@@ -74,8 +76,15 @@ const WIRED = [
   'core/resource-registry',
   'core/state-store',
   'core/system-kv', // H0.6: system_state key/value helper
+  'data/adjustment-detector', // H5.3
   'data/aggregator',
+  'data/backfill', // H5.2
+  'data/bar-events', // H5.1
   'data/bar-store',
+  'data/data-quality', // H5: data-quality hookup
+  'data/gap-detector', // H5.2
+  'data/retention', // H5.4
+  'data/staleness', // H5.1
   'data/subscription-manager',
   'logging/decision-log',
   'notifications/alert-policy', // H4.2
@@ -138,6 +147,8 @@ const WIRED = [
   'safety/wind-down', // H1.4
   'safety/wind-down-wiring', // H1.4
   'scheduler/bell',
+  'scheduler/calendar-fetcher', // H5.6
+  'scheduler/deferred-tasks', // H5.7
   'scheduler/expression-resolver',
   'scheduler/handlers/backup',
   'scheduler/handlers/connection',

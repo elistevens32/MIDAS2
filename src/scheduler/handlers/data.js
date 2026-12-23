@@ -20,6 +20,12 @@ const eventLog = require('../../core/event-log');
  * Runs weekly on Sunday to refresh calendar data from IBKR.
  */
 async function calendarFetch(context) {
+  // H5.6: holidays and half days (static NYSE calendar + IBKR hours)
+  const dataQuality = require('../../data/data-quality');
+  if (dataQuality.isEnabled('calendar')) {
+    return dataQuality.fetchCalendars({ timestamp: context.timestamp });
+  }
+
   const { timestamp } = context;
 
   console.log('[CALENDAR] Fetching exchange calendar data');
@@ -50,6 +56,12 @@ async function calendarFetch(context) {
  * Runs daily on weekdays to ensure contract details are current.
  */
 async function contractRefresh(context) {
+  // H5.5: contract details from IBKR through contract-details / contract-ref
+  const dataQuality = require('../../data/data-quality');
+  if (dataQuality.isEnabled('contracts')) {
+    return dataQuality.refreshContracts({ timestamp: context.timestamp });
+  }
+
   const { timestamp } = context;
 
   console.log('[CONTRACT] Refreshing contract details');
@@ -76,8 +88,16 @@ async function contractRefresh(context) {
  * Bar Retention Cleanup - purge bars older than retention window.
  *
  * Runs weekly to remove old bar data beyond retention period.
+ * With hookup.h5_retention on, data/retention decides (per-timeframe windows,
+ * instance look-back respected); switched off, the flat 90-day SQL below.
  */
 async function barRetentionCleanup(context) {
+  // H5.4: data/retention keeps what instances still need (data-quality)
+  const dataQuality = require('../../data/data-quality');
+  if (dataQuality.isEnabled('retention')) {
+    return dataQuality.barRetention(context);
+  }
+
   const { timestamp } = context;
 
   // Default retention: 90 days

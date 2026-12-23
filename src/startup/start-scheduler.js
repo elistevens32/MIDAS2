@@ -209,6 +209,9 @@ async function startScheduler(options = {}) {
   // 5. Initialize next_run_at for tasks that don't have one
   // (This is handled by recurring-tasks.js when evaluating)
 
+  // 5b. Data quality (Hookup Plan V2, H5): staleness, gaps, adjustments
+  require('../data/data-quality').wire({ startup: true });
+
   // 6. Start the tick loop
   scheduler.start({
     onTick: async ({ timestamp, tickNumber }) => {
@@ -218,6 +221,9 @@ async function startScheduler(options = {}) {
 
       // Evaluate and execute due tasks
       await recurringTasks.evaluateTick(timestamp);
+
+      // One-shot deferred tasks that survive a restart (H5.7)
+      await require('../data/data-quality').processDeferred(timestamp);
     },
 
     onOverrun: (info) => {

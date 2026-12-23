@@ -267,6 +267,30 @@ Goal: strategies never act on stale, missing or adjusted bars.
 
 Exit: tests for a missing hour of bars (repaired before trading), a frozen feed (reduce_only), and the 2026-12-24 half day closing at 13:00.
 
+**H5 status (2026-12-22, branch `hookup/h5`, based on `hookup/h1-h2-rebased` at a7a85b7, main d79eaf7):** all seven steps done, one commit each, with integration tests in `test/hookup-h5/` (fake IBKR client through the real event dispatcher, temp database with all migrations). Everything meets in one new module, `src/data/data-quality.js`; scheduler handlers delegate to it when their switch is on and keep the pre-H5 code when it is off (never both). Both bar paths report to a new `src/data/bar-events.js`.
+
+| Step | What runs now | Test |
+|---|---|---|
+| H5.1 | `stale_data_check` (every minute, regular session only, 3-minute opening grace): all symbols stale → `stale_market_data` (resource `bar-feed`, reduce_only through the policy); one symbol silent while others update → `symbol_halted` for it. Both clear when bars return. | `staleness-wiring.test.js` (frozen feed → reduce_only) |
+| H5.2 | At startup (first ready connection) and from `preopen_check`: gaps in the last two regular sessions → `market_data_gap` for the symbol at once, re-fetch through `backfill.executeBackfill` (10 s apart, 60 per 10 min), rebuild 5m-1h bars, clear when IBKR answered. | `gap-repair.test.js` (missing hour repaired before the open) |
+| H5.3 | Re-fetched bars that exist (subscription backfill, bars around a repaired gap) go through `adjustmentDetector.checkBatch`: unused bars corrected; a used bar → `bar_correction`; a split-like factor → `adjustment_divergence` + one critical alert; instances on the symbol lose `warmup_ready`. | `adjustments.test.js` |
+| H5.4 | `bar_retention_cleanup` → `retention.purgeAll()` with requirements from enabled instances and the watchlist (1m 30 days … 1d 2 years); replaces the flat 90-day SQL. | `retention.test.js` |
+| H5.5 | `contract_refresh` → `reqContractDetails` → `contract-details` → `contract-ref`; liquidHours feed the session provider (which now also parses IBKR's current hours format). Also at startup when details are missing or a day old. | `contract-refresh.test.js` |
+| H5.6 | `calendar_fetch` (weekly, and at startup, local only) loads `config/market-calendar.yaml` (NYSE 2026-2027) and IBKR's stored hours into `trading_calendar`; the session provider uses it for dates IBKR's hours do not cover. | `calendar-half-day.test.js` (12-24 closes at 13:00) |
+| H5.7 | Deferred tasks run on every scheduler tick; data quality retries an unresolved gap repair every 5 minutes (max 12). | `deferred-tasks.test.js` |
+
+Switches: `hookup.h5` and `h5_staleness`, `h5_gaps`, `h5_adjustments`, `h5_retention`, `h5_contracts`, `h5_calendar`, `h5_deferred` in `config/system.yaml`. The data-quality tasks (`stale_data_check`, `preopen_check`, `contract_refresh`, `calendar_fetch`, `bar_retention_cleanup`) are loaded by `scheduler/task-config` like every other task: each runs only once `enabled: true` in `config/scheduled-tasks.yaml` (Eli's decision, 2026-12-22; all are off until he approves). Recommended to enable, in this order: `calendar_fetch` (local only, no IBKR request; the startup load already covers 12-24, so this only keeps it fresh), `stale_data_check` (only ever reduces risk; reduce_only on a dead feed), `contract_refresh` (read-only IBKR request, one per symbol a day; after the first manual check of SPY's hours), `preopen_check` (gap repair: read-only historical requests, but it blocks entries for a symbol until its bars are repaired, so enable after watching one repair on the paper Gateway), `bar_retention_cleanup` last (deletes bars; nothing needs it yet, the real database holds about 150 bars). Startup work (calendar load, contract refresh when stale, gap repair) does not depend on these switches; it follows the `hookup.h5_*` switches.
+
+Notes and open items for H5:
+- **Merge:** `hookup/h5` contains `hookup/h1-h2-rebased` (for `trading-mode-policy` and `core/hookup`); merge H1/H2 first. The H5 modules are in the WIRED list of `test/constraints/module-reachability.test.js` (all reachable from app.js). No migrations were needed (none in 350-359).
+- **Alerts** go to the event log (`data_quality_alert`) and the console only; switch `sendAlert` in `data-quality.js` to `notifications/index` when H4 lands.
+- **Symbol scope:** `trading-modes.getCurrentMode()` does not filter by symbol, so any symbol cause (`market_data_gap`, `symbol_halted`, ...) blocks new entries for every symbol. Safe, but coarser than intended; fixing it belongs to trading-modes.
+- **Bars marked consumed:** `bar_correction` only fires for bars marked with `bar-store.markConsumed`, which the 5s pipeline does not call. Until it does, every correction is treated as "not yet used" and simply applied.
+- **H1 watchdog** has its own market-data-age check (`getMarketDataAgeFn`, not wired yet). When it is wired, feed it from `staleness` rather than adding a second detector.
+- **Real database today** has no 1-minute bars for recent sessions and no contract hours: the first pre-open run after deploy asks IBKR for two full sessions of SPY (2 requests) and holds `market_data_gap` (reduce_only) until they arrive.
+- **Needs a real Gateway or paper session** (pending for Eli): first `contract_refresh` (check the stored liquidHours of SPY and that the Bell's 12-24 close stays 13:00), first gap repair against IBKR historical data (pacing, the `endDateTime` format `YYYYMMDD-HH:MM:SS` UTC, error 162 for empty minutes), a paper session with `stale_data_check` running (no false feed death in quiet minutes; 5s bars count), and a Gateway restart while subscriptions backfill (H5.3 comparison on real data).
+- `config/market-calendar.yaml`: check against nyse.com; add 2028 before December 2027.
+
 ### H6: Attribution and Control verification (1–2 sessions)
 
 Goal: the results of each strategy instance can be measured and trusted.
@@ -318,7 +342,7 @@ Update this table as each phase moves.
 | H2 Order lifecycle | done on branch `hookup/h1-h2-rebased` (2026-12-22), not merged; paper-session exit pending | 125 / 164 on the branch (`node scripts/module-map.js`; all H1/H2 modules in WIRED) | see H2 notes below. Migration 370 |
 | H3 Exits and rules | built 2026-12-22 on `hookup/h3`; paper session pending | 114 / 163 (with H0) | +4 new modules (rules/runtime, rules/stage, rules/context, tripwire/manager); rules/* and tripwire/* reachable. Switches: `hookup.h3_rules`, `hookup.h3_tripwires`. H2.2 / H2.3 / H2.5 hand-off notes under H3 |
 | H4 Alerts and connection visibility | done 2026-12-22 (branch `hookup/h4`, not merged) | 116 / 167 on the branch (main + H4) | +14 H4 modules reachable, incl. 7 new files (connection-status too): notifications index/commands/healthchecks (+ new settings, alert-policy), broker restart-window/clock-drift/request-tracker (+ new request-tap, gateway-probe, connection-alerts), new startup/h4-wiring. H4.10 done. Migration 340. H4 tasks in the YAML are `enabled: false` pending Eli. Pending: phone and real-Gateway checks (see H4 notes) |
-| H5 Data quality | not started | | |
+| H5 Data quality | done on `hookup/h5`, not merged (2026-12-22) | +9 wired (+2 new) | H5.1-H5.7, 7 integration test files; real Gateway / paper session checks pending, see H5 notes |
 | H6 Attribution and Control verification | not started | | |
 | H7 Multi-instance, live readiness | not started | | |
 

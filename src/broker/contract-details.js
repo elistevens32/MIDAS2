@@ -19,6 +19,7 @@
 const db = require('../core/db');
 const clock = require('../core/clock');
 const instrumentSpec = require('./instrument-spec');
+const contractRef = require('../core/contract-ref');
 
 // Resolution results
 const RESOLUTION = {
@@ -117,18 +118,26 @@ function processContractDetails(symbol, contracts) {
   // Single contract - success
   const contract = contracts[0];
 
-  const upsertResult = instrumentSpec.upsertFromContractDetails({
+  // Stored through core/contract-ref, the one writer of the instruments
+  // table for contract data (Hookup Plan H5.5). With liquidHours (the regular
+  // session) the hours are kept as an object; the session provider reads both.
+  const tradingHours = contract.liquidHours
+    ? { liquidHours: contract.liquidHours, tradingHours: contract.tradingHours || null, timeZoneId: contract.timeZoneId || null }
+    : (contract.tradingHours || null);
+  const existed = contractRef.exists(contract.conId);
+  contractRef.upsert({
     conId: contract.conId,
     symbol: symbol,
-    secType: contract.secType,
+    secType: contract.secType || 'STK',
     exchange: contract.exchange || contract.primaryExchange,
-    currency: contract.currency,
-    multiplier: contract.multiplier || 1,
-    minTick: contract.minTick || 0.01,
-    marginRequirement: contract.marginRequirement,
+    currency: contract.currency || 'USD',
+    multiplier: Number(contract.multiplier) || 1,
+    tickSizeCents: Math.max(1, Math.round((contract.minTick || 0.01) * 100)),
+    marginRequirement: contract.marginRequirement ?? null,
     shortable: contract.shortable !== false,
-    tradingHours: contract.tradingHours
+    tradingHours
   });
+  const upsertResult = { action: existed ? 'update' : 'insert' };
 
   logResolution({
     symbol,

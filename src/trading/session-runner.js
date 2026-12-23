@@ -34,6 +34,7 @@ const { MarketDataGate } = require('./market-data-gate');
 const { SnapshotQuoteManager } = require('./snapshot-quote');
 const { MARKET_DATA_TYPES } = require('../broker/market-data-type');
 const tripwireManager = require('../tripwire/manager');
+const barEvents = require('../data/bar-events');
 
 // Session states
 const SessionState = {
@@ -398,6 +399,8 @@ class SessionRunner {
     } catch (err) {
       console.error(`[SessionRunner:${this.accountId}] Tripwire evaluation error for ${symbol}:`, err.message);
     }
+    // Data quality (H5): staleness sees the bars strategies act on
+    barEvents.emitBar({ symbol, timeframe: `${this.config.barSizeSeconds}s`, openTime: time * 1000, source: 'realtime' });
 
     // BAR CLOSE EVALUATION
     if (this.config.evaluateOnBarClose && this.pipeline) {

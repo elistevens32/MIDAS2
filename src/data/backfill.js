@@ -360,11 +360,14 @@ function planBackfill({ symbols }) {
  * @param {string} params.symbol - Symbol
  * @param {number} params.conId - Contract ID
  * @param {Function} params.subscribeCallback - Callback to create subscription
+ * @param {boolean} [params.countRestart=true] - Count this as a restart for the
+ *   restart-loop guard. Gap repairs (several requests per run) pass false and
+ *   count one restart per MIDAS start instead (data-quality, H5.2).
  * @returns {Promise<Object>} Result
  */
-async function executeBackfill({ symbol, conId, subscribeCallback }) {
+async function executeBackfill({ symbol, conId, subscribeCallback, countRestart = true }) {
   // Check restart loop
-  const restartCheck = recordRestart();
+  const restartCheck = countRestart ? recordRestart() : { shouldEscalate: false };
   if (restartCheck.shouldEscalate) {
     return {
       symbol,

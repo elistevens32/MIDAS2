@@ -83,6 +83,15 @@ hookup:
   h4_clock_drift: true         # H4.7 IBKR server time vs local clock
   h4_request_tracker: true     # H4.8 timeouts for IBKR requests that never answer
   h4_health: true              # H4.9 health page knows market hours, 2FA, last probe
+  # H5: data quality. h5: false switches off every h5_* step.
+  h5: true
+  h5_staleness: true           # H5.1 feed death -> reduce_only, halted symbols
+  h5_gaps: true                # H5.2 repair missing bars at startup and before the open
+  h5_adjustments: true         # H5.3 compare re-fetched bars with stored ones
+  h5_retention: true           # H5.4 bar retention through data/retention
+  h5_contracts: true           # H5.5 daily contract details refresh
+  h5_calendar: true            # H5.6 holidays and half days
+  h5_deferred: true            # H5.7 one-shot deferred tasks on each scheduler tick
 
 strategyState:
   # Maximum size of strategy state JSON (bytes) - 64KB limit enforced in code
