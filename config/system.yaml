@@ -32,17 +32,41 @@ eventLoop:
   # How often to measure event loop delay (milliseconds)
   measurementIntervalMs: 1000
 
-durability:
-  # Maximum items before triggering a flush
-  batchSize: 100
-  # Maximum time between flushes (milliseconds)
-  flushIntervalMs: 5000
+# durability (write-behind batching) was retired in Hookup Plan H1.9: SQLite in
+# WAL mode takes a single insert in ~0.014 ms on this Mac (5000 inserts, worst
+# 0.8 ms) against a load of about one write per second. src/core/durability.js
+# is deleted; nothing ever called it.
 
 # Hookup Plan V2 (docs/HOOKUP_PLAN_V2.md): one switch per phase, so a
 # misbehaving hookup can be cut out without a code change. Restart to apply.
+# A missing key means enabled. Env override: MIDAS_HOOKUP_<KEY>=false.
 hookup:
   # H0: act on IBKR 1100/1101/1102 (reduce_only, re-subscribe, reconcile)
   h0: true
+  # H1: safe when unattended. h1: false switches off every h1_* step.
+  h1: true
+  h1_crash_recovery: true      # H1.1 crash recovery before reconciliation
+  h1_shutdown: true            # H1.2 graceful shutdown on SIGTERM/SIGINT
+  h1_policy: true              # H1.5 detectors raise causes through config/trading-mode-policy.yaml
+  h1_watchdog: true            # H1.3 watchdog every 30 s (naked positions, unacknowledged orders)
+  h1_wind_down: true           # H1.4 wind-down at close-15m and from the Control Center
+  h1_expectations: true        # H1.6 fills register expectations; reconciliation's 'expected' classifier
+  h1_scheduled_reconcile: true # H1.7 reconcile_* tasks compare with IBKR, not just count local rows
+  h1_protective_check: true    # H1.7 after each (re)connect and reconcile: every position has a working stop
+  h1_process_health: true      # H1.8 event-loop and disk monitors; disk <= 5% free raises reduce_only
+  h1_entry_gate: true          # H1.10 no entries per account until crash recovery + reconciliation pass
+  # H2: the full order lifecycle. h2: false switches off every h2_* step.
+  h2: true
+  h2_state_machine: true       # H2.1 order status changes only through orders/state-machine
+  h2_pacer: true               # H2.2 order groups go out through orders/pacer (exits first, rate window)
+  h2_fills: true               # H2.3 partial fills resize the stop/target at IBKR; commissions via orders/commission
+  h2_post_trade: true          # H2.5 after each fill: price within tolerance, position protected
+  h2_routing: true             # H2.6 orders, fills, positions checked against the account (orders/routing-assertion)
+  h2_inactive: true            # H2.7 IBKR Inactive classified (rejected, held, terminated); rejections alerted
+  h2_modifications: true       # H2.8 order changes through orders/replace-tracker (one in flight, confirmed by IBKR)
+  h2_chaser: true              # H2.9 chase_orders task reprices or abandons unfilled entry limits
+  h2_tif: true                 # H2.10 time in force from orders/tif (stops GTC); after each fill the stops at IBKR must be GTC
+  h2_circuit_breaker: true     # H2.11 Assay circuit breaker sees the real positions and closes through the order manager
 
 strategyState:
   # Maximum size of strategy state JSON (bytes) - 64KB limit enforced in code

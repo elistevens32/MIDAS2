@@ -119,11 +119,27 @@ function build(context, intent, signal) {
       throw new Error(`Bracket validation failed: ${validation.errors.join(', ')}`);
     }
 
-    return [entryOrder, stopOrder, targetOrder];
+    return applyTimeInForce([entryOrder, stopOrder, targetOrder]);
   }
 
   // For exits, just the single order
-  return [entryOrder];
+  return applyTimeInForce([entryOrder]);
+}
+
+/**
+ * Time in force from orders/tif (Hookup H2.10): protective orders are GTC,
+ * entries and exits DAY. Switch hookup.h2_tif off = the builder's own values.
+ */
+function applyTimeInForce(orders) {
+  const hookup = require('../core/hookup');
+  if (!(hookup.isEnabled('h2') && hookup.isEnabled('h2_tif'))) return orders;
+  const tif = require('./tif');
+  for (const o of orders) {
+    o.tif = tif.determineTimeInForce(o);
+    const v = tif.validateTimeInForce(o);
+    if (!v.valid) throw new Error(`Time in force for ${o.clientOrderId}: ${v.reason} (${v.actual}, expected ${v.expected})`);
+  }
+  return orders;
 }
 
 /**

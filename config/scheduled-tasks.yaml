@@ -419,3 +419,35 @@ tasks:
     schedule: "0 22 * * 1-5"
     catch_up_policy: run_late
     enabled: false
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # SAFETY (Hookup Plan V2, H1). Off until Eli switches them on (enabled: true).
+  # ─────────────────────────────────────────────────────────────────────────────
+
+  - id: watchdog_check
+    name: watchdog_check
+    description: Watchdog - naked positions, orders IBKR never acknowledged (runs again 30 s later)
+    schedule: "*/1 * * * *"
+    catch_up_policy: skip
+    enabled: false
+
+  - id: chase_orders
+    name: chase_orders
+    description: Reprice unfilled entry limits toward the market within the slippage cap, or abandon them (Hookup H2.9)
+    schedule: "*/1 * * * *"
+    catch_up_policy: skip
+    enabled: false
+
+  - id: wind_down_start
+    name: wind_down_start
+    description: End-of-day wind-down - no new entries, force flatten at close-3m (Hookup H1.4)
+    schedule: "close-15m"
+    catch_up_policy: run_late
+    enabled: false
+
+  - id: wind_down_tick
+    name: wind_down_tick
+    description: Wind-down progress - complete when flat, force flatten when the grace period ends
+    schedule: "*/1 * * * *"
+    catch_up_policy: skip
+    enabled: false

@@ -20,6 +20,7 @@ const clock = require('../core/clock');
 const STATES = Object.freeze({
   PENDING: 'pending',           // Journaled, not yet submitted
   SUBMITTED: 'submitted',       // Sent to broker, awaiting ack
+  PRESUBMITTED: 'presubmitted', // IBKR PreSubmitted: accepted, held (bracket child, untriggered stop)
   WORKING: 'working',           // Broker acknowledged, in market
   CHASING: 'chasing',           // Repricing due to no fill
   PARTIALLY_FILLED: 'partially_filled', // Some fills received
@@ -51,12 +52,33 @@ const SCHEMA_COMPATIBLE_STATES = Object.freeze([
 // Legal transitions: from -> [to, to, ...]
 // This is DATA, not scattered conditionals
 const LEGAL_TRANSITIONS = Object.freeze({
+  // Hookup H2.1: the order manager now changes status only through this
+  // table, so it also holds the paths IBKR really takes: PreSubmitted
+  // (bracket children, untriggered stops), PendingSubmit straight to Filled or
+  // Inactive, a local cancel of an order that never reached IBKR, and
+  // recovery out of inactive/unknown (H1.1, H2.7).
   [STATES.PENDING]: [
     STATES.SUBMITTED,
+    STATES.PRESUBMITTED,
+    STATES.FILLED,
+    STATES.CANCELLED,
+    STATES.INACTIVE,
     STATES.UNKNOWN,
     STATES.REJECTED
   ],
+  [STATES.PRESUBMITTED]: [
+    STATES.SUBMITTED,
+    STATES.WORKING,
+    STATES.PARTIALLY_FILLED,
+    STATES.FILLED,
+    STATES.CANCELLED,
+    STATES.REJECTED,
+    STATES.INACTIVE,
+    STATES.UNKNOWN,
+    STATES.CHASING
+  ],
   [STATES.SUBMITTED]: [
+    STATES.PRESUBMITTED,
     STATES.WORKING,
     STATES.CHASING,         // Direct chase from submitted (when working not in CHECK)
     STATES.PARTIALLY_FILLED,
@@ -77,6 +99,8 @@ const LEGAL_TRANSITIONS = Object.freeze({
     STATES.INACTIVE
   ],
   [STATES.CHASING]: [
+    STATES.SUBMITTED,         // Reprice accepted (persisted)
+    STATES.PRESUBMITTED,
     STATES.WORKING,           // Reprice accepted
     STATES.PARTIALLY_FILLED,
     STATES.FILLED,
@@ -106,12 +130,17 @@ const LEGAL_TRANSITIONS = Object.freeze({
     STATES.REJECTED           // Replace rejected
   ],
   [STATES.UNKNOWN]: [
+    STATES.SUBMITTED,         // Reconciled - order exists (persisted)
+    STATES.PRESUBMITTED,
+    STATES.INACTIVE,
     STATES.WORKING,           // Reconciled - order exists
     STATES.FILLED,            // Reconciled - already filled
     STATES.REJECTED,          // Reconciled - was rejected
     STATES.CANCELLED          // Reconciled - was cancelled
   ],
   [STATES.INACTIVE]: [
+    STATES.SUBMITTED,         // Temporarily inactive, working again (persisted)
+    STATES.PRESUBMITTED,
     STATES.WORKING,           // Classified as temporarily inactive
     STATES.REJECTED,          // Classified as rejected
     STATES.CANCELLED          // Classified as broker-terminated
@@ -127,6 +156,7 @@ const LEGAL_TRANSITIONS = Object.freeze({
 // FIX alignment: pending-cancel and pending-replace outrank fill states
 const STATE_PRECEDENCE = Object.freeze({
   [STATES.PENDING_CANCEL]: 100,
+  [STATES.PRESUBMITTED]: 65,
   [STATES.PENDING_REPLACE]: 95,
   [STATES.UNKNOWN]: 90,
   [STATES.CHASING]: 85,

@@ -91,7 +91,7 @@
     },
     "durability": {
       "type": "object",
-      "description": "Write-behind batch configuration",
+      "description": "RETIRED in Hookup Plan H1.9 (src/core/durability.js deleted); ignored. Was: write-behind batch configuration",
       "properties": {
         "batchSize": {
           "type": "integer",

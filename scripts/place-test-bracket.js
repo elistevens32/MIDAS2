@@ -111,11 +111,22 @@ async function run({ priceDollars, accountId, connectApi, timeoutMs = 20000, log
   if (!check.ok) return { code: 1, error: `paper-only guard: ${check.reasons.join('; ')}` };
   accountRegistry.invalidateCache();
 
-  // Orders reference strategy_instances (FK). Default: harness-SPY (canonical
-  // name since migration 337); --instance picks another.
-  instanceId = instanceId || 'harness-SPY';
-  if (!db.queryOne('SELECT id FROM strategy_instances WHERE id = ?', [instanceId])) {
-    return { code: 1, error: `strategy instance not found: ${instanceId} (run migrations, or pass --instance)` };
+  // Orders reference strategy_instances (FK) and the instance must belong to
+  // this account (routing check, Hookup H2.6). Default: harness-SPY (canonical
+  // name since migration 337) if it is on this account, else any instance on
+  // this account; --instance picks another.
+  if (!instanceId) {
+    const inst = db.queryOne(
+      "SELECT id FROM strategy_instances WHERE account_id = ? AND id = 'harness-SPY'", [row.id]
+    ) || db.queryOne('SELECT id FROM strategy_instances WHERE account_id = ? ORDER BY enabled DESC, id LIMIT 1', [row.id]);
+    if (!inst) return { code: 1, error: `no strategy instance on account ${row.id} to attach the test orders to; pass --instance` };
+    instanceId = inst.id;
+  } else {
+    const inst = db.queryOne('SELECT id, account_id FROM strategy_instances WHERE id = ?', [instanceId]);
+    if (!inst) return { code: 1, error: `strategy instance not found: ${instanceId} (run migrations, or pass --instance)` };
+    if (inst.account_id !== row.id) {
+      return { code: 1, error: `strategy instance ${instanceId} belongs to account ${inst.account_id}, not ${row.id}` };
+    }
   }
   log(`Account ${row.id}, instance ${instanceId}`);
 

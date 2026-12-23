@@ -163,13 +163,12 @@ function tripCircuit(instanceId, state, reason) {
 }
 
 /**
- * Handle open position when circuit opens.
+ * Handle open positions when the circuit opens (NEVER abandoned).
  */
 function handleOpenPosition(instanceId) {
   try {
-    // Check if instance has an open position
-    const position = getInstancePosition(instanceId);
-    if (!position || position.quantity === 0) {
+    const positions = getInstancePositions(instanceId);
+    if (positions.length === 0) {
       return; // No position to handle
     }
 
@@ -180,13 +179,14 @@ function handleOpenPosition(instanceId) {
         break;
 
       case 'close_immediate':
-        // Queue an immediate close order
-        queueCloseOrder(instanceId, position);
+        // Close through the order manager (Hookup H2.11)
+        raiseTradingModeCause(instanceId, 'circuit_breaker');
+        queueCloseOrder(instanceId, positions);
         break;
 
       case 'alert_only':
         // Just send an alert, don't take action
-        sendPositionAlert(instanceId, position);
+        sendPositionAlert(instanceId, positions);
         break;
     }
   } catch (err) {
@@ -195,12 +195,22 @@ function handleOpenPosition(instanceId) {
   }
 }
 
+function realPositionsOn() {
+  const hookup = require('../core/hookup');
+  return hookup.isEnabled('h2') && hookup.isEnabled('h2_circuit_breaker');
+}
+
 /**
- * Get instance position (stub - will be injected).
+ * The instance's open positions (all accounts, all contracts) from the
+ * position tracker's table (Hookup H2.11; before: a stub returning nothing,
+ * so a tripped instance's position was never handled).
  */
-function getInstancePosition(instanceId) {
-  // Will be implemented with position tracker integration
-  return null;
+function getInstancePositions(instanceId) {
+  if (!realPositionsOn()) return [];
+  return db.query(
+    'SELECT account_id, instance_id, symbol, con_id, quantity FROM positions WHERE instance_id = ? AND quantity != 0 AND closed_at IS NULL',
+    [instanceId]
+  ).map(p => ({ accountId: p.account_id, instanceId: p.instance_id, symbol: p.symbol, conId: p.con_id, quantity: p.quantity }));
 }
 
 /**
@@ -220,18 +230,60 @@ function raiseTradingModeCause(instanceId, source) {
 }
 
 /**
- * Queue close order (stub - will be injected).
+ * Close the instance's positions through the order manager: cancel its
+ * working orders (stops, targets), then close at market, per account
+ * (orderManager.flattenAccount with instanceId). Runs in the background;
+ * the outcome is logged and a failure is alerted.
  */
-function queueCloseOrder(instanceId, position) {
-  // Will be implemented with order manager integration
-  logCircuitEvent(instanceId, 'close_queued', `Close order queued for ${position.quantity} shares`);
+function queueCloseOrder(instanceId, positions) {
+  const accounts = [...new Set(positions.map(p => p.accountId))];
+  logCircuitEvent(instanceId, 'close_queued',
+    `Closing ${positions.map(p => `${p.symbol} ${p.quantity}`).join(', ')} on ${accounts.join(', ')}`);
+  const orderManager = require('../orders/order-manager');
+  const runs = accounts.map(accountId =>
+    orderManager.flattenAccount(accountId, { instanceId, reason: 'circuit_breaker' })
+      .then(summary => {
+        logCircuitEvent(instanceId, summary.success ? 'close_complete' : 'close_failed',
+          summary.success ? `Flat on ${accountId}` : `Close on ${accountId} failed: ${summary.error}`);
+        if (!summary.success) {
+          db.run(`INSERT INTO outbox (channel, severity, message, alert_key, created_at) VALUES (?, ?, ?, ?, ?)`, [
+            'telegram', 'critical',
+            `Circuit breaker could not close ${instanceId} on ${accountId}: ${summary.error}`,
+            `circuit_close_failed:${instanceId}:${accountId}`, clock.now()
+          ]);
+        }
+        return summary;
+      })
+      .catch(err => {
+        logCircuitEvent(instanceId, 'close_failed', err.message);
+        return { success: false, error: err.message };
+      }));
+  lastClose = Promise.all(runs);
+  return lastClose;
+}
+
+let lastClose = null;
+
+/** The close started by the last trip (tests). */
+function waitForClose() {
+  return lastClose || Promise.resolve([]);
 }
 
 /**
- * Send position alert (stub).
+ * Send position alert.
  */
-function sendPositionAlert(instanceId, position) {
-  logCircuitEvent(instanceId, 'position_alert', `Position ${position.quantity} shares requires manual attention`);
+function sendPositionAlert(instanceId, positions) {
+  const text = positions.map(p => `${p.symbol} ${p.quantity} on ${p.accountId}`).join(', ');
+  logCircuitEvent(instanceId, 'position_alert', `Position(s) ${text} require manual attention`);
+  try {
+    db.run(`INSERT INTO outbox (channel, severity, message, alert_key, created_at) VALUES (?, ?, ?, ?, ?)`, [
+      'telegram', 'critical',
+      `Circuit breaker tripped for ${instanceId} with open position(s) ${text}: manual attention needed`,
+      `circuit_position:${instanceId}`, clock.now()
+    ]);
+  } catch (err) {
+    console.error('[CircuitBreaker] position alert failed:', err.message);
+  }
 }
 
 /**
@@ -406,6 +458,7 @@ function getOpenCircuits() {
  */
 function reset() {
   circuitStates.clear();
+  lastClose = null;
   config = {
     failureThreshold: 5,
     resetTimeout: 60000,
@@ -415,6 +468,8 @@ function reset() {
 
 module.exports = {
   configure,
+  getInstancePositions,
+  waitForClose,
   getState,
   recordFailure,
   recordSuccess,

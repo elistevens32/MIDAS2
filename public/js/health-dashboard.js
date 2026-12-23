@@ -273,6 +273,7 @@
       updateHealthchecks(data.organs.healthchecks);
       updateAutonomy(data.organs.autonomy);
       updateEventloop(data.organs.eventloop);
+      updateDisk(data.organs.disk);
     }
   }
 
@@ -456,6 +457,20 @@
     setText('eventloop-status-badge', statusBadge(data.status));
     setText('eventloop-lag', data.lagMs + 'ms');
     setUpdated('eventloop-updated', data.updatedAt);
+  }
+
+  /**
+   * Update Disk panel (Hookup H1.8).
+   */
+  function updateDisk(data) {
+    if (!data) return;
+    setText('disk-status-badge', statusBadge(data.status));
+    var worst = (data.paths || []).reduce(function (min, p) {
+      return (min === null || p.percentFree < min.percentFree) ? p : min;
+    }, null);
+    setText('disk-free', worst ? worst.percentFree + '% free' : '--');
+    setText('disk-path', worst ? worst.path : '');
+    setUpdated('disk-updated', data.updatedAt);
   }
 
   /**

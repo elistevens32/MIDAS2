@@ -35,12 +35,13 @@ function classify(breakData) {
   // Calculate the actual quantity delta
   const quantityDelta = breakData.brokerValue - breakData.localValue;
 
-  // Find matching expectation
-  const match = expectations.findMatch({
-    symbol: breakData.symbol,
-    conId: breakData.conId,
-    quantityDelta: quantityDelta
-  });
+  // Find matching expectation. Broker ahead of MIDAS by the expected change,
+  // or (Hookup H1.6) MIDAS ahead of the broker by exactly a fill it applied in
+  // the last 30 s: the order manager books a fill the moment IBKR reports it,
+  // so a broker position snapshot taken a moment earlier lags by that fill.
+  const change = { accountId: breakData.accountId, symbol: breakData.symbol, conId: breakData.conId };
+  const match = expectations.findMatch({ ...change, quantityDelta })
+    || (quantityDelta !== 0 ? expectations.findMatch({ ...change, quantityDelta: -quantityDelta }) : null);
 
   // No match = not expected
   // This includes near-misses (300 expected, 299 observed)

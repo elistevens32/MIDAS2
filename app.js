@@ -234,8 +234,11 @@ app.listen(PORT, () => {
   console.log(`MIDAS V2 running on port ${PORT}`);
   console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
 
+  // Process health (Hookup H1.8): event-loop delay and disk space monitors
+  const processHealth = require('./src/core/process-health').start();
+
   // Start health data collection BEFORE orchestrator
-  healthCollector.init();
+  healthCollector.init({ eventLoopMonitor: processHealth.eventLoopMonitor || undefined });
   healthCollector.start(1000);
   console.log('Health collector started');
 
@@ -263,13 +266,23 @@ app.listen(PORT, () => {
     });
 });
 
-// Graceful shutdown
-process.on('SIGTERM', () => {
-  console.log('SIGTERM received, shutting down...');
-  orchestrator.shutdown().finally(() => process.exit(0));
-});
+// Graceful shutdown (Hookup Plan H1.2): stop new entries, wait for orders in
+// flight, close connections and the database, then exit. See
+// src/safety/shutdown-wiring.js. Switch: hookup.h1 / h1_shutdown.
+const hookup = require('./src/core/hookup');
+if (hookup.isEnabled('h1') && hookup.isEnabled('h1_shutdown')) {
+  require('./src/safety/shutdown-wiring').install({
+    stopIntake: () => require('./src/startup/start-scheduler').stopScheduler(),
+    closeConnections: () => orchestrator.shutdown()
+  });
+} else {
+  process.on('SIGTERM', () => {
+    console.log('SIGTERM received, shutting down...');
+    orchestrator.shutdown().finally(() => process.exit(0));
+  });
 
-process.on('SIGINT', () => {
-  console.log('SIGINT received, shutting down...');
-  orchestrator.shutdown().finally(() => process.exit(0));
-});
+  process.on('SIGINT', () => {
+    console.log('SIGINT received, shutting down...');
+    orchestrator.shutdown().finally(() => process.exit(0));
+  });
+}

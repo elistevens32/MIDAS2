@@ -202,7 +202,9 @@ function checkStaleness() {
  * @param {string} reason - Why data is considered stale
  */
 function raiseStalenessCause(reason) {
-  enforcer.raiseModeCause(STALENESS_CAUSE_KEY, {
+  require('../safety/trading-mode-policy').applyPolicy({
+    detectorId: STALENESS_CAUSE_KEY,
+    sourceModule: 'account-state',
     detail: reason
   });
 }

@@ -191,6 +191,7 @@ async function checkNakedPositions() {
       const positionAge = now - (position.openedAt || 0);
       if (positionAge > thresholds.nakedGracePeriodMs) {
         nakedPositions.push({
+          accountId: position.accountId || null,
           symbol: position.symbol,
           quantity: position.quantity,
           openedAt: position.openedAt,
@@ -212,7 +213,8 @@ async function checkNakedPositions() {
       cause: {
         causeId: 'naked_position',
         mode: 'reduce_only',
-        detail: `${nakedPositions.length} naked position(s) detected`
+        detail: `${nakedPositions.length} naked position(s) detected`,
+        resources: [...new Set(nakedPositions.map(p => p.accountId).filter(Boolean))]
       }
     };
   }

@@ -201,12 +201,14 @@ function checkSystemHalted() {
     };
   }
 
-  // Check for reduce_only mode (entries blocked)
-  if (modeResult.mode === 'reduce_only' && !modeResult.allowed) {
+  // Any mode that does not allow entries blocks them: reduce_only, and also
+  // wind_down and flatten (before Hookup H1.4 only reduce_only was checked,
+  // so entries passed this gate during a wind-down).
+  if (!modeResult.allowed) {
     return {
       name: 'system_halted',
       passed: false,
-      reason: `System in reduce_only mode: ${modeResult.reason}`,
+      reason: `System in ${modeResult.mode} mode: ${modeResult.reason}`,
       mode: modeResult.mode
     };
   }
