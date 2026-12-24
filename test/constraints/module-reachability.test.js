@@ -203,6 +203,10 @@ const WIRED = [
   'tripwire/types/stop',
   'tripwire/types/target',
   'tripwire/watcher',
+  // H7: several instances at once
+  'core/account-repository',
+  'core/money',
+  'orders/account-router',
 ];
 
 // Deleted on purpose; must not come back.
@@ -215,7 +219,17 @@ const RETIRED = [
 const SCRIPT_ONLY = [
   'core/migrations', // applying migrations stays script-only (H0.5)
   'control/control-scenario',
+  'control/scenarios/eleven-scenarios', // data for control-scenario
   'testing/chaos-injector',
+];
+
+// Not loaded by the app on purpose; why is in docs/HOOKUP_PLAN_V2.md, H7 notes.
+const NOT_NEEDED = [
+  'pipeline/fill-barrier',      // evaluation is synchronous (H2.4)
+  'safety/fill-barrier',        // orders/routing-assertion does this (H2.6)
+  'safety/classifiers/timing',  // the reconciler's envelope already allows for working orders
+  'safety/live-guard',          // live promotion, out of scope
+  'control/live-guard',         // live promotion, out of scope
 ];
 
 describe('module reachability (scripts/module-map.js)', () => {
@@ -237,8 +251,8 @@ describe('module reachability (scripts/module-map.js)', () => {
     assert.deepStrictEqual(back, []);
   });
 
-  it('script-only tools are not loaded by the app', () => {
-    const loaded = SCRIPT_ONLY.filter(m => reachable.has(m));
+  it('script-only and not-needed modules are not loaded by the app', () => {
+    const loaded = [...SCRIPT_ONLY, ...NOT_NEEDED].filter(m => reachable.has(m));
     assert.deepStrictEqual(loaded, []);
   });
 

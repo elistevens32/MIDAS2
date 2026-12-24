@@ -29,6 +29,6 @@ it('signal pipeline evaluation is synchronous end to end', () => {
   assert.ok(/evaluate\(params\) \{\s*return signalPipeline\.evaluate\(params\);/.test(factory));
 
   const runner = read('src/trading/session-runner.js');
-  assert.ok(/const result = this\.pipeline\.evaluate\(/.test(runner), 'session runner calls evaluate without await');
-  assert.ok(!/await this\.pipeline\.evaluate/.test(runner));
+  assert.ok(/const result = pipeline\.evaluate\(/.test(runner), 'session runner calls evaluate without await');
+  assert.ok(!/await pipeline\.evaluate/.test(runner));
 });

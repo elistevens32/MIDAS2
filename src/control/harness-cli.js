@@ -404,11 +404,17 @@ async function endRunVerification(instanceId, options = {}) {
       const watch = new Set([...symbols, ...local.map(p => p.symbol)]);
       const localMap = {};
       const brokerMap = {};
+      const othersHold = (sym) => database.prepare(`
+        SELECT COALESCE(SUM(quantity), 0) AS q FROM positions
+        WHERE account_id = ? AND symbol = ? AND instance_id != ?
+      `).get(instance.account_id, sym, id).q;
       for (const sym of watch) {
         const l = local.find(p => p.symbol === sym);
         localMap[sym] = { quantity: l ? l.quantity : 0, avgCost: null };
-        const b = brokerPositions.filter(p => p.symbol === sym).reduce((q, p) => q + p.quantity, 0);
-        brokerMap[sym] = { quantity: b, avgCost: null };
+        // IBKR reports one net position per symbol: take off what the other
+        // instances hold, and the rest must be this one's (Hookup H7.1).
+        const net = brokerPositions.filter(p => p.symbol === sym).reduce((q, p) => q + p.quantity, 0);
+        brokerMap[sym] = { quantity: net - othersHold(sym), avgCost: null };
       }
       const verifier = new SessionCloseVerifier({ attributionPrefix: '[HARNESS-VERIFY]' });
       verifier.startVerification(options.runId || id);

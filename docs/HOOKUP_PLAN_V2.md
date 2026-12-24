@@ -337,6 +337,32 @@ Only after weeks of clean paper results. Live stays off at the end of this phase
 | H7.4 | `core/money` at the boundaries: all prices and P&L in integer cents (V2 plan constraint 6), asserted where values enter and leave. | `core/money.js` |
 | H7.5 | `core/account-repository` for account-scoped database access. | `core/account-repository.js` |
 
+**H7 notes (2026-12-24, branch `holiday/4-parallel-strategies`).** Paper only; nothing here enables live trading.
+
+| Step | Done | Tests |
+|---|---|---|
+| H7.1 | `signal-pipeline.create()` gives every enabled instance its own pipeline. The session runner evaluates, in id order, each instance whose `symbols` include the bar's symbol (before, the one instance was evaluated on every watchlist symbol). One that throws does not stop the rest. An instance with a symbol missing from the account's watchlist is reported at the open (`instance_symbols_not_watched`). Harness verification takes off what other instances hold before comparing with IBKR's net position. | `test/hookup-h7/ten-instances.test.js` |
+| H7.2 | Each instance is tied to its account's connection at the open through `orders/account-router`. If that fails it gets no pipeline (`pipeline_not_created`). An entry for any other account is refused; exits are never refused. | same |
+| H7.4 | `core/money` converts prices, commissions and account values coming from IBKR, and refuses an entry price that is not whole cents. Exits and protective orders are rounded, never refused. | existing order, commission and account-state tests |
+| H7.5 | `core/account-repository` supplies an account's enabled instances. Other account queries stay where they are. | existing + same |
+
+Ten simulated instances on three symbols, 30 minutes of 5-second bars against the mock Gateway: about 30 ms per round of bars in the cloud workspace, every position matched its own fills and the broker's net.
+
+Pause and Start now act on the next bar. Before, the pipeline kept a cached copy of the switch, so a paused strategy could open another trade, and one paused in the middle of an exit could be left holding shares with its stop already cancelled. A paused strategy opens nothing and manages what it holds until flat, as the button says.
+
+Instances are read at the first session open after a start, so a newly added one needs a restart.
+
+Limits that matter with 3 to 10 strategies (unchanged here, Eli's decision):
+- `maxConcurrentPositions` is 10 for the whole system (`src/risk/limits.js`). Ten strategies holding one position each reach it; the eleventh entry is blocked.
+- The entry rate limit (10 entries a minute) does nothing today: no code calls `governor.recordAction`.
+- Order size comes from the account's equity (10% of it), not from each strategy's $25,000. The $25,000 budget, 0.25% risk and $5,000 cap in `to-do-plans/MULTI_STRATEGY_PLAN.md` are not built. `params.maxShares` is the only per-strategy cap.
+- Account equity is stored once, not per account. Fine with one enabled account.
+
+Modules still not loaded by the app, and why:
+- Test tools: `testing/chaos-injector`, `control/control-scenario`, `control/scenarios/eleven-scenarios`. `core/migrations` runs from its script only.
+- Live promotion: `safety/live-guard`, `control/live-guard` (H7.3).
+- Not needed: `pipeline/fill-barrier` (evaluation is synchronous, H2.4), `safety/fill-barrier` (repeats `orders/routing-assertion`), `safety/classifiers/timing` (can never match: the reconciler already allows for working orders before it reports a break). Could be deleted.
+
 ## 5. Order and timing
 
 | When | Phases | Why |
@@ -365,7 +391,7 @@ Update this table as each phase moves.
 | H5 Data quality | done, merged 2026-12-22 | +9 wired (+2 new) | H5.1-H5.7, 7 integration test files; real Gateway / paper session checks pending, see H5 notes |
 | H6 Attribution and Control verification | code done, merged 2026-12-22 | 107 / 160 (on main d79eaf7) | +5 wired: logging/attribution, rollup, query, control/leak-detector, session-verification. Switch: `hookup.h6`. Rollup task in the YAML, off. Pending: paper harness afternoon (exit check), instance-drawdown enforcing after H3 merge, leak checks meaningful after H2/H3 (see H6 notes) |
 | **All of H0–H6 merged into main 2026-12-22** | merged (integration merges, suite 158/158 files) | 167 / 177 from app.js (`node scripts/module-map.js`) | Merge order H1/H2, H3, H4, H5, H6 onto main d79eaf7. Migrations 340 (H4) and 370 (H2) applied to the real DB with the merge. Scheduled tasks on: H0's six plus H4's five; everything else `enabled: false`. H6's lastBarCloseCents copy removed (routes/strategies.js now calls orderManager.lastPriceCents). Paper-session checks for H1–H6 still to run on DUR448597 |
-| H7 Multi-instance, live readiness | not started | | |
+| H7 Multi-instance, live readiness | H7.1, H7.2, H7.4, H7.5 built 2026-12-24 on branch `holiday/4-parallel-strategies`, not merged; H7.3 (live promotion) not started | 170 / 177 files' modules (`node scripts/module-map.js`) | Switches: `hookup.h7`, `h7_instances`, `h7_routing`. See H7 notes |
 
 Target at the end of H7: 152 of 155 modules reachable (156 minus the deleted `core/system-state`). The three that stay unreachable on purpose are the script-only tools: `core/migrations`, `control/control-scenario` and `testing/chaos-injector`. If `core/durability` is retired in H1.9, the target becomes 151 of 154.
 

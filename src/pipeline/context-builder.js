@@ -78,6 +78,7 @@ function build({ symbol, conId, barTimestamp, instanceId, bar }) {
     // Identity
     instanceId,
     accountId: instance.accountId,
+    enabled: instance.enabled, // read fresh each time: Pause and Start act on the next bar
     symbol,
     conId,
 
@@ -145,13 +146,13 @@ function getClosedBars(symbol, asOfTimestamp) {
  */
 function getInstance(instanceId) {
   try {
-    const row = db.queryOne('SELECT account_id, params FROM strategy_instances WHERE id = ?', [instanceId]);
+    const row = db.queryOne('SELECT account_id, params, enabled FROM strategy_instances WHERE id = ?', [instanceId]);
     if (!row) return { accountId: null, params: {}, maxShares: null };
     let params = {};
     try { params = JSON.parse(row.params || '{}'); } catch (e) { params = {}; }
     const cap = Number.isInteger(params.maxShares) ? params.maxShares
       : Number.isInteger(params.quantity) ? params.quantity : null;
-    return { accountId: row.account_id, params: Object.freeze(params), maxShares: cap };
+    return { accountId: row.account_id, enabled: row.enabled === 1, params: Object.freeze(params), maxShares: cap };
   } catch (err) {
     return { accountId: null, params: {}, maxShares: null };
   }

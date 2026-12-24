@@ -95,6 +95,10 @@ hookup:
   # H6: attribution on the strategies page, nightly decision-log rollup,
   # leak detection around Control harness runs, close-position button
   h6: true
+  # H7: several strategies at once (paper). h7: false switches off every h7_* step.
+  h7: true
+  h7_instances: true           # H7.1 every enabled instance gets its own pipeline (off = only the first per account)
+  h7_routing: true             # H7.2 an entry only goes to the account its instance was tied to at the open
 
 strategyState:
   # Maximum size of strategy state JSON (bytes) - 64KB limit enforced in code
