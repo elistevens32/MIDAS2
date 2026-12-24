@@ -196,6 +196,7 @@ const WIRED = [
   'ui/health-collector',
   'ui/sse',
   'ui/strategy-overview', // live dashboard numbers
+  'ui/users',
   // H3: exits and rules
   'rules/circuit-breaker',
   'rules/context',

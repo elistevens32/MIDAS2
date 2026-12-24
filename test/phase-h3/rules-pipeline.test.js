@@ -29,7 +29,7 @@ const rulesStage = require('../../src/rules/stage');
 const rulesContext = require('../../src/rules/context');
 
 const ROOT = path.join(__dirname, '..', '..');
-const ACCOUNT = 'DUR448597';
+const { SEEDED_ACCOUNT: ACCOUNT } = require('../helpers/seeded-account');
 const INSTANCE = 'h3-rules-test';
 const SPY = 756733;
 

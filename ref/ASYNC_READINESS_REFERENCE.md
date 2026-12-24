@@ -21,7 +21,7 @@ IBKR delivers readiness as **several independent events with no ordering guarant
 **Observed on this Gateway, contradicting the documented examples:**
 
 ```
-managedAccounts: DUT059793     ← arrived FIRST
+managedAccounts: DUT000001     ← arrived FIRST
 nextValidId: 1                 ← arrived SECOND
 ```
 

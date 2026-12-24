@@ -22,10 +22,8 @@ defaults:
   enabled: false
 
 accounts:
-  # Paper trading account. Replaced DUT059793 on 2026-12-21: IBKR deleted the
-  # old paper account when the live account was reactivated. Verified with
-  # scripts/verify-gateway.js on 2026-12-21.
-  - id: DUR448597
+  # Paper trading account. The number comes from .env, never from this file.
+  - id: ${IBKR_PAPER_ACCOUNT_ID:-}
     type: paper
     gatewayHost: "127.0.0.1"
     gatewayPort: 4002
@@ -43,9 +41,8 @@ accounts:
   # - Gateway port is 4001 (live port)
   # - Client ID is unique (enforced by database unique index)
   #
-  # NOTE: Replace U1234567 with your actual live account ID once verified.
-  # The account ID will be confirmed in Phase 7.3 when connection reaches ready.
-  - id: U15373914
+  # The number comes from .env. Left empty there, seed-accounts skips it.
+  - id: ${IBKR_LIVE_ACCOUNT_ID:-}
     type: live
     gatewayHost: "127.0.0.1"
     gatewayPort: 4001

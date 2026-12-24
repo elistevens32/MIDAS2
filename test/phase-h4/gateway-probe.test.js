@@ -14,14 +14,14 @@ const probeMod = require('../../src/broker/gateway-probe');
 const { GatewayProbe, PROBE_CLIENT_ID } = probeMod;
 const { AlertPolicy, PHASE } = require('../../src/notifications/alert-policy');
 
-const PAPER = { id: 'DUR448597', type: 'paper', gatewayHost: '127.0.0.1', gatewayPort: 4002 };
-const LIVE = { id: 'U15373914', type: 'live', gatewayHost: '127.0.0.1', gatewayPort: 4001 };
+const PAPER = { id: 'DUR000001', type: 'paper', gatewayHost: '127.0.0.1', gatewayPort: 4002 };
+const LIVE = { id: 'U10000001', type: 'live', gatewayHost: '127.0.0.1', gatewayPort: 4001 };
 
 function fakeWorld(over = {}) {
   const w = {
     now: Date.UTC(2026, 11, 22, 10, 0),
     port: false, process: false, ready: false, launcher: { state: 'running' },
-    connectResult: { result: 'healthy', accounts: ['DUR448597'], serverVersion: '178', latencyMs: 40 },
+    connectResult: { result: 'healthy', accounts: ['DUR000001'], serverVersion: '178', latencyMs: 40 },
     connects: [], results: [], ...over
   };
   w.deps = {
@@ -40,7 +40,7 @@ beforeEach(() => freshDb());
 
 test('only paper accounts are probed', () => {
   const p = new GatewayProbe({ accounts: [PAPER, LIVE], deps: fakeWorld().deps });
-  assert.deepStrictEqual(p.accounts.map(a => a.id), ['DUR448597']);
+  assert.deepStrictEqual(p.accounts.map(a => a.id), ['DUR000001']);
   assert.strictEqual(probeMod.startForAccounts([LIVE], fakeWorld().deps), null);
 });
 
@@ -63,7 +63,7 @@ test('port listening, MIDAS not connected: handshake on the probe client id', as
   const stored = db.queryOne('SELECT * FROM gateway_probes');
   assert.strictEqual(stored.outcome, 'healthy');
   assert.strictEqual(stored.server_version, '178');
-  assert.strictEqual(probeMod.getLatest()[0].account_id, 'DUR448597');
+  assert.strictEqual(probeMod.getLatest()[0].account_id, 'DUR000001');
 });
 
 test('port accepts but no handshake: timeout (dialog)', async () => {
@@ -108,8 +108,8 @@ test('probe results drive the alert policy: 2FA alert, then cleared', async () =
   w.deps.onResult = (id, p) => policy.onProbe(id, p, w.now);
   const probe = new GatewayProbe({ accounts: [PAPER], deps: w.deps, loginGraceMs: 0 });
   await probe.probeAccount(PAPER);
-  assert.deepStrictEqual(sent, [{ k: 'gateway.2fa:DUR448597', s: 'error' }]);
+  assert.deepStrictEqual(sent, [{ k: 'gateway.2fa:DUR000001', s: 'error' }]);
   w.port = true; w.ready = true;
   await probe.probeAccount(PAPER);
-  assert.strictEqual(sent[1].k, 'gateway.recovered:DUR448597');
+  assert.strictEqual(sent[1].k, 'gateway.recovered:DUR000001');
 });

@@ -15,7 +15,7 @@
     "listenerLeaks": [],
     "timerLeaks": [],
     "connectionIssues": [
-      "DUT059793: not connected at end of test"
+      "DUT000001: not connected at end of test"
     ],
     "passed": true
   },
@@ -31,7 +31,7 @@
     },
     "adapters": [
       {
-        "accountId": "DUT059793",
+        "accountId": "DUT000001",
         "connected": false,
         "listenerCount": 0,
         "timerCount": 0,
@@ -51,7 +51,7 @@
     },
     "adapters": [
       {
-        "accountId": "DUT059793",
+        "accountId": "DUT000001",
         "connected": false,
         "listenerCount": 0,
         "timerCount": 0,

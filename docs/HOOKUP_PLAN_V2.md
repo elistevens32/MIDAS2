@@ -367,7 +367,7 @@ Modules still not loaded by the app, and why:
 
 | When | Phases | Why |
 |---|---|---|
-| Now (12-23 to 12-24) | MVP first trades on DUR448597 (bracket, round trip, Control harness) | Prove the existing loop before changing it |
+| Now (12-23 to 12-24) | MVP first trades on DUR000001 (bracket, round trip, Control harness) | Prove the existing loop before changing it |
 | Week of 12-28 | H0, H1 | Needed before MIDAS runs unattended for days |
 | Early January | H2, H3 | Needed before any real strategy |
 | January | H4 | Alerts; needs Telegram set up |
@@ -390,8 +390,8 @@ Update this table as each phase moves.
 | H4 Alerts and connection visibility | done 2026-12-22 (merged 2026-12-22) | 116 / 167 on the branch (main + H4) | +14 H4 modules reachable, incl. 7 new files (connection-status too): notifications index/commands/healthchecks (+ new settings, alert-policy), broker restart-window/clock-drift/request-tracker (+ new request-tap, gateway-probe, connection-alerts), new startup/h4-wiring. H4.10 done. Migration 340. H4 tasks in the YAML are `enabled: false` pending Eli. Pending: phone and real-Gateway checks (see H4 notes) |
 | H5 Data quality | done, merged 2026-12-22 | +9 wired (+2 new) | H5.1-H5.7, 7 integration test files; real Gateway / paper session checks pending, see H5 notes |
 | H6 Attribution and Control verification | code done, merged 2026-12-22 | 107 / 160 (on main d79eaf7) | +5 wired: logging/attribution, rollup, query, control/leak-detector, session-verification. Switch: `hookup.h6`. Rollup task in the YAML, off. Pending: paper harness afternoon (exit check), instance-drawdown enforcing after H3 merge, leak checks meaningful after H2/H3 (see H6 notes) |
-| **All of H0–H6 merged into main 2026-12-22** | merged (integration merges, suite 158/158 files) | 167 / 177 from app.js (`node scripts/module-map.js`) | Merge order H1/H2, H3, H4, H5, H6 onto main d79eaf7. Migrations 340 (H4) and 370 (H2) applied to the real DB with the merge. Scheduled tasks on: H0's six plus H4's five; everything else `enabled: false`. H6's lastBarCloseCents copy removed (routes/strategies.js now calls orderManager.lastPriceCents). Paper-session checks for H1–H6 still to run on DUR448597 |
-| H7 Multi-instance, live readiness | H7.1, H7.2, H7.4, H7.5 built 2026-12-24 on branch `holiday/4-parallel-strategies`, not merged; H7.3 (live promotion) not started | 170 / 177 files' modules (`node scripts/module-map.js`) | Switches: `hookup.h7`, `h7_instances`, `h7_routing`. See H7 notes |
+| **All of H0–H6 merged into main 2026-12-22** | merged (integration merges, suite 158/158 files) | 167 / 177 from app.js (`node scripts/module-map.js`) | Merge order H1/H2, H3, H4, H5, H6 onto main d79eaf7. Migrations 340 (H4) and 370 (H2) applied to the real DB with the merge. Scheduled tasks on: H0's six plus H4's five; everything else `enabled: false`. H6's lastBarCloseCents copy removed (routes/strategies.js now calls orderManager.lastPriceCents). Paper-session checks for H1–H6 still to run on DUR000001 |
+| H7 Multi-instance, live readiness | H7.1, H7.2, H7.4, H7.5 built 2026-12-24 on branch `holiday/4-parallel-strategies`, not merged; H7.3 (live promotion) not started | 170 / 177 (`node scripts/module-map.js`) | Switches: `hookup.h7`, `h7_instances`, `h7_routing`. See H7 notes |
 
 Target at the end of H7: 152 of 155 modules reachable (156 minus the deleted `core/system-state`). The three that stay unreachable on purpose are the script-only tools: `core/migrations`, `control/control-scenario` and `testing/chaos-injector`. If `core/durability` is retired in H1.9, the target becomes 151 of 154.
 
