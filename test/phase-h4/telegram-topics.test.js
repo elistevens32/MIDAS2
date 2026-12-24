@@ -174,7 +174,7 @@ test('commands: /status@Bot works in a group, /id names the topic, replies go to
 
 // ─── Trade Log and Daily Summary from the database ─────────────────────────
 
-const ACCOUNT = 'DUR448597';
+const ACCOUNT = 'DUR000001';
 const INSTANCE = 'control-spy';
 
 function seedRoundTrip(t0) {
