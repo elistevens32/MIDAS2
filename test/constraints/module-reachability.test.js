@@ -76,7 +76,9 @@ const WIRED = [
   'core/migration-check', // H0.5: startup schema check
   'core/process-health', // H1.8
   'core/resource-registry',
+  'core/power-monitor', // battery alerts
   'core/state-store',
+  'core/wake-monitor', // sleep and freeze alerts
   'core/system-kv', // H0.6: system_state key/value helper
   'data/adjustment-detector', // H5.3
   'data/aggregator',
@@ -102,6 +104,7 @@ const WIRED = [
   'notifications/router',
   'notifications/settings', // H4.1
   'notifications/telegram',
+  'notifications/uptime-alerts', // sleep, freeze, battery
   'orders/bracket-validator',
   'orders/chaser', // H2.9
   'orders/commission', // H2.3

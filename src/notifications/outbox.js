@@ -42,6 +42,14 @@ let config = {
 let drainTimer = null;
 let draining = false;
 let running = false;
+let bursting = false;
+
+// Backoff from the last attempt, for this run: row id -> earliest next attempt.
+// (created_at alone would let an old message use up all its retries in seconds
+// after an outage.) A restart starts over, which only means an earlier try.
+const nextAttemptAt = new Map();
+// A channel that said "too many requests" is left alone until then.
+let pausedUntil = 0;
 
 // Stats
 const stats = {
@@ -115,6 +123,7 @@ function queue(message) {
   );
 
   stats.queued++;
+  kick();
 
   return result.lastInsertRowid;
 }
@@ -199,9 +208,32 @@ function scheduleDrain() {
   if (!running) return;
 
   drainTimer = resourceRegistry.registerTimeout('outbox-drain', async () => {
-    await drain();
+    await drainAll();
     scheduleDrain();
   }, config.drainIntervalMs);
+}
+
+/**
+ * Send a just-queued message now instead of at the next poll. The poll stays
+ * for retries and for modules that insert into the outbox directly.
+ */
+function kick() {
+  if (!running || bursting) return;
+  setImmediate(() => { drainAll().catch(err => console.error(`[Outbox] ${err.message}`)); });
+}
+
+/** Drain until nothing is ready or a send fails (then the poll retries). */
+async function drainAll() {
+  if (bursting) return;
+  bursting = true;
+  try {
+    for (;;) {
+      const r = await drain();
+      if (!running || r.processed === 0 || r.failed > 0) return;
+    }
+  } finally {
+    bursting = false;
+  }
 }
 
 /**
@@ -222,6 +254,7 @@ async function drain() {
     // Get next message ready to send
     // A message is ready if: not sent, and either never tried or retry delay elapsed
     const now = clock.now();
+    if (now < pausedUntil) return result;
 
     const stmt = db.prepare(`
       SELECT id, channel, severity, message, alert_key, retry_count, last_error
@@ -233,11 +266,12 @@ async function drain() {
         )
       ORDER BY
         CASE severity WHEN 'critical' THEN 0 WHEN 'error' THEN 1 WHEN 'warning' THEN 2 ELSE 3 END,
-        created_at ASC
-      LIMIT 1
+        created_at ASC, id ASC
+      LIMIT 50
     `);
 
-    const row = stmt.get(config.initialRetryDelayMs, config.backoffMultiplier, now);
+    const row = stmt.all(config.initialRetryDelayMs, config.backoffMultiplier, now)
+      .find(r => (nextAttemptAt.get(r.id) || 0) <= now);
 
     if (!row) {
       return result;
@@ -266,6 +300,7 @@ async function drain() {
     });
 
     if (sendResult.success) {
+      nextAttemptAt.delete(row.id);
       // Mark as sent
       markSent(row.id, sendResult.timestamp || clock.now(), sendResult.messageId);
       result.succeeded++;
@@ -273,6 +308,10 @@ async function drain() {
 
       // Log successful delivery
       logDelivery(row.alert_key, row.severity, row.channel, sendResult.timestamp || clock.now());
+    } else if (sendResult.retryAfterMs > 0) {
+      // Rate limited: wait as told. Not this message's fault, so no retry used.
+      pausedUntil = clock.now() + sendResult.retryAfterMs;
+      result.failed++;
     } else {
       // Handle failure
       const newRetryCount = row.retry_count + 1;
@@ -281,6 +320,7 @@ async function drain() {
       // so with `permanent`; retrying would only delay the log line.
       if (sendResult.permanent || newRetryCount >= config.maxRetries) {
         // Max retries exceeded - mark as failed
+        nextAttemptAt.delete(row.id);
         markFailed(row.id, sendResult.error || 'Max retries exceeded');
         result.failed++;
         stats.failed++;
@@ -295,6 +335,7 @@ async function drain() {
           WHERE id = ?
         `).run(newRetryCount, sendResult.error || 'Unknown error', row.id);
 
+        nextAttemptAt.set(row.id, clock.now() + calculateRetryDelay(newRetryCount - 1));
         stats.retries++;
         result.failed++;
       }
@@ -445,6 +486,8 @@ function loadPending() {
  */
 function reset() {
   stop();
+  nextAttemptAt.clear();
+  pausedUntil = 0;
   db = null;
   config = {
     maxSize: 1000,

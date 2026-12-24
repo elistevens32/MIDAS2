@@ -16,6 +16,7 @@
 
 const db = require('../core/db');
 const clock = require('../core/clock');
+const wakeMonitor = require('../core/wake-monitor');
 
 // Default thresholds
 let warnThresholdMs = 1000;   // 1 second
@@ -267,6 +268,7 @@ function reset() {
 // ─── H4.7: feed from the connection supervisors' heartbeat ──────────────────
 
 const CONSECUTIVE_TO_RAISE = 2;
+const WAKE_GRACE_MS = 45000; // longer than one 30 s heartbeat
 let consecutiveAlerts = 0;
 let causeRaised = false;
 const watched = new WeakSet();
@@ -284,6 +286,12 @@ function watchSupervisor(supervisor, handlers = {}) {
   watched.add(supervisor);
   supervisor.on('heartbeat', (e) => {
     if (!e || typeof e.serverTime !== 'number') return;
+    // An answer IBKR sent before the computer slept is read after it wakes and
+    // looks like drift. Skip samples until a heartbeat asked after the wake.
+    if (wakeMonitor.recentlyWoke(WAKE_GRACE_MS)) {
+      consecutiveAlerts = 0;
+      return;
+    }
     let result;
     try {
       result = processServerTime(e.serverTime);

@@ -11,7 +11,6 @@
 
 const https = require('https');
 const clock = require('../core/clock');
-const resourceRegistry = require('../core/resource-registry');
 
 // Configuration
 let config = {
@@ -39,9 +38,37 @@ const stats = {
   lastError: null
 };
 
-// Rate limiting
-let lastSendTime = 0;
-const MIN_SEND_INTERVAL_MS = 100;
+// Rate limiting. Telegram asks for about one message a second in one chat and
+// allows short bursts, so a burst goes out at once and then one per second.
+const BURST = 5;
+const REFILL_MS = 1000;
+let tokens = BURST;
+let refilledAt = null; // monotonic ms
+
+// One connection stays open between messages. A new TLS handshake per message
+// cost several hundred ms.
+let agent = null;
+
+function getAgent() {
+  if (!agent) agent = new https.Agent({ keepAlive: true, keepAliveMsecs: 15000, maxSockets: 4 });
+  return agent;
+}
+
+/** Drop open connections, e.g. after the computer slept and they are dead. */
+function resetConnections() {
+  if (agent) agent.destroy();
+  agent = null;
+}
+
+/** Take a send slot; returns ms to wait first (0 inside the burst). */
+function takeSlot() {
+  const now = clock.monotonicMs();
+  if (refilledAt === null) refilledAt = now;
+  tokens = Math.min(BURST, tokens + (now - refilledAt) / REFILL_MS);
+  refilledAt = now;
+  tokens -= 1;
+  return tokens >= 0 ? 0 : Math.ceil(-tokens * REFILL_MS);
+}
 
 /**
  * Initialize Telegram sender.
@@ -112,15 +139,8 @@ async function send(message) {
     };
   }
 
-  // Rate limiting
-  const now = clock.now();
-  const elapsed = now - lastSendTime;
-  if (elapsed < MIN_SEND_INTERVAL_MS) {
-    await new Promise(resolve => {
-      resourceRegistry.registerTimeout('telegram-rate-limit', resolve, MIN_SEND_INTERVAL_MS - elapsed);
-    });
-  }
-  lastSendTime = clock.now();
+  const waitMs = takeSlot();
+  if (waitMs > 0) await new Promise(resolve => setTimeout(resolve, waitMs));
 
   stats.sent++;
 
@@ -149,14 +169,18 @@ async function send(message) {
   }
   stats.failed++;
   stats.lastError = response.description || 'Unknown error';
-  return { success: false, timestamp: clock.now(), error: response.description || 'Unknown error' };
+  const result = { success: false, timestamp: clock.now(), error: response.description || 'Unknown error' };
+  // 429: Telegram says how long to wait. The outbox pauses that long.
+  const retryAfter = Number(response.parameters && response.parameters.retry_after);
+  if (retryAfter > 0) result.retryAfterMs = retryAfter * 1000;
+  return result;
 }
 
 /**
  * One Bot API call. Resolves the parsed response ({ok, result, description});
  * never rejects.
  */
-function callApi(method, body, timeoutMs) {
+function callApi(method, body, timeoutMs, isRetry = false) {
   if (transport) {
     return Promise.resolve()
       .then(() => transport(method, body))
@@ -169,6 +193,7 @@ function callApi(method, body, timeoutMs) {
       port: 443,
       path: `/bot${config.botToken}/${method}`,
       method: 'POST',
+      agent: getAgent(),
       headers: {
         'Content-Type': 'application/json',
         'Content-Length': Buffer.byteLength(payload)
@@ -185,7 +210,15 @@ function callApi(method, body, timeoutMs) {
         }
       });
     });
-    req.on('error', (err) => resolve({ ok: false, description: err.message }));
+    req.on('error', (err) => {
+      // Telegram closed the idle connection just as it was reused: the request
+      // was never read, so try once on a new connection.
+      if (req.reusedSocket && err.code === 'ECONNRESET' && !isRetry) {
+        resolve(callApi(method, body, timeoutMs, true));
+        return;
+      }
+      resolve({ ok: false, description: err.message });
+    });
     req.on('timeout', () => { req.destroy(); resolve({ ok: false, description: 'Request timeout' }); });
     req.write(payload);
     req.end();
@@ -350,12 +383,14 @@ function reset() {
     topics: {}
   };
   transport = null;
+  resetConnections();
+  tokens = BURST;
+  refilledAt = null;
   stats.sent = 0;
   stats.delivered = 0;
   stats.failed = 0;
   stats.lastSendAt = null;
   stats.lastError = null;
-  lastSendTime = 0;
 }
 
 /**
@@ -380,6 +415,7 @@ module.exports = {
   send,
   callApi,
   setTransport,
+  resetConnections,
   resolveTopic,
   threadIdFor,
   describeTopics,

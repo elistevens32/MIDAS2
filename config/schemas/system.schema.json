@@ -116,6 +116,7 @@
         "h3_tripwires": { "type": "boolean", "default": true, "description": "H3: MIDAS-side tripwires armed on entry fills and evaluated on every bar" },
         "h4": { "type": "boolean", "default": true, "description": "H4: alerts and connection visibility" },
         "h4_notifications": { "type": "boolean", "default": true },
+        "h4_uptime": { "type": "boolean", "default": true },
         "h4_alert_policy": { "type": "boolean", "default": true },
         "h4_commands": { "type": "boolean", "default": true },
         "h4_healthchecks": { "type": "boolean", "default": true },

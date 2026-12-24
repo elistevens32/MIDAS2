@@ -15,6 +15,7 @@ Operational procedures for MIDAS alerts and incidents.
 | Disk space low | Warning | Monitoring | [Disk Space](#disk-space-low) |
 | Database integrity error | Critical | MIDAS | [Database Error](#database-integrity-error) |
 | Gateway not connected | Warning | MIDAS | [Gateway Down](#gateway-not-connected) |
+| Computer slept, MIDAS froze, or on battery | Error/Critical | MIDAS | [Sleep, Freeze, Battery](#sleep-freeze-or-battery) |
 | Clock drift detected | Warning/Critical | MIDAS | [Clock Drift](#clock-drift-detected) |
 | Market data not live | Critical | MIDAS | [Market Data Delayed](#market-data-not-live) |
 | Account data stale | Critical | MIDAS | [Account Data Stale](#account-data-stale) |
@@ -329,6 +330,34 @@ sudo journalctl -u ibc-gateway -n 50
 sudo journalctl -u midas | grep -i "connected" | tail -5
 # Check Healthchecks.io broker subsystem
 ```
+
+---
+
+## Sleep, Freeze or Battery
+
+### What triggered it
+MIDAS checks every 5 seconds how much time really passed (`core/wake-monitor`), and once a minute whether the computer runs on battery (`core/power-monitor`).
+
+| Alert | Means |
+|---|---|
+| `uptime.sleep` | The computer was asleep, so MIDAS was stopped. |
+| `uptime.freeze` | The computer was awake but MIDAS did not run (blocked or suspended). |
+| `uptime.battery` | On battery while the market is open or opens within an hour, or a position is open. Repeats hourly. |
+| `uptime.battery.low` | 20% battery or less. |
+
+Outside trading time with no open position, a gap is only written to the event log (`process_gap`). Alerts come at most once every 15 minutes, with a total.
+
+### What to do
+1. Plug the computer in, and turn off sleep on power adapter (System Settings > Battery > Options).
+2. After a sleep, `/status` in Telegram shows the last gap and whether IBKR is connected.
+3. After repeated freezes while awake, check CPU and disk load.
+
+Stops and targets rest at IBKR and stay active during a gap. MIDAS's own exits (elapsed time, rules) do not run until it wakes.
+
+Switch: `hookup.h4_uptime` in `config/system.yaml`.
+
+### Old orders still shown as open
+`node scripts/close-stale-orders.js` lists orders that never reached IBKR (dry run). Add `--apply` with MIDAS stopped to close them in the local database. It copies the database first and never contacts IBKR.
 
 ---
 

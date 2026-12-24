@@ -15,6 +15,7 @@
  *   H4.4 Healthchecks.io (pinged by the healthcheck_ping scheduler task)
  *   H4.5 Gateway probe: down vs needs a login / 2FA, gateway_probes table
  *   H4.7 clock drift: supervisor heartbeat -> clock-drift -> system_clock_drift
+ *   uptime alerts: the computer slept, MIDAS froze, or it runs on battery
  *   H4.8 request tracker: IBKR requests tracked until answered (request-tap)
  *   H4.6 restart window: disconnects classified by broker/restart-window
  */
@@ -91,6 +92,9 @@ function start(options = {}) {
     });
   }
 
+  // Sleep, freeze and battery alerts (2026-12-23 lag report)
+  if (stepEnabled('uptime')) require('../notifications/uptime-alerts').start(options.uptime);
+
   const summary = settingsLoader.describe(settings);
   console.log(`[H4] Notifications started: Telegram ${summary.telegram}; commands ${summary.commands}; Healthchecks.io ${summary.healthchecks}`);
 
@@ -123,6 +127,7 @@ function statusText() {
     const launcher = require('../broker/gateway-launcher').getStatus();
     lines.push(`Gateway launcher: ${launcher.state}`);
   } catch (e) { /* ignore */ }
+  try { lines.push(...require('../notifications/uptime-alerts').statusLines()); } catch (e) { /* ignore */ }
   try {
     lines.push(`Alerts waiting: ${require('../notifications').outbox.getPendingCount()}`);
   } catch (e) { /* ignore */ }
@@ -258,6 +263,7 @@ function stop() {
   if (!started) return;
   try {
     connectionAlerts().reset();
+    require('../notifications/uptime-alerts').stop();
     require('../notifications/telegram').stopPolling();
     require('../notifications/healthchecks').reset();
     require('../broker/gateway-probe').stop();
