@@ -89,7 +89,7 @@ function check(context, signal, options = {}) {
   // Pre-sizing checks (cheapest, most-blocking)
   const preSizingChecks = [
     () => checkSystemHalted(),
-    () => checkInstanceHalted(context.instanceId),
+    () => checkInstanceHalted(context.instanceId, context.enabled),
     () => checkMarketOpen(context),
     () => checkSessionPhase(context),
     () => checkDataFreshness(context),
@@ -216,7 +216,11 @@ function checkSystemHalted() {
   return { name: 'system_halted', passed: true };
 }
 
-function checkInstanceHalted(instanceId) {
+function checkInstanceHalted(instanceId, enabled) {
+  if (enabled === false) {
+    return { name: 'instance_halted', passed: false, reason: `Instance is paused: ${instanceId}` };
+  }
+
   // Check instance health / circuit breaker
   const health = db.queryOne(`
     SELECT circuit_state FROM instance_health WHERE instance_id = ?

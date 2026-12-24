@@ -16,7 +16,7 @@
  * Stage 7: orderManager        - REAL journal, REAL submission (blocked by MIDAS_NO_TRADE)
  */
 
-const signalPipeline = require('../pipeline/signal-pipeline');
+const { create: createSignalPipeline } = require('../pipeline/signal-pipeline');
 const contextBuilder = require('../pipeline/context-builder');
 const assayEngine = require('../assay/engine');
 const rulesStage = require('../rules/stage');
@@ -25,6 +25,11 @@ const positionSizer = require('../risk/position-sizer');
 const intentTranslator = require('../orders/intent-translator');
 const orderBuilder = require('../orders/order-builder');
 const orderManager = require('../orders/order-manager');
+const accountRepository = require('../core/account-repository');
+const accountRouter = require('../orders/account-router');
+const { maskAccountId } = require('../broker/paper-guard');
+const eventLog = require('../core/event-log');
+const hookup = require('../core/hookup');
 const db = require('../core/db');
 
 // Track created pipelines
@@ -80,8 +85,6 @@ function createPipeline(instanceId) {
     console.error(`[PipelineFactory] Harness restart check failed: ${err.message}`);
   }
 
-  // Create a new pipeline module instance
-  // Note: signal-pipeline.js uses module-level state, so we create a wrapper
   const pipelineInstance = createPipelineInstance(instanceId);
 
   pipelines.set(instanceId, pipelineInstance);
@@ -91,23 +94,13 @@ function createPipeline(instanceId) {
 }
 
 /**
- * Create a pipeline instance with isolated state.
- *
- * The signal-pipeline.js module uses module-level variables.
- * For multiple instances, we create wrapper objects that each
- * call through to the shared stages but track their own instance.
+ * Build one pipeline (Hookup H7.1: each has its own stages and instance).
  *
  * @param {string} instanceId - Strategy instance ID
  * @returns {Object} Pipeline instance
  */
 function createPipelineInstance(instanceId) {
-  // For Phase 4.5 Stage 1: Single instance (harness-SPY)
-  // The signal-pipeline.js can be initialized once for this instance.
-  // For multi-instance support, this would need refactoring to
-  // create isolated pipeline objects.
-
-  // Initialize the shared pipeline with this instance's config
-  signalPipeline.init({
+  const signalPipeline = createSignalPipeline({
     instanceId,
     contextBuilder,
     signalSource: assayEngine,  // Assay engine wraps strategy evaluation
@@ -119,9 +112,9 @@ function createPipelineInstance(instanceId) {
     orderManager               // REAL order manager
   });
 
-  // Return a wrapper that delegates to the initialized pipeline
   return {
     instanceId,
+    symbols: symbolsOf(instanceId),
 
     /**
      * Evaluate the pipeline for a bar close.
@@ -133,51 +126,76 @@ function createPipelineInstance(instanceId) {
       return signalPipeline.evaluate(params);
     },
 
-    /**
-     * Get pipeline status.
-     *
-     * @returns {Object} Status
-     */
+    /** @returns {Object} Status */
     getStatus() {
       return signalPipeline.getStatus();
     }
   };
 }
 
+/** The symbols an instance trades. Unreadable means none: it is not evaluated. */
+function symbolsOf(instanceId) {
+  try {
+    const row = db.queryOne('SELECT symbols FROM strategy_instances WHERE id = ?', [instanceId]);
+    const list = row ? JSON.parse(row.symbols) : [];
+    return Array.isArray(list) ? list : [];
+  } catch (err) {
+    console.error(`[PipelineFactory] ${instanceId}: cannot read its symbols (${err.message})`);
+    return [];
+  }
+}
+
 /**
- * Create pipelines for all enabled instances on an account.
+ * Create pipelines for an account's enabled instances.
+ *
+ * hookup.h7_instances: every enabled instance (off = only the first, as
+ * before H7). hookup.h7_routing: an instance whose account does not resolve
+ * to that account's own connection gets no pipeline. One instance that fails
+ * here never stops the others.
  *
  * @param {string} accountId - Account ID
  * @returns {Map<string, Object>} Map of instanceId to pipeline
  */
 function createPipelinesForAccount(accountId) {
-  const instances = getEnabledInstances(accountId);
-  const accountPipelines = new Map();
-
-  for (const instance of instances) {
-    const pipeline = createPipeline(instance.id);
-    accountPipelines.set(instance.id, pipeline);
+  let instances = getEnabledInstances(accountId);
+  if (instances.length > 1 && !isOn('h7_instances')) {
+    console.warn(`[PipelineFactory] ${instances.length} enabled instances, only ${instances[0].id} is evaluated (hookup.h7_instances is off)`);
+    instances = instances.slice(0, 1);
   }
 
-  console.log(`[PipelineFactory] Created ${accountPipelines.size} pipelines for account ${accountId}`);
+  const accountPipelines = new Map();
+  for (const instance of instances) {
+    try {
+      if (isOn('h7_routing')) accountRouter.resolveRouting({ id: instance.id, accountId: instance.account_id });
+      accountPipelines.set(instance.id, createPipeline(instance.id));
+    } catch (err) {
+      console.error(`[PipelineFactory] ${instance.id} will not be evaluated: ${err.message}`);
+      eventLog.logEvent('pipeline_not_created', 'pipeline-factory', {
+        accountId, instanceId: instance.id, code: err.code || null, reason: err.message
+      });
+    }
+  }
+
+  console.log(`[PipelineFactory] ${accountPipelines.size} of ${instances.length} pipelines ready for account ${maskAccountId(accountId)}`);
   return accountPipelines;
 }
 
+function isOn(key) {
+  return hookup.isEnabled('h7') && hookup.isEnabled(key);
+}
+
 /**
- * Get enabled strategy instances for an account.
+ * Enabled strategy instances of one account, in id order.
  *
  * @param {string} accountId - Account ID
  * @returns {Array} Enabled instances
  */
 function getEnabledInstances(accountId) {
   try {
-    return db.query(`
-      SELECT id, strategy_name, account_id, symbols, timeframes, params
-      FROM strategy_instances
-      WHERE account_id = ? AND enabled = 1
-    `, [accountId]);
+    return accountRepository.forAccount(accountId).getEnabledInstances()
+      .sort((a, b) => (a.id < b.id ? -1 : 1));
   } catch (err) {
-    console.error(`[PipelineFactory] Error getting instances for ${accountId}:`, err.message);
+    console.error(`[PipelineFactory] Error getting instances for ${maskAccountId(accountId)}:`, err.message);
     return [];
   }
 }
@@ -207,7 +225,7 @@ function getAllPipelines() {
 function reset() {
   pipelines.clear();
   assayEngineInitialized = false;
-  signalPipeline.reset();
+  accountRouter.reset();
 }
 
 module.exports = {

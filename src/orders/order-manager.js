@@ -44,6 +44,8 @@ const commission = require('./commission');
 const fillHandler = require('./fill-handler');
 const postTrade = require('../risk/post-trade');
 const routingAssertion = require('./routing-assertion');
+const accountRouter = require('./account-router');
+const money = require('../core/money');
 const inactiveClassifier = require('./inactive-classifier');
 const replaceTracker = require('./replace-tracker');
 
@@ -206,6 +208,17 @@ function submit(orders, context) {
           `routing_attribution:${instanceId}:${accountId}`, clock.now()
         ]);
       }
+    }
+  }
+
+  // Router (Hookup H7.2): an entry must go to the account its instance was
+  // tied to at the open. Exits are never refused.
+  if (hookup.isEnabled('h7') && hookup.isEnabled('h7_routing') &&
+      orders.some(o => o.isEntry) && accountRouter.hasRouting(instanceId)) {
+    const route = accountRouter.validateOrderRouting({ instanceId }, accountId);
+    if (!route.valid) {
+      logEvent('entry_refused_by_router', { accountId, instanceId, reason: route.reason });
+      return { submitted: false, reason: 'routing_violation', error: route.reason, clientOrderId: primaryId(orders) };
     }
   }
 
@@ -825,7 +838,7 @@ function handleExecDetails(accountId, e) {
 
   const now = clock.now();
   const shares = Math.round(Number(x.shares));
-  const priceCents = Math.round(Number(x.price) * 100);
+  const priceCents = money.toCents(Number(x.price)); // throws on a missing price
   const action = order.action;
 
   let result;
@@ -1061,7 +1074,7 @@ function modifyWorkingOrder(clientOrderId, changes = {}, reason = 'modify', opts
 function ibPriceCents(v) {
   const n = Number(v);
   if (!Number.isFinite(n) || n <= 0 || n >= 1e9) return null;
-  return Math.round(n * 100);
+  return money.toCents(n);
 }
 
 /** openOrder after a modification: confirm it; then re-run a deferred resize. */
