@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <%- include('../../partials/header') %>
+</head>
+<body id="page-top">
+    <div id="wrapper">
+        <%- include('../../partials/sidebar') %>
+        <div id="content-wrapper" class="d-flex flex-column">
+            <div id="content">
+                <%- include('../../partials/topbar') %>
+                <div class="container-fluid">
+
+                    <div class="d-flex align-items-center justify-content-between flex-wrap mb-3">
+                        <h1 class="h3 mb-2 text-gray-800">Daily report <small class="text-muted"><%= longDate %></small></h1>
+                        <form class="form-inline mb-2" method="get" action="/reports/daily">
+                            <a class="btn btn-sm btn-outline-secondary mr-1" href="/reports/daily?date=<%= previous %>" aria-label="Previous trading day"><i class="fas fa-chevron-left"></i></a>
+                            <label class="sr-only" for="report-date">Day</label>
+                            <input id="report-date" class="form-control form-control-sm mr-1" type="date" name="date" value="<%= date %>" max="<%= today %>" onchange="this.form.submit()">
+                            <% if (next) { %>
+                            <a class="btn btn-sm btn-outline-secondary mr-3" href="/reports/daily?date=<%= next %>" aria-label="Next trading day"><i class="fas fa-chevron-right"></i></a>
+                            <% } %>
+                            <a class="btn btn-sm btn-outline-secondary mr-1" href="/reports/daily.csv?date=<%= date %>">Trades as CSV</a>
+                            <button type="button" id="send-email" class="btn btn-sm btn-primary" <%= email.ready ? '' : 'disabled' %>>Email it now</button>
+                        </form>
+                    </div>
+
+                    <p id="email-status" class="small text-muted">
+                        <% if (!email.ready) { %>
+                        The daily email is off (<%= email.reason %>). Set it up in .env, as described in .env.example.
+                        <% } else if (email.sentAt) { %>
+                        Emailed <%= new Date(email.sentAt).toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' }) %> ET.
+                        <% } else { %>
+                        Not emailed yet. It goes out 35 minutes after the close on trading days.
+                        <% } %>
+                    </p>
+
+                    <div class="card shadow mb-4"><div class="card-body"><%- body %></div></div>
+
+                </div>
+            </div>
+            <%- include('../../partials/footer') %>
+        </div>
+    </div>
+    <%- include('../../partials/scroll-to-top') %>
+    <%- include('../../partials/bootstrap-js') %>
+    <script>
+        document.getElementById('send-email').addEventListener('click', async function() {
+            const status = document.getElementById('email-status');
+            this.disabled = true;
+            status.textContent = 'Sending...';
+            try {
+                const res = await fetch('/reports/daily/email', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ date: '<%= date %>' })
+                });
+                const r = await res.json();
+                status.textContent = r.sent ? 'Sent.' : 'Not sent: ' + (r.reason || r.error);
+            } catch (err) {
+                status.textContent = 'Not sent: ' + err.message;
+            }
+            this.disabled = false;
+        });
+    </script>
+</body>
+</html>

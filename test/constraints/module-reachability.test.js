@@ -173,6 +173,10 @@ const WIRED = [
   'scheduler/index',
   'scheduler/recurring-tasks',
   'scheduler/task-config', // loads config/scheduled-tasks.yaml
+  'reports/daily-email', // daily report by email
+  'reports/daily-report',
+  'reports/render',
+  'reports/smtp',
   'startup/account-readiness', // H1.10
   'startup/orchestrator',
   'startup/h4-wiring', // H4

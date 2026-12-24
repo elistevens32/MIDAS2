@@ -171,6 +171,13 @@ tasks:
     catch_up_policy: run_late
     enabled: true          # Eli 2026-12-23: posts to the Telegram Daily Summary topic
 
+  - id: daily_report
+    name: daily_report
+    description: Email the daily report (nothing is sent until the REPORT_* keys are in .env)
+    schedule: "close+35m"
+    catch_up_policy: run_late
+    enabled: true          # Eli 2026-12-24: wants the report by email every day
+
   # ─────────────────────────────────────────────────────────────────────────────
   # RECONCILIATION (4 tasks)
   # ─────────────────────────────────────────────────────────────────────────────
