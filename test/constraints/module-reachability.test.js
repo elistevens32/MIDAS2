@@ -73,6 +73,7 @@ const WIRED = [
   'core/event-loop-monitor', // H1.8
   'core/hookup', // H0.2: hookup.<phase> switches
   'core/logger',
+  'core/market-day', // New York market days
   'core/migration-check', // H0.5: startup schema check
   'core/process-health', // H1.8
   'core/resource-registry',
@@ -83,6 +84,7 @@ const WIRED = [
   'data/backfill', // H5.2
   'data/bar-events', // H5.1
   'data/bar-store',
+  'data/chart-history', // past bars for the dashboard charts
   'data/data-quality', // H5: data-quality hookup
   'data/gap-detector', // H5.2
   'data/retention', // H5.4
@@ -186,6 +188,7 @@ const WIRED = [
   'ui/health-aggregator',
   'ui/health-collector',
   'ui/sse',
+  'ui/strategy-overview', // live dashboard numbers
   // H3: exits and rules
   'rules/circuit-breaker',
   'rules/context',

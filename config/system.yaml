@@ -73,6 +73,8 @@ hookup:
   # H3: MIDAS-side tripwires (stop, target, elapsed time) armed on entry fills
   # and evaluated on every bar close; a firing tripwire submits an exit.
   h3_tripwires: true
+  # Dashboard charts ask IBKR for past bars (display only, read-only requests)
+  chart_history: true
   # H4: alerts and connection visibility. h4: false switches off every h4_* step.
   h4: true
   h4_notifications: true       # H4.1 outbox delivers to Telegram (log only without it)
