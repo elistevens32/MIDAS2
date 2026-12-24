@@ -4,7 +4,8 @@
  * Chart Data Routes - Phase 16.1/16.2
  *
  * Bars from the bar store plus markers from fills.
- * NO external API. NO data leaving the system.
+ * Past bars that MIDAS did not capture come from IBKR (data/chart-history).
+ * No other external API. No data leaving the system.
  *
  * Endpoints:
  * - GET /chart-data/bars/:symbol - Get candles for TradingView Lightweight Charts
@@ -15,8 +16,24 @@
 const express = require('express');
 const router = express.Router();
 const barStore = require('../src/data/bar-store');
+const chartHistory = require('../src/data/chart-history');
+const positionTracker = require('../src/positions/tracker');
 const db = require('../src/core/db');
 const clock = require('../src/core/clock');
+
+/**
+ * Time of a bar or marker on the chart: unix seconds, or the date for daily
+ * bars. With snap, a marker lands on the bar that contains it.
+ */
+function chartTime(ts, timeframe, { snap = false } = {}) {
+  if (timeframe === '1d') {
+    return snap
+      ? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(ts))
+      : new Date(ts).toISOString().slice(0, 10);
+  }
+  const at = snap && barStore.TIMEFRAMES[timeframe] ? barStore.getBarOpenTime(ts, timeframe) : ts;
+  return Math.floor(at / 1000);
+}
 
 /**
  * Get candle data for a symbol.
@@ -34,7 +51,7 @@ router.get('/bars/:symbol', (req, res) => {
     const { symbol } = req.params;
     const timeframe = req.query.timeframe || '5m';
     const count = Math.min(parseInt(req.query.count) || 200, 1000);
-    const asOf = parseInt(req.query.asOf) || clock.now();
+    const asOf = parseInt(req.query.asOf) || null;
 
     // Validate timeframe
     if (!barStore.TIMEFRAMES[timeframe]) {
@@ -44,28 +61,24 @@ router.get('/bars/:symbol', (req, res) => {
       });
     }
 
-    // Get bars from bar store
-    const bars = barStore.getClosedBarsAsOf({
-      symbol,
-      timeframe,
-      asOf,
-      count
-    });
+    // Stored bars, plus past bars from IBKR where MIDAS has none
+    const { bars, history } = chartHistory.getBars({ symbol, timeframe, asOf, count });
 
-    // Convert to TradingView format (prices from cents to dollars, time in unix seconds)
+    // Convert to TradingView format (prices from cents to dollars)
     const tvData = bars.map(bar => ({
-      time: Math.floor(bar.openTime / 1000), // Unix seconds
+      time: chartTime(bar.openTime, timeframe),
       open: bar.open / 100,   // Cents to dollars
       high: bar.high / 100,
       low: bar.low / 100,
       close: bar.close / 100,
       volume: bar.volume
-    })).reverse(); // Oldest first for TradingView
+    }));
 
     res.json({
       symbol,
       timeframe,
       count: tvData.length,
+      history,
       bars: tvData
     });
   } catch (err) {
@@ -94,88 +107,58 @@ router.get('/fills/:symbol', (req, res) => {
     const instanceId = req.query.instanceId || null;
 
     // Query fills from database
+    // fills.direction is the side of the execution, so take the action from
+    // the order: a SELL that closes a long is an exit of a long.
     let query = `
-      SELECT
-        f.id,
-        f.order_id,
-        f.instance_id,
-        f.symbol,
-        f.direction,
-        f.quantity,
-        f.fill_price_cents,
-        f.slippage_cents,
-        f.timestamp,
-        f.signal_reason,
-        f.is_entry,
-        o.stop_price_cents,
-        o.target_price_cents
+      SELECT f.id, f.instance_id, f.quantity, f.price_cents, f.slippage_cents,
+             COALESCE(f.timestamp, f.filled_at) AS at, f.signal_reason, f.is_entry,
+             f.realized_pnl_cents, o.action, o.bracket_role
       FROM fills f
-      LEFT JOIN orders o ON f.order_id = o.id
-      WHERE f.symbol = ?
-        AND f.timestamp >= ?
-        AND f.timestamp <= ?
+      JOIN orders o ON f.order_id = o.id
+      WHERE COALESCE(f.symbol, o.symbol) = ?
+        AND COALESCE(f.timestamp, f.filled_at) BETWEEN ? AND ?
+        AND COALESCE(f.busted_at, 0) = 0
     `;
     const params = [symbol, since, until];
 
     if (instanceId) {
-      query += ` AND f.instance_id = ?`;
+      query += ' AND COALESCE(f.instance_id, o.instance_id) = ?';
       params.push(instanceId);
     }
 
-    query += ` ORDER BY f.timestamp ASC`;
+    const fills = db.query(`${query} ORDER BY at ASC, f.id ASC`, params);
+    const usd = cents => (cents === null || cents === undefined ? null : cents / 100);
 
-    const fills = db.query(query, params);
-
-    // Convert to markers
     const markers = fills.map(fill => {
-      const isLong = fill.direction === 'long';
+      const buy = fill.action === 'BUY';
       const isEntry = fill.is_entry === 1;
-
-      // Direction-coded colors
-      let color, shape;
-      if (isEntry) {
-        color = isLong ? '#26a69a' : '#ef5350'; // Green for long entry, red for short entry
-        shape = isLong ? 'arrowUp' : 'arrowDown';
-      } else {
-        color = isLong ? '#80cbc4' : '#ef9a9a'; // Lighter for exits
-        shape = isLong ? 'arrowDown' : 'arrowUp'; // Opposite direction for exit
-      }
-
-      // Calculate slippage in dollars
-      const slippageDollars = fill.slippage_cents ? (fill.slippage_cents / 100).toFixed(2) : '0.00';
-
-      // Build tooltip
-      const tooltip = [
-        `Instance: ${fill.instance_id}`,
-        `${isEntry ? 'Entry' : 'Exit'} ${fill.direction}`,
-        `Price: $${(fill.fill_price_cents / 100).toFixed(2)}`,
-        `Size: ${fill.quantity}`,
-        `Slippage: $${slippageDollars}`,
-        fill.signal_reason ? `Reason: ${fill.signal_reason}` : null
-      ].filter(Boolean).join('\n');
+      const direction = buy === isEntry ? 'long' : 'short';
+      const how = fill.bracket_role === 'stop' ? ' (stop)' : fill.bracket_role === 'target' ? ' (target)' : '';
+      const pnl = fill.realized_pnl_cents;
 
       return {
-        time: Math.floor(fill.timestamp / 1000), // Unix seconds
-        position: isEntry
-          ? (isLong ? 'belowBar' : 'aboveBar')
-          : (isLong ? 'aboveBar' : 'belowBar'),
-        color,
-        shape,
-        text: isEntry ? (isLong ? 'L' : 'S') : 'X',
+        time: chartTime(fill.at, req.query.timeframe, { snap: true }),
+        position: buy ? 'belowBar' : 'aboveBar',
+        color: buy ? (isEntry ? '#26a69a' : '#80cbc4') : (isEntry ? '#ef5350' : '#ef9a9a'),
+        shape: buy ? 'arrowUp' : 'arrowDown',
+        text: isEntry ? (direction === 'long' ? 'L' : 'S') : 'X',
         size: 2,
-        // Extended data for tooltip
+        // Extended data for the tooltip
         id: fill.id,
         instanceId: fill.instance_id,
-        direction: fill.direction,
+        direction,
         quantity: fill.quantity,
-        fillPrice: fill.fill_price_cents / 100,
-        slippage: fill.slippage_cents ? fill.slippage_cents / 100 : 0,
+        fillPrice: usd(fill.price_cents),
+        slippage: usd(fill.slippage_cents),
         signalReason: fill.signal_reason,
         isEntry,
-        tooltip,
-        // Stop/target levels if available
-        stopPrice: fill.stop_price_cents ? fill.stop_price_cents / 100 : null,
-        targetPrice: fill.target_price_cents ? fill.target_price_cents / 100 : null
+        tooltip: [
+          `${buy ? 'BUY' : 'SELL'} ${fill.quantity} @ $${(fill.price_cents / 100).toFixed(2)}`,
+          `${isEntry ? 'Opens' : 'Closes'} ${direction}${how}`,
+          fill.instance_id,
+          pnl === null || pnl === undefined ? null : `Net P&L: ${pnl < 0 ? '-' : ''}$${(Math.abs(pnl) / 100).toFixed(2)}`,
+          fill.signal_reason ? `Reason: ${fill.signal_reason}` : null
+        ].filter(Boolean).join('\n')
       };
     });
 
@@ -201,34 +184,20 @@ router.get('/positions/:symbol', (req, res) => {
   try {
     const { symbol } = req.params;
 
-    // Query current positions
-    const positions = db.query(`
-      SELECT
-        p.instance_id,
-        p.symbol,
-        p.quantity,
-        p.avg_price_cents,
-        p.side,
-        o.stop_price_cents,
-        o.target_price_cents
-      FROM positions p
-      LEFT JOIN orders o ON p.instance_id = o.instance_id
-        AND o.symbol = p.symbol
-        AND o.status = 'active'
-        AND o.order_type IN ('stop', 'limit')
-      WHERE p.symbol = ?
-        AND p.quantity != 0
-    `, [symbol]);
-
-    // Group by instance and build overlays
-    const overlays = positions.map(pos => ({
-      instanceId: pos.instance_id,
-      quantity: pos.quantity,
-      avgPrice: pos.avg_price_cents / 100,
-      side: pos.side,
-      stopPrice: pos.stop_price_cents ? pos.stop_price_cents / 100 : null,
-      targetPrice: pos.target_price_cents ? pos.target_price_cents / 100 : null
-    }));
+    const orderManager = require('../src/orders/order-manager');
+    const usd = cents => (cents ? cents / 100 : null);
+    const overlays = positionTracker.getAllPositions().filter(p => p.symbol === symbol).map((pos) => {
+      const protective = orderManager.getWorkingOrders({ instanceId: pos.instanceId, conId: pos.conId, protective: true });
+      const leg = role => protective.find(o => o.bracket_role === role);
+      return {
+        instanceId: pos.instanceId,
+        quantity: pos.quantity,
+        avgPrice: usd(pos.avgEntryCents),
+        side: pos.quantity > 0 ? 'long' : 'short',
+        stopPrice: usd(leg('stop') && leg('stop').stop_price_cents),
+        targetPrice: usd(leg('target') && leg('target').limit_price_cents)
+      };
+    });
 
     res.json({
       symbol,
@@ -362,7 +331,7 @@ router.get('/vetoed/:symbol', (req, res) => {
       ].filter(Boolean).join('\n');
 
       return {
-        time: Math.floor(block.timestamp / 1000), // Unix seconds
+        time: chartTime(block.timestamp, req.query.timeframe, { snap: true }),
         position: isLong ? 'belowBar' : 'aboveBar',
         color: '#9e9e9e', // Gray for vetoed signals
         shape: 'circle',
@@ -406,9 +375,7 @@ router.get('/decision/:id', (req, res) => {
       const fill = db.queryOne(`
         SELECT
           f.*,
-          o.stop_price_cents,
-          o.target_price_cents,
-          o.signal_reason
+          o.stop_price_cents
         FROM fills f
         LEFT JOIN orders o ON f.order_id = o.id
         WHERE f.id = ?
@@ -433,10 +400,9 @@ router.get('/decision/:id', (req, res) => {
         type: 'fill',
         fill: {
           ...fill,
-          fillPrice: fill.fill_price_cents / 100,
+          fillPrice: fill.price_cents / 100,
           slippage: fill.slippage_cents ? fill.slippage_cents / 100 : 0,
-          stopPrice: fill.stop_price_cents ? fill.stop_price_cents / 100 : null,
-          targetPrice: fill.target_price_cents ? fill.target_price_cents / 100 : null
+          stopPrice: fill.stop_price_cents ? fill.stop_price_cents / 100 : null
         },
         decision
       });

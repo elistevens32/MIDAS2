@@ -16,11 +16,24 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../src/core/db');
+const clock = require('../src/core/clock');
+const marketDay = require('../src/core/market-day');
 const accountRegistry = require('../src/core/account-registry');
 const adapterRegistry = require('../src/broker/adapter-registry');
 const attribution = require('../src/logging/attribution');
 const decisionQuery = require('../src/logging/query');
 const hookup = require('../src/core/hookup');
+const strategyOverview = require('../src/ui/strategy-overview');
+
+/**
+ * The account a dashboard shows: the enabled one. Disabled rows of the same
+ * type stay in the database for history (e.g. a replaced paper account), and
+ * taking the first row showed one of those, with no strategies.
+ */
+function dashboardAccount(accountType) {
+  const accounts = accountRegistry.getAccountsByType(accountType);
+  return accounts.find(a => a.enabled) || accounts[0] || null;
+}
 
 /**
  * Get strategy instances for an account type.
@@ -29,10 +42,9 @@ const hookup = require('../src/core/hookup');
  * @returns {Object} Instances and account info
  */
 function getInstancesForAccountType(accountType) {
-  // Get accounts of this type
-  const accounts = accountRegistry.getAccountsByType(accountType);
+  const account = dashboardAccount(accountType);
 
-  if (accounts.length === 0) {
+  if (!account) {
     return {
       configured: false,
       account: null,
@@ -40,8 +52,6 @@ function getInstancesForAccountType(accountType) {
       message: `No ${accountType} account configured`
     };
   }
-
-  const account = accounts[0];
 
   // Check if adapter is available (for live, checks IBKR_LIVE_ENABLED)
   let adapterAvailable = true;
@@ -171,6 +181,35 @@ router.get('/api/live/instances', (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+/**
+ * GET /strategies/api/:accountType/overview - live numbers for every instance
+ * GET /strategies/api/:accountType/trades?instanceId=&since=&until=&limit=
+ *   closed round trips across instances, newest first
+ * Before the /:instanceId route, which would take these as instance ids.
+ */
+function withAccount(handler) {
+  return (req, res) => {
+    try {
+      if (!['paper', 'live'].includes(req.params.accountType)) return res.status(400).json({ error: 'Invalid account type' });
+      const account = dashboardAccount(req.params.accountType);
+      if (!account) return res.status(404).json({ error: `No ${req.params.accountType} account configured` });
+      res.json(handler(account, req.query));
+    } catch (err) {
+      console.error('[Strategies] Dashboard data error:', err);
+      res.status(500).json({ error: err.message });
+    }
+  };
+}
+
+router.get('/api/:accountType/overview', withAccount(account => strategyOverview.getOverview(account)));
+
+router.get('/api/:accountType/trades', withAccount((account, q) => strategyOverview.listTrades(account, {
+  instanceId: q.instanceId || undefined,
+  since: intParam(q.since),
+  until: intParam(q.until),
+  limit: Math.min(intParam(q.limit) || 100, 1000)
+})));
 
 /**
  * GET /strategies/api/:accountType/:instanceId - Single instance details
@@ -575,16 +614,15 @@ router.get('/api/:accountType/:instanceId/stats', (req, res) => {
     try {
       position = db.queryOne(`
         SELECT * FROM positions
-        WHERE instance_id = ?
+        WHERE instance_id = ? AND quantity != 0
+        ORDER BY opened_at DESC LIMIT 1
       `, [instanceId]);
     } catch (e) {
       // positions table may not exist
     }
 
     // Get today's stats
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    const todayMs = todayStart.getTime();
+    const todayMs = marketDay.startOfDay(clock.now());
 
     let todayStats = { trades: 0, pnl: 0, wins: 0, losses: 0 };
     let allTimeStats = { trades: 0, wins: 0, losses: 0, winRate: 0 };
@@ -644,8 +682,8 @@ router.get('/api/:accountType/:instanceId/stats', (req, res) => {
       instanceId,
       position: position ? {
         quantity: position.quantity,
-        avgPrice: position.avg_price_cents ? position.avg_price_cents / 100 : null,
-        side: position.side
+        avgPrice: position.avg_entry_cents ? position.avg_entry_cents / 100 : null,
+        side: position.quantity > 0 ? 'long' : 'short'
       } : null,
       today: todayStats,
       allTime: allTimeStats,

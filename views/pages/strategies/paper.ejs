@@ -144,6 +144,46 @@
             justify-content: center;
             z-index: 50;
         }
+        /* Summary strip and trade list */
+        .dash-summary {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem 2rem;
+        }
+        .dash-stat {
+            display: flex;
+            flex-direction: column;
+        }
+        .dash-stat-label {
+            font-size: 0.7rem;
+            color: #6c757d;
+        }
+        .dash-stat-value {
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+        }
+        .positive { color: #1e7e34; }
+        .negative { color: #c82333; }
+        .trade-list {
+            max-height: 420px;
+            overflow-y: auto;
+        }
+        .trade-list table {
+            font-size: 0.8rem;
+            font-variant-numeric: tabular-nums;
+        }
+        .trade-list th {
+            position: sticky;
+            top: 0;
+            background: #f8f9fc;
+            white-space: nowrap;
+        }
+        .history-note {
+            position: absolute;
+            bottom: 2.5rem;
+            left: 10px;
+            z-index: 60;
+        }
         /* Marker tooltip */
         .marker-tooltip {
             position: absolute;
@@ -274,6 +314,14 @@
                         </div>
                     </div>
                     <% } else { %>
+                    <!-- Live summary (public/js/paper-dashboard.js) -->
+                    <div class="card shadow mb-3">
+                        <div class="card-body py-2">
+                            <div id="dash-summary" class="dash-summary"><span class="text-muted small">Loading live numbers...</span></div>
+                        </div>
+                    </div>
+                    <div id="dash-causes" class="alert alert-warning py-2 small" style="display: none;"></div>
+
                     <!-- Main Content Row -->
                     <div class="row">
                         <!-- Strategy Sidebar -->
@@ -417,6 +465,14 @@
                                                 <span class="panel-label">Win Rate</span>
                                                 <span id="panel-winrate" class="panel-value">--</span>
                                             </div>
+                                            <div class="panel-row">
+                                                <span class="panel-label">All-time P&L</span>
+                                                <span id="panel-all-pnl" class="panel-value">--</span>
+                                            </div>
+                                            <div class="panel-row">
+                                                <span class="panel-label">Max drawdown</span>
+                                                <span id="panel-drawdown" class="panel-value">--</span>
+                                            </div>
                                         </div>
 
                                         <div class="panel-section">
@@ -442,6 +498,9 @@
                                         </div>
                                     </div>
 
+                                    <!-- State of the past-bars load -->
+                                    <div id="history-note" class="history-note badge badge-light border" style="display: none;"></div>
+
                                     <!-- Marker Tooltip -->
                                     <div id="marker-tooltip" class="marker-tooltip" style="display: none;"></div>
 
@@ -452,7 +511,7 @@
                                             <h5>No Bar Data Available</h5>
                                             <p class="mb-0">
                                                 No market data for <strong id="no-data-symbol"></strong>.<br>
-                                                Data will appear once the market opens.
+                                                <span id="no-data-reason"></span>
                                             </p>
                                         </div>
                                     </div>
@@ -461,6 +520,41 @@
                             </div>
                         </div>
                     </div>
+
+                    <!-- Trade list -->
+                    <% if (instances.length > 0) { %>
+                    <div class="card shadow mb-4">
+                        <div class="card-header py-3 d-flex justify-content-between align-items-center flex-wrap">
+                            <h6 class="m-0 font-weight-bold text-primary">
+                                <i class="fas fa-receipt mr-2"></i>Closed trades
+                                <span id="trade-list-summary" class="text-muted small font-weight-normal ml-2"></span>
+                            </h6>
+                            <div class="btn-group btn-group-sm" role="group" id="trade-scope" aria-label="Trades to show">
+                                <button type="button" class="btn btn-outline-secondary active" data-scope="one">This strategy</button>
+                                <button type="button" class="btn btn-outline-secondary" data-scope="all">All strategies</button>
+                            </div>
+                        </div>
+                        <div class="card-body p-0 trade-list table-responsive">
+                            <table class="table table-sm table-hover mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Closed (ET)</th>
+                                        <th id="trade-list-strategy-head" style="display: none;">Strategy</th>
+                                        <th>Symbol</th>
+                                        <th>Side</th>
+                                        <th class="text-right">Shares</th>
+                                        <th class="text-right">Entry</th>
+                                        <th class="text-right">Exit</th>
+                                        <th class="text-right">Commission</th>
+                                        <th class="text-right">Net P&amp;L</th>
+                                        <th class="text-right">Held</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="trade-list-body"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <% } %>
                     <% } %>
 
                 </div>
@@ -480,10 +574,11 @@
     <%- include('../../partials/scroll-to-top') %>
     <%- include('../../partials/bootstrap-js') %>
     <script src="/js/strategy-chart.js"></script>
+    <script src="/js/paper-dashboard.js"></script>
 
     <script>
         // Strategy instances data
-        const instances = <%- JSON.stringify(instances) %>;
+        const instances = <%- JSON.stringify(instances).replace(/</g, '\\u003c') %>;
         const accountType = 'paper';
 
         // Current state
@@ -491,10 +586,21 @@
         let currentSymbol = currentInstance && currentInstance.symbols ? currentInstance.symbols[0] : null;
         let currentTimeframe = '5m';
         let chart = null;
+        let dashboard = null;
 
         // Initialize chart if we have instances
         if (instances.length > 0 && document.getElementById('chart-container')) {
             initChart();
+        }
+
+        // Live numbers, trade list and chart refresh
+        if (instances.length > 0) {
+            dashboard = new StrategyDashboard({
+                accountType,
+                getInstance: () => currentInstance,
+                getChart: () => chart
+            });
+            dashboard.start();
         }
 
         // Mobile sidebar toggle
@@ -519,6 +625,9 @@
                 timeframe: currentTimeframe,
                 barCount: 300
             });
+
+            // Every load and refresh reports how the past bars came along
+            document.getElementById('chart-container').addEventListener('strategyChart:symbolLoaded', showChartState);
 
             // Load initial symbol
             if (currentInstance && currentInstance.symbols && currentInstance.symbols.length > 0) {
@@ -557,10 +666,7 @@
 
                 // Update panel
                 updatePanel(instance);
-
-                // Hide no-data message
-                document.getElementById('no-data-message').style.display = 'none';
-                document.getElementById('chart-container').style.display = 'block';
+                showChartState();
 
             } catch (err) {
                 console.error('Failed to load chart:', err);
@@ -573,14 +679,40 @@
             showLoading(false);
         }
 
+        const HISTORY_TEXT = {
+            loading: 'Asking IBKR for past bars. They appear here when they arrive.',
+            unknown_symbol: 'MIDAS has no IBKR contract for this symbol yet.',
+            off: 'Loading past bars is switched off (hookup.chart_history).'
+        };
+
+        /**
+         * Show the chart or the reason it is empty.
+         */
+        function showChartState() {
+            if (!chart) return;
+            const h = chart.history || {};
+            const failed = h.status === 'failed' ? 'IBKR did not send past bars: ' + h.error : '';
+            const text = failed || HISTORY_TEXT[h.status] || 'Bars appear once the market opens.';
+            const empty = !chart.barCount;
+            document.getElementById('no-data-symbol').textContent = currentSymbol;
+            document.getElementById('no-data-reason').textContent = text;
+            document.getElementById('no-data-message').style.display = empty ? 'flex' : 'none';
+            const box = document.getElementById('chart-container');
+            const appears = !empty && box.style.display === 'none';
+            box.style.display = empty ? 'none' : 'block';
+            // Drawn while hidden, so it had no width to fit into
+            if (appears) requestAnimationFrame(() => chart.chart.timeScale().fitContent());
+            const note = document.getElementById('history-note');
+            note.textContent = h.status === 'loading' ? 'Loading past bars...' : failed;
+            note.style.display = !empty && note.textContent ? 'block' : 'none';
+        }
+
         /**
          * Show empty state when instance has no symbols.
          */
         function showNoSymbolsState(instance) {
             document.getElementById('no-data-symbol').textContent = 'this strategy';
-            document.getElementById('no-data-message').querySelector('p').innerHTML =
-                'No symbols configured for <strong>' + instance.strategy_name + '</strong>.<br>' +
-                'Add symbols to the strategy configuration.';
+            document.getElementById('no-data-reason').textContent = 'Add symbols to the strategy configuration.';
             document.getElementById('no-data-message').style.display = 'flex';
             document.getElementById('chart-container').style.display = 'none';
         }
@@ -662,39 +794,8 @@
                 }
             }
 
-            // Fetch instance stats
-            try {
-                const response = await fetch(`/strategies/api/${accountType}/${instance.id}/stats`);
-                if (response.ok) {
-                    const stats = await response.json();
-
-                    // Update position
-                    if (stats.position) {
-                        const posSign = stats.position.quantity > 0 ? '+' : '';
-                        document.getElementById('panel-position').textContent = posSign + stats.position.quantity;
-                        document.getElementById('panel-position').className = 'panel-value ' +
-                            (stats.position.quantity > 0 ? 'positive' : stats.position.quantity < 0 ? 'negative' : '');
-
-                        if (stats.position.avgPrice) {
-                            document.getElementById('panel-entry').textContent = '$' + stats.position.avgPrice.toFixed(2);
-                        }
-                    } else {
-                        document.getElementById('panel-position').textContent = 'Flat';
-                        document.getElementById('panel-position').className = 'panel-value';
-                        document.getElementById('panel-entry').textContent = '--';
-                    }
-
-                    // Update today stats
-                    document.getElementById('panel-trades').textContent = stats.today.trades || '0';
-
-                    // Update all-time stats
-                    if (stats.allTime.winRate) {
-                        document.getElementById('panel-winrate').textContent = (stats.allTime.winRate * 100).toFixed(0) + '%';
-                    }
-                }
-            } catch (err) {
-                console.warn('Could not fetch instance stats:', err.message);
-            }
+            // Position, P&L and trade numbers: public/js/paper-dashboard.js
+            if (dashboard) dashboard.renderPanel();
         }
 
         /**
@@ -790,6 +891,7 @@
 
                     // Load chart for this instance
                     loadInstanceChart(instance);
+                    if (dashboard) dashboard.instanceChanged();
 
                     // On mobile, collapse sidebar after selection
                     if (window.innerWidth < 768) {
@@ -823,6 +925,7 @@
                     showLoading(true);
                     await chart.setTimeframe(currentTimeframe);
                     showLoading(false);
+                    showChartState();
                 }
             });
         });
