@@ -19,7 +19,7 @@ const migrations = require('../../src/core/migrations');
 const dataQuality = require('../../src/data/data-quality');
 const data = require('../../src/scheduler/handlers/data');
 
-const ACCOUNT = 'DUR448597';
+const { SEEDED_ACCOUNT: ACCOUNT } = require('../helpers/seeded-account');
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 11, 27, 7, 0); // Sunday 07:00 UTC, the task's slot
 

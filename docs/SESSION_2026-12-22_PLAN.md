@@ -10,13 +10,13 @@ Decisions recorded 2026-12-21 with Eli.
 ## Current state (end of 2026-12-21)
 
 - `main` = combined work (overnight branch, plan docs, login guard, account change).
-- Paper account **DUR448597** (replaced DUT059793), Gateway 10.50 on port 4002.
+- Paper account **DUR000001** (replaced DUT000001), Gateway 10.50 on port 4002.
 - MIDAS connects as client 1, health green. `.env`: `MIDAS_NO_TRADE=false`
   (paper orders allowed), `IBKR_LIVE_ENABLED=false`, live account disabled.
 - Database migrated through 335; backup at `data/midas.db.bak-2026-12-21-pre-335`.
 - IBC points at Gateway 10.50 (`~/Documents/ibc-install/resources/gatewaystartmacos.sh`).
 - `~/ibc/config-paper.ini` credentials verified 2026-12-21 20:47: IBC logged in
-  on the first attempt, `verify-gateway.js` returned DUR448597. Guard lockout
+  on the first attempt, `verify-gateway.js` returned DUR000001. Guard lockout
   cleared. Gateway now runs under IBC (auto restart time set by IBC).
 - Market data sharing to the paper user was turned on by Eli (untested).
 
@@ -80,7 +80,7 @@ Decisions recorded 2026-12-21 with Eli.
   clearly (log + dashboard) instead of retrying.
 - Never more than one failed login: the guard's lockout stays the rule.
 - Prerequisite: Eli's task 2, then `deploy/gateway-login-guard.sh clear`, then a
-  guarded launch + `node scripts/verify-gateway.js --port 4002` (expect DUR448597).
+  guarded launch + `node scripts/verify-gateway.js --port 4002` (expect DUR000001).
 
 ### 4. MVP trades, step by step (Decision Q6: option a)
 1. `node scripts/place-test-bracket.js --price <SPY>` (dry run), then `--send`:

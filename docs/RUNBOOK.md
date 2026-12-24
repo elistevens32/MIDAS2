@@ -1162,7 +1162,8 @@ Permanent diagnostic and operational scripts in `scripts/`.
 | Script | Purpose | Usage |
 |--------|---------|-------|
 | `run-migrations.js` | Run database migrations | `node scripts/run-migrations.js [--status\|--up\|--down]` |
-| `seed-accounts.js` | Sync accounts from YAML to database | `node scripts/seed-accounts.js` |
+| `seed-accounts.js` | Sync accounts to the database; the numbers come from `IBKR_PAPER_ACCOUNT_ID` and `IBKR_LIVE_ACCOUNT_ID` in `.env` | `node scripts/seed-accounts.js` |
+| `set-ui-password.js` | Create a dashboard login or change its password (kept in `config/ui-users.json`, not in git) | `node scripts/set-ui-password.js <username>` |
 
 ### Gateway & Connection Diagnostics
 

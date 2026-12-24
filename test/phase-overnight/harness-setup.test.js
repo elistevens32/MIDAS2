@@ -18,7 +18,7 @@ const harnessCli = require('../../src/control/harness-cli');
 
 const INSTANCE = 'harness-SPY';
 // Migration 337 puts harness-SPY on the paper account from migration 335.
-const SEEDED_ACCOUNT = 'DUR448597';
+const { SEEDED_ACCOUNT } = require('../helpers/seeded-account');
 
 function freshDb() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'midas-hsetup-'));

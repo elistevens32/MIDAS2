@@ -18,7 +18,7 @@ const { dispatcher, EventType } = require('../../src/broker/event-dispatcher');
 const breakClassifier = require('../../src/safety/break-classifier');
 const recon = require('../../src/safety/startup-reconciliation');
 
-const ACCOUNT = 'DUR448597'; // seeded by migration 335
+const { SEEDED_ACCOUNT: ACCOUNT } = require('../helpers/seeded-account');
 const SPY = 756733;
 
 function fakeIb({ positions = [], orders = [], silent = false } = {}) {

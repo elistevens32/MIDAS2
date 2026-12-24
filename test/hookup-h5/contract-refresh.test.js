@@ -25,7 +25,7 @@ const contractRef = require('../../src/core/contract-ref');
 const dataQuality = require('../../src/data/data-quality');
 const data = require('../../src/scheduler/handlers/data');
 
-const ACCOUNT = 'DUR448597';
+const { SEEDED_ACCOUNT: ACCOUNT } = require('../helpers/seeded-account');
 const SPY = 756733;
 const NOW = Date.UTC(2026, 11, 22, 11, 0); // Tue 06:00 New York, the task's slot
 

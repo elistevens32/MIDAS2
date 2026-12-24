@@ -7,34 +7,53 @@
  * Also reassigns strategy_instances from MIGRATION_PLACEHOLDER
  * to the appropriate paper account.
  *
+ * Account numbers come from .env (IBKR_PAPER_ACCOUNT_ID, IBKR_LIVE_ACCOUNT_ID).
+ *
  * Usage: node scripts/seed-accounts.js
  */
+
+require('dotenv').config();
 
 const fs = require('fs');
 const path = require('path');
 const yaml = require('js-yaml');
 
-// Initialize database
 const db = require('../src/core/db');
-const dbPath = process.env.MIDAS_DB_PATH || './data/midas.db';
-db.initDb({ path: dbPath, walMode: true });
 
 const { maskAccountId: maskId } = require('../src/broker/paper-guard');
 
 const CONFIG_PATH = path.join(__dirname, '../config/accounts.yaml');
 
-function loadAccountsYaml() {
-  const content = fs.readFileSync(CONFIG_PATH, 'utf8');
-  const config = yaml.load(content);
-  return config.accounts || [];
+/** accounts.yaml with ${VAR:-default} filled in from the environment. */
+function loadAccountsYaml(env = process.env) {
+  const content = fs.readFileSync(CONFIG_PATH, 'utf8')
+    .replace(/\$\{(\w+)(?::-([^}]*))?\}/g, (_, name, fallback) => env[name] || fallback || '');
+  const accounts = (yaml.load(content).accounts || []).map(a => ({ ...a, id: a.id ? String(a.id).trim() : null }));
+  for (const a of accounts.filter(x => x.id)) {
+    // IBKR paper numbers start with D, live ones do not
+    if (a.type !== 'test' && a.id.startsWith('D') !== (a.type === 'paper')) {
+      throw new Error(`The ${a.type} account number in .env looks like the wrong kind (${maskId(a.id)}). Nothing was changed.`);
+    }
+  }
+  return accounts;
 }
 
 function seedAccounts() {
   console.log('\n=== Seeding Accounts ===\n');
 
   const accounts = loadAccountsYaml();
+  if (!accounts.some(a => a.type === 'paper' && a.id)) {
+    throw new Error('IBKR_PAPER_ACCOUNT_ID is not set in .env. Nothing was changed.');
+  }
 
   for (const account of accounts) {
+    if (!account.id) {
+      // Number not given: nothing to create, but "disabled" still holds for
+      // whatever account of this type the database already has.
+      if (!account.enabled) db.run('UPDATE accounts SET enabled = 0 WHERE type = ?', [account.type]);
+      console.log(`  No ${account.type} account number in .env, skipped`);
+      continue;
+    }
     // Check if account already exists
     const existing = db.query('SELECT id FROM accounts WHERE id = ?', [account.id]);
 
@@ -137,9 +156,17 @@ function showStatus() {
   console.log('');
 }
 
-// Run
-seedAccounts();
-reassignStrategies();
-showStatus();
+if (require.main === module) {
+  db.initDb({ path: process.env.MIDAS_DB_PATH || './data/midas.db', walMode: true });
+  try {
+    seedAccounts();
+  } catch (err) {
+    console.error(`  ${err.message}`);
+    process.exit(1);
+  }
+  reassignStrategies();
+  showStatus();
+  console.log('Done.');
+}
 
-console.log('Done.');
+module.exports = { loadAccountsYaml };

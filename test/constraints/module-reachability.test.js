@@ -186,6 +186,7 @@ const WIRED = [
   'ui/health-aggregator',
   'ui/health-collector',
   'ui/sse',
+  'ui/users',
   // H3: exits and rules
   'rules/circuit-breaker',
   'rules/context',
