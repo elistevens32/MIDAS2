@@ -1,0 +1,7 @@
+# Defaults for every strategy instance.
+#
+# virtual_capital: dollars each strategy is measured on (Eli, 2026-12-23).
+# Used for returns, Sharpe and drawdown percentages in the reports. It does not
+# size orders yet; sizing comes with the first real strategy
+# (to-do-plans/MULTI_STRATEGY_PLAN.md, section 4.3).
+virtual_capital: 25000

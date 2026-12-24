@@ -73,6 +73,7 @@ const WIRED = [
   'core/event-loop-monitor', // H1.8
   'core/hookup', // H0.2: hookup.<phase> switches
   'core/logger',
+  'core/market-day', // New York market days
   'core/migration-check', // H0.5: startup schema check
   'core/process-health', // H1.8
   'core/resource-registry',
@@ -168,6 +169,10 @@ const WIRED = [
   'scheduler/index',
   'scheduler/recurring-tasks',
   'scheduler/task-config', // loads config/scheduled-tasks.yaml
+  'reports/daily-email', // daily report by email
+  'reports/daily-report',
+  'reports/render',
+  'reports/smtp',
   'startup/account-readiness', // H1.10
   'startup/orchestrator',
   'startup/h4-wiring', // H4

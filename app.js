@@ -45,6 +45,7 @@ const controlRoutes = require('./routes/controls');
 const strategiesRoutes = require('./routes/strategies');
 const alertsRoutes = require('./routes/alerts');
 const controlStrategyRoutes = require('./routes/control-strategy');
+const reportsRoutes = require('./routes/reports');
 
 // Health data collection
 const healthCollector = require('./src/ui/health-collector');
@@ -169,6 +170,9 @@ app.use('/alerts', ensureAuthenticated, alertsRoutes);
 
 // Control Strategy Diagnostic routes (authenticated)
 app.use('/control-strategy', ensureAuthenticated, controlStrategyRoutes);
+
+// Reports (authenticated)
+app.use('/reports', ensureAuthenticated, reportsRoutes);
 
 // Charts page (authenticated)
 app.get('/charts', ensureAuthenticated, (req, res) => {

@@ -89,6 +89,23 @@ async function dailySummary(context) {
 }
 
 /**
+ * Daily report (src/reports) for the last closed trading day, by email.
+ *
+ * The email goes out in the background: a slow mail server must not hold up
+ * the scheduler tick. sendDaily never rejects and alerts if it gives up. The
+ * report page builds the same report from the database at any time.
+ */
+async function dailyReport(context) {
+  const report = require('../../reports/daily-report');
+  const email = require('../../reports/daily-email');
+  const date = report.lastClosedDay(context.timestamp ?? clock.now());
+  email.sendDaily(date).then((r) => {
+    console.log(r.sent ? `[REPORT] Daily report for ${date} emailed` : `[REPORT] Daily report for ${date} not emailed (${r.reason})`);
+  }).catch(err => console.error(`[REPORT] Daily report failed: ${err.message}`));
+  return { date };
+}
+
+/**
  * Weekly Report - generate and send weekly trading report.
  *
  * Runs Friday after market close to summarize the week.
@@ -277,6 +294,7 @@ async function decisionLogRollup(context) {
 
 module.exports = {
   dailySummary,
+  dailyReport,
   weeklyReport,
   autonomyMetrics,
   decisionLogRollup
