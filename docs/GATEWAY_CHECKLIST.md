@@ -70,8 +70,8 @@ node scripts/run-harness-integration.js assign-account
   enabled, stop: check `config/accounts.yaml`.
 - `assign-account` prints `test-harness-SPY-paper -> DU*****..`.
 - In the instance list `seed-accounts` prints, `test-harness-SPY-paper`
-  should be the only enabled instance. MIDAS evaluates only the first
-  enabled instance per process for now. Disable any others in the UI or with
+  should be the only enabled instance. MIDAS evaluates every enabled
+  instance, so for this check disable any others in the UI or with
   `sqlite3 data/midas.db "UPDATE strategy_instances SET enabled = 0 WHERE id != 'test-harness-SPY-paper';"`
 
 ## 3. Start IB Gateway (paper) and check the connection — MODULE_HOOKUP 5.7 part 1

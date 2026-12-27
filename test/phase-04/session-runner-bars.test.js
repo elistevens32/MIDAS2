@@ -92,7 +92,7 @@ describe('Phase 4: Session Runner Bar Reception', () => {
 
   describe('Runner Initialization', () => {
     it('creates runner with pipeline: null', () => {
-      assert.strictEqual(runner.pipeline, null);
+      assert.deepStrictEqual(runner.pipelines, []);
       assert.strictEqual(runner.orderManager, null);
     });
 
@@ -399,7 +399,7 @@ describe('Phase 4: Session Runner Registry', () => {
     });
 
     const runner = sessionRunnerRegistry.getRunner('TEST001');
-    assert.strictEqual(runner.pipeline, null);
+    assert.deepStrictEqual(runner.pipelines, []);
     assert.strictEqual(runner.orderManager, null);
   });
 });

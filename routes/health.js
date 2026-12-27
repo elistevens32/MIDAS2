@@ -229,7 +229,7 @@ router.post('/ibkr/test', (req, res) => {
     healthCollector.updateIbkrState({
       connected: connected === true,
       latencyMs: connected ? 15 : 0,
-      account: account || (connected ? 'DUR448597' : 'Disconnected'),
+      account: account || (connected ? 'Connected' : 'Disconnected'),
       marketDataType: connected ? 'LIVE' : 'N/A',
       farms: connected ? ['usfarm'] : [],
       clockDrift: 0,
@@ -239,7 +239,7 @@ router.post('/ibkr/test', (req, res) => {
 
     res.json({
       success: true,
-      state: { connected, account: account || (connected ? 'DUR448597' : 'Disconnected') }
+      state: { connected, account: account || (connected ? 'Connected' : 'Disconnected') }
     });
   } catch (err) {
     res.status(500).json({ error: err.message });

@@ -171,6 +171,7 @@ class StrategyChart {
     this.accountType = options.accountType || 'paper';
 
     const timeframe = options.timeframe || this.options.timeframe;
+    this.options.timeframe = timeframe;
     const count = options.count || this.options.barCount;
 
     try {
@@ -184,23 +185,10 @@ class StrategyChart {
       }
 
       const barsData = await barsResponse.json();
+      this._setBars(barsData);
 
-      // Set candlestick data
-      this.candleSeries.setData(barsData.bars);
-
-      // Set volume data with colors
-      const volumeData = barsData.bars.map((bar, i, arr) => {
-        const prevClose = i > 0 ? arr[i - 1].close : bar.open;
-        return {
-          time: bar.time,
-          value: bar.volume,
-          color: bar.close >= prevClose ? 'rgba(38, 166, 154, 0.5)' : 'rgba(239, 83, 80, 0.5)',
-        };
-      });
-      this.volumeSeries.setData(volumeData);
-
-      // Fit content
-      this.chart.timeScale().fitContent();
+      // Fit content on a new symbol or timeframe; a refresh keeps the zoom
+      if (!options.keepView) this.chart.timeScale().fitContent();
 
       // Load fills/markers if instanceId provided
       if (this.instanceId) {
@@ -221,15 +209,56 @@ class StrategyChart {
   }
 
   /**
+   * Draw bars and keep the state of the history load (chart-data `history`).
+   */
+  _setBars(barsData) {
+    this.history = barsData.history || null;
+    this.barCount = barsData.bars.length;
+    this.candleSeries.setData(barsData.bars);
+    this.volumeSeries.setData(barsData.bars.map((bar, i, arr) => {
+      const prevClose = i > 0 ? arr[i - 1].close : bar.open;
+      return {
+        time: bar.time,
+        value: bar.volume,
+        color: bar.close >= prevClose ? 'rgba(38, 166, 154, 0.5)' : 'rgba(239, 83, 80, 0.5)',
+      };
+    }));
+  }
+
+  /**
+   * Reload bars, markers and lines for the symbol on screen, keeping the zoom.
+   */
+  async refresh() {
+    if (!this.symbol || this._refreshing) return;
+    this._refreshing = true;
+    try {
+      const wasEmpty = !this.barCount;
+      await this.loadSymbol(this.symbol, {
+        instanceId: this.instanceId,
+        accountType: this.accountType,
+        timeframe: this.options.timeframe,
+        keepView: !wasEmpty
+      });
+    } finally {
+      this._refreshing = false;
+    }
+  }
+
+  /** Stop and target of an instance's open position on this chart, or null. */
+  levelsFor(instanceId) {
+    return (this.positions || []).find(p => p.instanceId === instanceId) || null;
+  }
+
+  /**
    * Load fill markers for the chart.
    */
   async loadMarkers(symbol, instanceId = null) {
     try {
       // Load fills
-      let fillUrl = `/chart-data/fills/${encodeURIComponent(symbol)}`;
-      if (instanceId) {
-        fillUrl += `?instanceId=${encodeURIComponent(instanceId)}`;
-      }
+      // Markers as far back as the chart usually reaches, on the bars of this timeframe
+      const query = new URLSearchParams({ timeframe: this.options.timeframe, since: Date.now() - 45 * 86400000 });
+      if (instanceId) query.set('instanceId', instanceId);
+      const fillUrl = `/chart-data/fills/${encodeURIComponent(symbol)}?${query}`;
 
       const fillResponse = await fetch(fillUrl);
       let fillMarkers = [];
@@ -247,10 +276,7 @@ class StrategyChart {
       }
 
       // Load vetoed signals
-      let vetoedUrl = `/chart-data/vetoed/${encodeURIComponent(symbol)}`;
-      if (instanceId) {
-        vetoedUrl += `?instanceId=${encodeURIComponent(instanceId)}`;
-      }
+      const vetoedUrl = `/chart-data/vetoed/${encodeURIComponent(symbol)}?${query}`;
 
       let vetoedMarkers = [];
       try {
@@ -273,7 +299,7 @@ class StrategyChart {
       }
 
       // Combine and sort markers
-      this.markerData = [...fillMarkers, ...vetoedMarkers].sort((a, b) => a.time - b.time);
+      this.markerData = [...fillMarkers, ...vetoedMarkers].sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
 
       this.candleSeries.setMarkers(this.markerData);
 
@@ -291,6 +317,7 @@ class StrategyChart {
       if (!response.ok) return;
 
       const data = await response.json();
+      this.positions = data.positions;
 
       // Clear existing price lines
       this.pricelines.forEach(line => {
@@ -369,7 +396,16 @@ class StrategyChart {
    * Get marker data at a specific time (for tooltips).
    */
   getMarkerAt(time) {
-    return this.markerData.find(m => m.time === time);
+    // Daily bars: the library hands the date back as { year, month, day }
+    const at = time && typeof time === 'object'
+      ? `${time.year}-${String(time.month).padStart(2, '0')}-${String(time.day).padStart(2, '0')}`
+      : time;
+    const here = this.markerData.filter(m => m.time === at);
+    if (here.length < 2) return here[0];
+    // Several fills on one bar: one tooltip with all of them
+    const shown = here.slice(0, 6).map(m => m._data.tooltip);
+    if (here.length > 6) shown.push(`and ${here.length - 6} more`);
+    return { ...here[0], _data: { ...here[0]._data, tooltip: shown.join('\n\n') } };
   }
 
   /**

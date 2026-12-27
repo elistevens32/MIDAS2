@@ -23,7 +23,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const ACCOUNT = 'DUR448597'; // seeded by migration 335
+const { SEEDED_ACCOUNT: ACCOUNT } = require('../helpers/seeded-account');
 const SPY = 756733;
 
 // ── Fake IBApi ─────────────────────────────────────────────────────────────

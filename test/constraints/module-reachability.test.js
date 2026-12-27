@@ -73,16 +73,20 @@ const WIRED = [
   'core/event-loop-monitor', // H1.8
   'core/hookup', // H0.2: hookup.<phase> switches
   'core/logger',
+  'core/market-day', // New York market days
   'core/migration-check', // H0.5: startup schema check
   'core/process-health', // H1.8
   'core/resource-registry',
+  'core/power-monitor', // battery alerts
   'core/state-store',
+  'core/wake-monitor', // sleep and freeze alerts
   'core/system-kv', // H0.6: system_state key/value helper
   'data/adjustment-detector', // H5.3
   'data/aggregator',
   'data/backfill', // H5.2
   'data/bar-events', // H5.1
   'data/bar-store',
+  'data/chart-history', // past bars for the dashboard charts
   'data/data-quality', // H5: data-quality hookup
   'data/gap-detector', // H5.2
   'data/retention', // H5.4
@@ -102,6 +106,7 @@ const WIRED = [
   'notifications/router',
   'notifications/settings', // H4.1
   'notifications/telegram',
+  'notifications/uptime-alerts', // sleep, freeze, battery
   'orders/bracket-validator',
   'orders/chaser', // H2.9
   'orders/commission', // H2.3
@@ -168,6 +173,10 @@ const WIRED = [
   'scheduler/index',
   'scheduler/recurring-tasks',
   'scheduler/task-config', // loads config/scheduled-tasks.yaml
+  'reports/daily-email', // daily report by email
+  'reports/daily-report',
+  'reports/render',
+  'reports/smtp',
   'startup/account-readiness', // H1.10
   'startup/orchestrator',
   'startup/h4-wiring', // H4
@@ -186,6 +195,8 @@ const WIRED = [
   'ui/health-aggregator',
   'ui/health-collector',
   'ui/sse',
+  'ui/strategy-overview', // live dashboard numbers
+  'ui/users',
   // H3: exits and rules
   'rules/circuit-breaker',
   'rules/context',
@@ -203,6 +214,10 @@ const WIRED = [
   'tripwire/types/stop',
   'tripwire/types/target',
   'tripwire/watcher',
+  // H7: several instances at once
+  'core/account-repository',
+  'core/money',
+  'orders/account-router',
 ];
 
 // Deleted on purpose; must not come back.
@@ -215,7 +230,17 @@ const RETIRED = [
 const SCRIPT_ONLY = [
   'core/migrations', // applying migrations stays script-only (H0.5)
   'control/control-scenario',
+  'control/scenarios/eleven-scenarios', // data for control-scenario
   'testing/chaos-injector',
+];
+
+// Not loaded by the app on purpose; why is in docs/HOOKUP_PLAN_V2.md, H7 notes.
+const NOT_NEEDED = [
+  'pipeline/fill-barrier',      // evaluation is synchronous (H2.4)
+  'safety/fill-barrier',        // orders/routing-assertion does this (H2.6)
+  'safety/classifiers/timing',  // the reconciler's envelope already allows for working orders
+  'safety/live-guard',          // live promotion, out of scope
+  'control/live-guard',         // live promotion, out of scope
 ];
 
 describe('module reachability (scripts/module-map.js)', () => {
@@ -237,8 +262,8 @@ describe('module reachability (scripts/module-map.js)', () => {
     assert.deepStrictEqual(back, []);
   });
 
-  it('script-only tools are not loaded by the app', () => {
-    const loaded = SCRIPT_ONLY.filter(m => reachable.has(m));
+  it('script-only and not-needed modules are not loaded by the app', () => {
+    const loaded = [...SCRIPT_ONLY, ...NOT_NEEDED].filter(m => reachable.has(m));
     assert.deepStrictEqual(loaded, []);
   });
 

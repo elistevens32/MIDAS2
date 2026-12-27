@@ -272,7 +272,7 @@ Paper account logins show a "not a brokerage account" dialog that blocks API acc
 Configuration is not complete until verified overnight:
 
 - [ ] **VERIFIED OVERNIGHT:** Gateway restarts at 11:45 PM and IBC logs back in unattended
-- [ ] **Confirmed by:** Running `scripts/verify-gateway.js` the next morning and getting account ID (e.g., `DUR448597`)
+- [ ] **Confirmed by:** Running `scripts/verify-gateway.js` the next morning and getting account ID (e.g., `DUR000001`)
 
 This is the real verification. Everything before it is configuration.
 
@@ -2638,7 +2638,7 @@ Phase 1 Verification - TIER 1 (2026-09-03):
 ├── Server startup shows: "Scheduler started with IBKR session provider"
 ├── 9 TIER 1 handlers registered
 ├── Phase detection working: "Phase initialized: closed"
-├── IBKR connection established: DUR448597
+├── IBKR connection established: DUR000001
 ├── test/phase-01/scheduler-hookup.test.js: 25/25 pass
 └── Zero orders verified: database is empty (no trading has occurred)
 

@@ -135,28 +135,20 @@ async function sessionOpen(context) {
   try {
     // Create session runners if not already created
     if (!sessionRunnersCreated) {
-      // One pipeline per account, for that account's enabled instance.
-      // signal-pipeline is a module-level singleton, so only ONE enabled
-      // instance can run per process for now (the Control instance).
-      const enabledInstances = db.query(`
-        SELECT id, account_id FROM strategy_instances WHERE enabled = 1 ORDER BY id
-      `);
-
-      if (enabledInstances.length > 1) {
-        console.warn(`[SESSION] ${enabledInstances.length} enabled instances - only the first (${enabledInstances[0].id}) is evaluated (single-pipeline limitation)`);
-      }
-
+      // One pipeline per enabled instance (Hookup H7.1). A runner evaluates
+      // only the instances of its own account, each on its own symbols.
       const pipelinesByAccount = new Map();
-      if (enabledInstances.length > 0) {
-        const first = enabledInstances[0];
-        pipelinesByAccount.set(first.account_id, pipelineFactory.createPipeline(first.id));
-        console.log(`[SESSION] Created pipeline for instance: ${first.id} (account ${first.account_id})`);
-      } else {
+      for (const account of accounts) {
+        const pipelines = Array.from(pipelineFactory.createPipelinesForAccount(account.id).values());
+        pipelinesByAccount.set(account.id, pipelines);
+        warnUnwatchedSymbols(account.id, pipelines);
+      }
+      if (!Array.from(pipelinesByAccount.values()).some(list => list.length > 0)) {
         console.warn('[SESSION] No enabled instances - runners will observe bars only');
       }
 
       sessionRunnerRegistry.createSessionRunners(accounts, {
-        pipelinesByAccount,   // REAL pipeline with all 7 stages, only on its own account
+        pipelinesByAccount,   // REAL pipelines with all 7 stages, only on their own account
         orderManager          // REAL order manager (orders blocked unless paper + MIDAS_NO_TRADE=false)
       });
       sessionRunnersCreated = true;
@@ -191,6 +183,20 @@ async function sessionOpen(context) {
   }
 
   console.log(`[SESSION] Market open complete`);
+}
+
+/**
+ * An instance only gets bars for symbols on its account's watchlist. Say so
+ * at the open, or a strategy would sit there silently and never trade.
+ */
+function warnUnwatchedSymbols(accountId, pipelines) {
+  const watched = new Set(sessionRunnerRegistry.getWatchlist(accountId).map(w => w.symbol));
+  for (const p of pipelines) {
+    const missing = p.symbols.filter(sym => !watched.has(sym));
+    if (p.symbols.length > 0 && missing.length === 0) continue;
+    console.warn(`[SESSION] ${p.instanceId} gets no bars for: ${missing.join(', ') || 'anything (it lists no symbols)'}`);
+    eventLog.logEvent('instance_symbols_not_watched', 'scheduler', { accountId, instanceId: p.instanceId, missing });
+  }
 }
 
 /**

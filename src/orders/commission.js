@@ -15,6 +15,7 @@
 
 const db = require('../core/db');
 const clock = require('../core/clock');
+const money = require('../core/money');
 
 /**
  * Handle a commission report from the broker.
@@ -30,7 +31,7 @@ function ibAmountCents(value) {
   if (value == null) return null;
   const n = Number(value);
   if (!Number.isFinite(n) || Math.abs(n) >= 1e9) return null;
-  return Math.round(n * 100);
+  return money.toCents(n);
 }
 
 function handleCommissionReport(report) {

@@ -131,9 +131,8 @@ test('3. Paper and live configs have distinct ports', () => {
 // TEST 4: Accounts.yaml has both paper and live defined
 // ============================================================================
 test('4. Accounts.yaml has both paper and live accounts', () => {
-  const accountsPath = path.join(__dirname, '../../config/accounts.yaml');
-  const content = fs.readFileSync(accountsPath, 'utf8');
-  const config = yaml.load(content);
+  const { loadAccountsYaml } = require('../../scripts/seed-accounts');
+  const config = { accounts: loadAccountsYaml({ IBKR_PAPER_ACCOUNT_ID: 'DU1234567', IBKR_LIVE_ACCOUNT_ID: 'U7654321' }) };
 
   const paperAccounts = config.accounts.filter(a => a.type === 'paper');
   const liveAccounts = config.accounts.filter(a => a.type === 'live');

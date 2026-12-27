@@ -84,8 +84,26 @@ async function dailySummary(context) {
 
   console.log(`[REPORT] Daily summary: ${summary.orders.total_orders} orders, ${summary.positions.position_count} positions`);
 
-  // Future: send via Telegram/email
-  // notificationOutbox.enqueue('daily_summary', summary);
+  // Telegram Daily Summary topic: per strategy net P&L, trades, open positions.
+  const sent = require('../../notifications/trade-messages').notifyDailySummary(timestamp);
+  if (!sent.queued) console.log(`[REPORT] Daily summary not sent to Telegram (${sent.reason})`);
+}
+
+/**
+ * Daily report (src/reports) for the last closed trading day, by email.
+ *
+ * The email goes out in the background: a slow mail server must not hold up
+ * the scheduler tick. sendDaily never rejects and alerts if it gives up. The
+ * report page builds the same report from the database at any time.
+ */
+async function dailyReport(context) {
+  const report = require('../../reports/daily-report');
+  const email = require('../../reports/daily-email');
+  const date = report.lastClosedDay(context.timestamp ?? clock.now());
+  email.sendDaily(date).then((r) => {
+    console.log(r.sent ? `[REPORT] Daily report for ${date} emailed` : `[REPORT] Daily report for ${date} not emailed (${r.reason})`);
+  }).catch(err => console.error(`[REPORT] Daily report failed: ${err.message}`));
+  return { date };
 }
 
 /**
@@ -277,6 +295,7 @@ async function decisionLogRollup(context) {
 
 module.exports = {
   dailySummary,
+  dailyReport,
   weeklyReport,
   autonomyMetrics,
   decisionLogRollup

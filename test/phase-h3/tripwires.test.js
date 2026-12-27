@@ -27,7 +27,7 @@ const registry = require('../../src/tripwire/registry');
 const manager = require('../../src/tripwire/manager');
 
 const ROOT = path.join(__dirname, '..', '..');
-const ACCOUNT = 'DUR448597';
+const { SEEDED_ACCOUNT: ACCOUNT } = require('../helpers/seeded-account');
 const INSTANCE = 'h3-trip-test';
 const SPY = 756733;
 const T0 = Date.UTC(2026, 11, 22, 16, 0);

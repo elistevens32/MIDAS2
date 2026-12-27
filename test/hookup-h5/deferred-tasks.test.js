@@ -24,7 +24,7 @@ const deferredTasks = require('../../src/scheduler/deferred-tasks');
 const barStore = require('../../src/data/bar-store');
 const dataQuality = require('../../src/data/data-quality');
 
-const ACCOUNT = 'DUR448597';
+const { SEEDED_ACCOUNT: ACCOUNT } = require('../helpers/seeded-account');
 const SPY = 756733;
 const MIN = 60 * 1000;
 const T0 = Date.UTC(2026, 11, 22, 14, 15); // Tue 09:15 New York

@@ -3,6 +3,9 @@
 .env.*
 !.env.example
 
+# Dashboard logins (scripts/set-ui-password.js)
+config/ui-users.json
+
 # Dependencies
 node_modules/
 

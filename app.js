@@ -45,6 +45,7 @@ const controlRoutes = require('./routes/controls');
 const strategiesRoutes = require('./routes/strategies');
 const alertsRoutes = require('./routes/alerts');
 const controlStrategyRoutes = require('./routes/control-strategy');
+const reportsRoutes = require('./routes/reports');
 
 // Health data collection
 const healthCollector = require('./src/ui/health-collector');
@@ -94,25 +95,16 @@ app.use(flash());
 app.use(passport.initialize());
 app.use(passport.session());
 
-// Temporary user store (pulled from PostgreSQL midas_users table)
-// Phase 1 will migrate to SQLite
-const users = [
-  {
-    id: 1,
-    username: 'spacemonkey',
-    password: '$2b$10$qdQ/M/hsDZRD/D7doT5N.Oz3T5QyHLw08DYcbO6mjV.tLOFr/Fwbe'
-  },
-  {
-    id: 2,
-    username: 'comandante',
-    password: '$2b$10$o/46cvqwmhoY22.G2LwN.OdEu6N4nPqzLPNHlub70nkmqCt2XQHHm'
-  }
-];
+// Dashboard logins: config/ui-users.json, not in git (scripts/set-ui-password.js)
+const uiUsers = require('./src/ui/users');
+if (uiUsers.load().length === 0) {
+  console.warn('No dashboard login yet. Create one: node scripts/set-ui-password.js <username>');
+}
 
 // Passport local strategy
 passport.use(new LocalStrategy(
   async (username, password, done) => {
-    const user = users.find(u => u.username === username);
+    const user = uiUsers.load().find(u => u.username === username);
     if (!user) {
       return done(null, false, { message: 'Invalid username' });
     }
@@ -129,8 +121,8 @@ passport.serializeUser((user, done) => {
 });
 
 passport.deserializeUser((id, done) => {
-  const user = users.find(u => u.id === id);
-  done(null, user);
+  const user = uiUsers.load().find(u => u.id === id);
+  done(null, user || false);
 });
 
 // Auth middleware
@@ -169,6 +161,9 @@ app.use('/alerts', ensureAuthenticated, alertsRoutes);
 
 // Control Strategy Diagnostic routes (authenticated)
 app.use('/control-strategy', ensureAuthenticated, controlStrategyRoutes);
+
+// Reports (authenticated)
+app.use('/reports', ensureAuthenticated, reportsRoutes);
 
 // Charts page (authenticated)
 app.get('/charts', ensureAuthenticated, (req, res) => {

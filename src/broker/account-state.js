@@ -17,6 +17,7 @@
 
 const db = require('../core/db');
 const clock = require('../core/clock');
+const money = require('../core/money');
 const enforcer = require('../triage/enforcer');
 
 // State keys for system_state table
@@ -147,16 +148,17 @@ function saveState(state) {
  * @param {number} accountValues.realizedPnl - Realized P&L in dollars
  */
 function updateFromIBKR(accountValues) {
+  const centsOrNull = (v) => (Number.isFinite(v) ? money.toCents(v) : null);
   const now = clock.now();
 
   const state = {
     accountId: accountValues.accountId,
-    netLiquidationCents: Math.round(accountValues.netLiquidation * 100),
-    availableFundsCents: Math.round(accountValues.availableFunds * 100),
-    buyingPowerCents: Math.round(accountValues.buyingPower * 100),
-    marginUsedCents: Math.round(accountValues.marginUsed * 100),
-    unrealizedPnlCents: Math.round(accountValues.unrealizedPnl * 100),
-    realizedPnlCents: Math.round(accountValues.realizedPnl * 100),
+    netLiquidationCents: centsOrNull(accountValues.netLiquidation),
+    availableFundsCents: centsOrNull(accountValues.availableFunds),
+    buyingPowerCents: centsOrNull(accountValues.buyingPower),
+    marginUsedCents: centsOrNull(accountValues.marginUsed),
+    unrealizedPnlCents: centsOrNull(accountValues.unrealizedPnl),
+    realizedPnlCents: centsOrNull(accountValues.realizedPnl),
     lastUpdatedAt: now
   };
 

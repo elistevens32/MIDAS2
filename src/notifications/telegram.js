@@ -11,15 +11,23 @@
 
 const https = require('https');
 const clock = require('../core/clock');
-const resourceRegistry = require('../core/resource-registry');
 
 // Configuration
 let config = {
   botToken: null,
   chatId: null,
   apiTimeout: 10000,
-  parseMode: 'HTML'
+  parseMode: 'HTML',
+  // Forum topics in the MIDAS group: topic name -> message_thread_id.
+  // A topic without an id goes to the group's General topic.
+  topics: {}
 };
+
+// Topics a message can be routed to (see resolveTopic).
+const TOPICS = ['trade_log', 'daily_summary', 'system_alerts', 'general'];
+
+// Test hook: replaces the HTTPS call. (method, body) => Promise<Bot API response>
+let transport = null;
 
 // Statistics
 const stats = {
@@ -30,9 +38,37 @@ const stats = {
   lastError: null
 };
 
-// Rate limiting
-let lastSendTime = 0;
-const MIN_SEND_INTERVAL_MS = 100;
+// Rate limiting. Telegram asks for about one message a second in one chat and
+// allows short bursts, so a burst goes out at once and then one per second.
+const BURST = 5;
+const REFILL_MS = 1000;
+let tokens = BURST;
+let refilledAt = null; // monotonic ms
+
+// One connection stays open between messages. A new TLS handshake per message
+// cost several hundred ms.
+let agent = null;
+
+function getAgent() {
+  if (!agent) agent = new https.Agent({ keepAlive: true, keepAliveMsecs: 15000, maxSockets: 4 });
+  return agent;
+}
+
+/** Drop open connections, e.g. after the computer slept and they are dead. */
+function resetConnections() {
+  if (agent) agent.destroy();
+  agent = null;
+}
+
+/** Take a send slot; returns ms to wait first (0 inside the burst). */
+function takeSlot() {
+  const now = clock.monotonicMs();
+  if (refilledAt === null) refilledAt = now;
+  tokens = Math.min(BURST, tokens + (now - refilledAt) / REFILL_MS);
+  refilledAt = now;
+  tokens -= 1;
+  return tokens >= 0 ? 0 : Math.ceil(-tokens * REFILL_MS);
+}
 
 /**
  * Initialize Telegram sender.
@@ -52,8 +88,38 @@ function init(options) {
 
   config = {
     ...config,
-    ...options
+    ...options,
+    topics: normalizeTopics(options.topics)
   };
+}
+
+/**
+ * Keep only topic ids that are positive integers. The General topic has no
+ * id: messages for it are sent without message_thread_id.
+ */
+function normalizeTopics(topics) {
+  const out = {};
+  for (const name of TOPICS) {
+    const n = Number(topics && topics[name]);
+    if (Number.isInteger(n) && n > 1) out[name] = n;
+  }
+  return out;
+}
+
+/**
+ * Which topic a message belongs in.
+ *   - message.topic, when it names a known topic (trade log, daily summary)
+ *   - otherwise every alert (any severity, and recoveries) -> system_alerts
+ * The test script and anything else asks for 'general' explicitly.
+ */
+function resolveTopic(message) {
+  if (message && TOPICS.includes(message.topic)) return message.topic;
+  return 'system_alerts';
+}
+
+/** message_thread_id for a topic, or null for the General topic. */
+function threadIdFor(topic) {
+  return config.topics[topic] || null;
 }
 
 /**
@@ -73,94 +139,95 @@ async function send(message) {
     };
   }
 
-  // Rate limiting
-  const now = clock.now();
-  const elapsed = now - lastSendTime;
-  if (elapsed < MIN_SEND_INTERVAL_MS) {
-    await new Promise(resolve => {
-      resourceRegistry.registerTimeout('telegram-rate-limit', resolve, MIN_SEND_INTERVAL_MS - elapsed);
-    });
-  }
-  lastSendTime = clock.now();
+  const waitMs = takeSlot();
+  if (waitMs > 0) await new Promise(resolve => setTimeout(resolve, waitMs));
 
   stats.sent++;
 
-  const payload = JSON.stringify({
+  const body = {
     chat_id: message.chatId || config.chatId,
     text: message.text,
     parse_mode: message.parseMode || config.parseMode
-  });
+  };
+  if (message.threadId) body.message_thread_id = message.threadId;
 
+  let response = await callApi('sendMessage', body);
+
+  // A deleted topic or a wrong topic id: deliver to General rather than lose
+  // the message, and say where it was meant to go.
+  if (!response.ok && body.message_thread_id && /thread not found|TOPIC_/i.test(response.description || '')) {
+    const missing = body.message_thread_id;
+    delete body.message_thread_id;
+    body.text = `${body.text}\n(topic ${missing} not found; sent to General)`;
+    response = await callApi('sendMessage', body);
+  }
+
+  if (response.ok) {
+    stats.delivered++;
+    stats.lastSendAt = clock.now();
+    return { success: true, timestamp: clock.now(), messageId: response.result?.message_id };
+  }
+  stats.failed++;
+  stats.lastError = response.description || 'Unknown error';
+  const result = { success: false, timestamp: clock.now(), error: response.description || 'Unknown error' };
+  // 429: Telegram says how long to wait. The outbox pauses that long.
+  const retryAfter = Number(response.parameters && response.parameters.retry_after);
+  if (retryAfter > 0) result.retryAfterMs = retryAfter * 1000;
+  return result;
+}
+
+/**
+ * One Bot API call. Resolves the parsed response ({ok, result, description});
+ * never rejects.
+ */
+function callApi(method, body, timeoutMs, isRetry = false) {
+  if (transport) {
+    return Promise.resolve()
+      .then(() => transport(method, body))
+      .catch(err => ({ ok: false, description: err.message }));
+  }
   return new Promise((resolve) => {
+    const payload = JSON.stringify(body || {});
     const req = https.request({
       hostname: 'api.telegram.org',
       port: 443,
-      path: `/bot${config.botToken}/sendMessage`,
+      path: `/bot${config.botToken}/${method}`,
       method: 'POST',
+      agent: getAgent(),
       headers: {
         'Content-Type': 'application/json',
         'Content-Length': Buffer.byteLength(payload)
       },
-      timeout: config.apiTimeout
+      timeout: timeoutMs || config.apiTimeout
     }, (res) => {
       let data = '';
       res.on('data', chunk => { data += chunk; });
       res.on('end', () => {
         try {
-          const response = JSON.parse(data);
-          if (response.ok) {
-            stats.delivered++;
-            stats.lastSendAt = clock.now();
-            resolve({
-              success: true,
-              timestamp: clock.now(),
-              messageId: response.result?.message_id
-            });
-          } else {
-            stats.failed++;
-            stats.lastError = response.description || 'Unknown error';
-            resolve({
-              success: false,
-              timestamp: clock.now(),
-              error: response.description
-            });
-          }
+          resolve(JSON.parse(data));
         } catch (parseErr) {
-          stats.failed++;
-          stats.lastError = parseErr.message;
-          resolve({
-            success: false,
-            timestamp: clock.now(),
-            error: `Parse error: ${parseErr.message}`
-          });
+          resolve({ ok: false, description: `Parse error: ${parseErr.message}` });
         }
       });
     });
-
     req.on('error', (err) => {
-      stats.failed++;
-      stats.lastError = err.message;
-      resolve({
-        success: false,
-        timestamp: clock.now(),
-        error: err.message
-      });
+      // Telegram closed the idle connection just as it was reused: the request
+      // was never read, so try once on a new connection.
+      if (req.reusedSocket && err.code === 'ECONNRESET' && !isRetry) {
+        resolve(callApi(method, body, timeoutMs, true));
+        return;
+      }
+      resolve({ ok: false, description: err.message });
     });
-
-    req.on('timeout', () => {
-      req.destroy();
-      stats.failed++;
-      stats.lastError = 'Request timeout';
-      resolve({
-        success: false,
-        timestamp: clock.now(),
-        error: 'Request timeout'
-      });
-    });
-
+    req.on('timeout', () => { req.destroy(); resolve({ ok: false, description: 'Request timeout' }); });
     req.write(payload);
     req.end();
   });
+}
+
+/** Test hook: route Bot API calls to fn(method, body) instead of HTTPS. */
+function setTransport(fn) {
+  transport = fn || null;
 }
 
 /**
@@ -172,45 +239,11 @@ async function healthCheck() {
   if (!config.botToken) {
     return { healthy: false, error: 'Not initialized' };
   }
-
   const start = clock.now();
-
-  return new Promise((resolve) => {
-    const req = https.request({
-      hostname: 'api.telegram.org',
-      port: 443,
-      path: `/bot${config.botToken}/getMe`,
-      method: 'GET',
-      timeout: config.apiTimeout
-    }, (res) => {
-      let data = '';
-      res.on('data', chunk => { data += chunk; });
-      res.on('end', () => {
-        const latency = clock.now() - start;
-        try {
-          const response = JSON.parse(data);
-          resolve({
-            healthy: response.ok === true,
-            latency,
-            botUsername: response.result?.username
-          });
-        } catch (err) {
-          resolve({ healthy: false, latency, error: 'Invalid response' });
-        }
-      });
-    });
-
-    req.on('error', (err) => {
-      resolve({ healthy: false, error: err.message });
-    });
-
-    req.on('timeout', () => {
-      req.destroy();
-      resolve({ healthy: false, error: 'Timeout' });
-    });
-
-    req.end();
-  });
+  const response = await callApi('getMe', {});
+  const latency = clock.now() - start;
+  if (response.ok) return { healthy: true, latency, botUsername: response.result?.username };
+  return { healthy: false, latency, error: response.description || 'Invalid response' };
 }
 
 // ─── Incoming commands (H4.3): long-poll getUpdates ─────────────────────────
@@ -219,30 +252,9 @@ let poller = null;
 
 /**
  * Call a Bot API method. Resolves {ok, result, description}; never rejects.
- * @param {Function} [deps.request] - test override: (method, body) => Promise
  */
 function apiCall(method, body, timeoutMs) {
-  return new Promise((resolve) => {
-    const payload = JSON.stringify(body || {});
-    const req = https.request({
-      hostname: 'api.telegram.org',
-      port: 443,
-      path: `/bot${config.botToken}/${method}`,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) },
-      timeout: timeoutMs || config.apiTimeout
-    }, (res) => {
-      let data = '';
-      res.on('data', chunk => { data += chunk; });
-      res.on('end', () => {
-        try { resolve(JSON.parse(data)); } catch (e) { resolve({ ok: false, description: 'parse error' }); }
-      });
-    });
-    req.on('error', (err) => resolve({ ok: false, description: err.message }));
-    req.on('timeout', () => { req.destroy(); resolve({ ok: false, description: 'timeout' }); });
-    req.write(payload);
-    req.end();
-  });
+  return callApi(method, body, timeoutMs);
 }
 
 /**
@@ -283,8 +295,14 @@ function startPolling(options) {
         const msg = update.message;
         if (!msg || typeof msg.text !== 'string' || !msg.chat) continue;
         try {
-          const reply = await options.onMessage({ chatId: msg.chat.id, text: msg.text.trim(), from: msg.from && msg.from.id });
-          if (reply) await request('sendMessage', { chat_id: msg.chat.id, text: String(reply).slice(0, 4000) });
+          const threadId = msg.is_topic_message && msg.message_thread_id ? msg.message_thread_id : null;
+          const reply = await options.onMessage({ chatId: msg.chat.id, text: msg.text.trim(), from: msg.from && msg.from.id, threadId });
+          if (reply) {
+            // Answer in the topic the command came from.
+            const out = { chat_id: msg.chat.id, text: String(reply).slice(0, 4000) };
+            if (threadId) out.message_thread_id = threadId;
+            await request('sendMessage', out);
+          }
         } catch (err) {
           state.lastError = err.message;
         }
@@ -313,7 +331,12 @@ function getPollerStatus() {
 function createChannel() {
   return {
     name: 'telegram',
-    send: (message) => send({ ...message, text: formatAlert(message), parseMode: 'HTML' }),
+    send: (message) => {
+      const topic = resolveTopic(message);
+      // Trade log and daily summary texts are built as HTML already.
+      const text = message.html ? String(message.text || '').slice(0, 4000) : formatAlert(message);
+      return send({ text, parseMode: 'HTML', threadId: threadIdFor(topic) });
+    },
     healthCheck
   };
 }
@@ -356,14 +379,18 @@ function reset() {
     botToken: null,
     chatId: null,
     apiTimeout: 10000,
-    parseMode: 'HTML'
+    parseMode: 'HTML',
+    topics: {}
   };
+  transport = null;
+  resetConnections();
+  tokens = BURST;
+  refilledAt = null;
   stats.sent = 0;
   stats.delivered = 0;
   stats.failed = 0;
   stats.lastSendAt = null;
   stats.lastError = null;
-  lastSendTime = 0;
 }
 
 /**
@@ -375,9 +402,23 @@ function isInitialized() {
   return config.botToken !== null && config.chatId !== null;
 }
 
+/** Non-secret view of where each topic goes (for /status and the test script). */
+function describeTopics() {
+  const out = {};
+  for (const t of TOPICS) out[t] = t === 'general' ? 'General' : (config.topics[t] ? `topic ${config.topics[t]}` : 'General (no topic id set)');
+  return out;
+}
+
 module.exports = {
+  TOPICS,
   init,
   send,
+  callApi,
+  setTransport,
+  resetConnections,
+  resolveTopic,
+  threadIdFor,
+  describeTopics,
   healthCheck,
   createChannel,
   startPolling,

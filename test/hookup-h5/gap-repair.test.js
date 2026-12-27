@@ -28,7 +28,7 @@ const tradingModes = require('../../src/safety/trading-modes');
 const dataQuality = require('../../src/data/data-quality');
 const session = require('../../src/scheduler/handlers/session');
 
-const ACCOUNT = 'DUR448597';
+const { SEEDED_ACCOUNT: ACCOUNT } = require('../helpers/seeded-account');
 const SPY = 756733;
 const MIN = 60 * 1000;
 

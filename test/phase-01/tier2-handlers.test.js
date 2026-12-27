@@ -75,16 +75,16 @@ try {
     fail(`TIER 1 has ${stats.tier1Count} handlers, expected 14 (end_of_day_flatten, watchdog_check, wind_down_start, wind_down_tick, chase_orders added)`);
   }
 
-  if (stats.tier2Count === 24) {
+  if (stats.tier2Count === 25) {
     pass('TIER 2 has 24 handlers');
   } else {
-    fail(`TIER 2 has ${stats.tier2Count} handlers, expected 24 (connection_daily_reset H0.4, decision_log_rollup H6.2)`);
+    fail(`TIER 2 has ${stats.tier2Count} handlers, expected 25 (connection_daily_reset H0.4, decision_log_rollup H6.2, daily_report)`);
   }
 
-  if (stats.totalCount === 38) { // 14 TIER 1 (H1/H2) + 24 TIER 2 (H6.2 decision_log_rollup)
+  if (stats.totalCount === 39) { // 14 TIER 1 (H1/H2) + 25 TIER 2
     pass('Total handlers: 38');
   } else {
-    fail(`Total handlers: ${stats.totalCount}, expected 38`);
+    fail(`Total handlers: ${stats.totalCount}, expected 39`);
   }
 
 } catch (err) {

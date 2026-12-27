@@ -25,6 +25,7 @@ const noTradeGuard = require('./no-trade-guard');
 const paperGuard = require('./paper-guard');
 const accountRegistry = require('../core/account-registry');
 const hookup = require('../core/hookup');
+const money = require('../core/money');
 
 /** Hookup H2.6: every order is checked against the gateway's account. */
 function routingOn() {
@@ -280,8 +281,15 @@ class OrderGateway {
   }
 }
 
-function centsToPrice(cents) {
-  return cents == null ? undefined : Math.round(cents) / 100;
+/**
+ * Price sent to IBKR. An entry whose price is not whole cents is refused
+ * (Hookup H7.4); exits and protective orders are rounded, never refused.
+ */
+function centsToPrice(cents, order) {
+  if (cents == null) return undefined;
+  const mustGo = order.isExit || order.isProtective || order.parentClientOrderId;
+  if (!mustGo) money.assertMoney(cents, `${order.clientOrderId} price`);
+  return money.toDollars(Math.round(cents));
 }
 
 function toIbContract(o) {
@@ -313,8 +321,8 @@ function toIbOrder(o, { account, transmit, parentId }) {
     order.ocaGroup = o.ocaGroup;
     order.ocaType = 1; // cancel remaining orders in the group on fill
   }
-  if (o.orderType === 'LMT') order.lmtPrice = centsToPrice(o.limitPriceCents);
-  if (o.orderType === 'STP') order.auxPrice = centsToPrice(o.stopPriceCents);
+  if (o.orderType === 'LMT') order.lmtPrice = centsToPrice(o.limitPriceCents, o);
+  if (o.orderType === 'STP') order.auxPrice = centsToPrice(o.stopPriceCents, o);
   return order;
 }
 

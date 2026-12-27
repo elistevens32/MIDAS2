@@ -102,6 +102,14 @@ function registerBuiltinCommands() {
     handler: handleStatus
   });
 
+  // /id - Chat id and topic id, for .env (TELEGRAM_CHAT_ID, TELEGRAM_TOPIC_*)
+  register({
+    name: 'id',
+    description: 'Show this chat id and topic id (for .env)',
+    destructive: false,
+    handler: handleId
+  });
+
   // /ping - Health check
   register({
     name: 'ping',
@@ -328,7 +336,8 @@ function parseCommand(text) {
   }
 
   const parts = text.slice(1).trim().split(/\s+/);
-  const command = parts[0];
+  // In a group Telegram sends "/status@MidasBot": drop the bot name.
+  const command = parts[0] ? parts[0].replace(/@\w+$/, '') : parts[0];
   const args = parts.slice(1);
 
   if (!command) {
@@ -434,6 +443,15 @@ async function handleStatus(chatId, args, context) {
     response: `📊 System Status\n\nUptime: ${Math.floor(status.uptime)}s\nCommands: ${status.commandsProcessed}\nTimestamp: ${clock.toDate(status.timestamp).toISOString()}${extra}`,
     data: status
   };
+}
+
+/**
+ * /id - The chat id and, in a group with topics, the topic id this was sent
+ * from (context.threadId comes from the Telegram poller).
+ */
+async function handleId(chatId, args, context) {
+  const topic = context.threadId ? `Topic id: ${context.threadId}` : 'Topic: General (no id needed)';
+  return { response: `Chat id: ${chatId}\n${topic}`, data: { chatId, threadId: context.threadId || null } };
 }
 
 /**

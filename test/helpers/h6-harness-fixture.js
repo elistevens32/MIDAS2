@@ -19,7 +19,7 @@ const migrations = require('../../src/core/migrations');
 const orderManager = require('../../src/orders/order-manager');
 const clock = require('../../src/core/clock');
 
-const ACCOUNT = 'DUR448597';
+const { SEEDED_ACCOUNT: ACCOUNT } = require('./seeded-account');
 const INSTANCE = 'harness-SPY';
 const CON_IDS = { SPY: 756733, QQQ: 320227571, IWM: 9579970, TLT: 15547841 };
 

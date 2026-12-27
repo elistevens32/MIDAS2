@@ -114,8 +114,10 @@
         "h0": { "type": "boolean", "default": true, "description": "H0: act on IBKR connectivity messages 1100/1101/1102" },
         "h3_rules": { "type": "boolean", "default": true, "description": "H3: rules engine stage in the signal pipeline (config/rules/*.yaml)" },
         "h3_tripwires": { "type": "boolean", "default": true, "description": "H3: MIDAS-side tripwires armed on entry fills and evaluated on every bar" },
+        "chart_history": { "type": "boolean", "default": true, "description": "Dashboard charts load past bars from IBKR (display only)" },
         "h4": { "type": "boolean", "default": true, "description": "H4: alerts and connection visibility" },
         "h4_notifications": { "type": "boolean", "default": true },
+        "h4_uptime": { "type": "boolean", "default": true },
         "h4_alert_policy": { "type": "boolean", "default": true },
         "h4_commands": { "type": "boolean", "default": true },
         "h4_healthchecks": { "type": "boolean", "default": true },
@@ -131,7 +133,10 @@
         "h5_contracts": { "type": "boolean", "default": true, "description": "H5.5: daily contract details refresh" },
         "h5_calendar": { "type": "boolean", "default": true, "description": "H5.6: holidays and half days" },
         "h5_deferred": { "type": "boolean", "default": true, "description": "H5.7: one-shot deferred tasks on each scheduler tick" },
-        "h6": { "type": "boolean", "default": true, "description": "H6: attribution, rollup, harness leak detection, close-position button" }
+        "h6": { "type": "boolean", "default": true, "description": "H6: attribution, rollup, harness leak detection, close-position button" },
+        "h7": { "type": "boolean", "default": true, "description": "H7: several strategy instances at once (paper)" },
+        "h7_instances": { "type": "boolean", "default": true, "description": "H7.1: one pipeline per enabled instance" },
+        "h7_routing": { "type": "boolean", "default": true, "description": "H7.2: entries go through orders/account-router" }
       }
     },
     "strategyState": {

@@ -414,6 +414,12 @@ function staleDataCheck(context = {}) {
 let nextHistoricalReqId = HISTORICAL_REQ_ID_BASE;
 let repairInProgress = null;
 
+/** Daily bars carry a date (20261222) even when epoch seconds are asked for. */
+function parseIbDate(value) {
+  const m = /^(\d{4})(\d{2})(\d{2})$/.exec(String(value).trim());
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null;
+}
+
 function toIbkrEndTime(timestamp) {
   const d = clock.toDate(timestamp);
   const p = n => String(n).padStart(2, '0');
@@ -421,12 +427,13 @@ function toIbkrEndTime(timestamp) {
 }
 
 /**
- * One reqHistoricalData (1-minute TRADES bars, all hours, no streaming),
- * answered through the event dispatcher.
+ * One reqHistoricalData (TRADES bars, all hours, no streaming), answered
+ * through the event dispatcher. 1-minute bars unless timeframe, barSize and
+ * duration (IBKR's strings, e.g. '5 mins', '1 W') say otherwise.
  *
  * @returns {Promise<Array<Object>>} bars in bar-store form (cents, UTC ms)
  */
-function fetchBars({ accountId, ib, symbol, conId, endTime, durationSec, timeoutMs = HISTORICAL_TIMEOUT_MS }) {
+function fetchBars({ accountId, ib, symbol, conId, endTime, durationSec, duration = null, timeframe = '1m', barSize = '1 min', timeoutMs = HISTORICAL_TIMEOUT_MS }) {
   const { dispatcher, EventType } = require('../broker/event-dispatcher');
   const { normalizeTimestamp } = require('./subscription-manager');
   const reqId = nextHistoricalReqId++;
@@ -442,13 +449,13 @@ function fetchBars({ accountId, ib, symbol, conId, endTime, durationSec, timeout
       if (err) return reject(err);
       const bars = [];
       for (const b of raw) {
-        const openTime = normalizeTimestamp(b.time);
+        const openTime = timeframe === '1d' ? parseIbDate(b.time) : normalizeTimestamp(b.time);
         // IBKR ends a historical answer with a pseudo-bar ("finished-...")
         if (openTime === null || !(b.open > 0)) continue;
         bars.push({
           symbol,
           conId,
-          timeframe: '1m',
+          timeframe,
           openTime,
           open: Math.round(b.open * 100),
           high: Math.round(b.high * 100),
@@ -485,8 +492,8 @@ function fetchBars({ accountId, ib, symbol, conId, endTime, durationSec, timeout
         reqId,
         { conId, symbol, secType: 'STK', exchange: 'SMART', currency: 'USD' },
         toIbkrEndTime(endTime),
-        `${durationSec} S`,
-        '1 min',
+        duration || `${durationSec} S`,
+        barSize,
         'TRADES',
         0,      // all hours (same as the subscriptions)
         2,      // epoch seconds
@@ -1248,6 +1255,8 @@ module.exports = {
   repairGaps,
   repairGapsBeforeOpen,
   fetchBars,
+  pacedRequest,
+  getIbkr: () => adapters.getIbkr(),
   findGaps,
   recentSessionWindows,
   toIbkrEndTime,

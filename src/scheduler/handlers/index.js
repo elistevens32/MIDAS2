@@ -90,6 +90,7 @@ const tier2 = {
 
   // Reporting handlers
   'daily_summary': reporting.dailySummary,
+  'daily_report': reporting.dailyReport,
   'weekly_report': reporting.weeklyReport,
   'autonomy_metrics': reporting.autonomyMetrics,
   'decision_log_rollup': reporting.decisionLogRollup, // H6.2

@@ -34,7 +34,7 @@ describe('Phase 0.8: Induced Conditions', function() {
       healthCollector.updateIbkrState({
         connected: true,
         latencyMs: 15,
-        account: 'DUR448597',
+        account: 'DUR000001',
         marketDataType: 'LIVE',
         farms: ['usfarm'],
         clockDrift: 0,
@@ -45,7 +45,7 @@ describe('Phase 0.8: Induced Conditions', function() {
       const health = healthAggregator.getIbkrHealth();
 
       assert.strictEqual(health.connected, true);
-      assert.strictEqual(health.account, 'DUR448597');
+      assert.strictEqual(health.account, 'DUR000001');
       assert.strictEqual(health.status, 'green');
       assert.strictEqual(health.latencyMs, 15);
     });
@@ -55,7 +55,7 @@ describe('Phase 0.8: Induced Conditions', function() {
       healthCollector.updateIbkrState({
         connected: true,
         latencyMs: 15,
-        account: 'DUR448597',
+        account: 'DUR000001',
         marketDataType: 'LIVE',
         farms: ['usfarm'],
         clockDrift: 0,
@@ -127,7 +127,7 @@ describe('Phase 0.8: Induced Conditions', function() {
       healthCollector.updateIbkrState({
         connected: true,
         latencyMs: 15,
-        account: 'DUR448597',
+        account: 'DUR000001',
         marketDataType: 'LIVE',
         farms: ['usfarm'],
         clockDrift: 0,
@@ -147,7 +147,7 @@ describe('Phase 0.8: Induced Conditions', function() {
       healthCollector.updateIbkrState({
         connected: true,
         latencyMs: 23,
-        account: 'DUR448597',
+        account: 'DUR000001',
         marketDataType: 'LIVE',
         farms: ['usfarm', 'usfuture'],
         clockDrift: 5,
@@ -161,7 +161,7 @@ describe('Phase 0.8: Induced Conditions', function() {
       // Verify all fields that topbar displays
       assert.strictEqual(ibkr.connected, true);
       assert.strictEqual(ibkr.latencyMs, 23);
-      assert.strictEqual(ibkr.account, 'DUR448597');
+      assert.strictEqual(ibkr.account, 'DUR000001');
       assert.strictEqual(ibkr.marketDataType, 'LIVE');
       assert.deepStrictEqual(ibkr.farms, ['usfarm', 'usfuture']);
       assert.strictEqual(ibkr.clockDrift, 5);

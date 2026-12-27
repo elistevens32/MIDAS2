@@ -68,6 +68,7 @@ function getWatchlist(accountId) {
  * @param {Array} accounts - List of enabled accounts
  * @param {Object} options - Configuration options
  * @param {Object} options.pipeline - Pipeline instance (null for Phase 4)
+ * @param {Map} options.pipelinesByAccount - accountId -> pipelines of that account's instances
  * @param {Object} options.orderManager - Order manager instance (null for Phase 4)
  */
 function createSessionRunners(accounts, options = {}) {
@@ -99,7 +100,7 @@ function createSessionRunners(accounts, options = {}) {
       marketDataGate: new MarketDataGate({ accountId }),
       snapshotManager: new SnapshotQuoteManager({ accountId }),
       // A runner only evaluates pipelines whose instance belongs to its account.
-      pipeline: pipelinesByAccount ? (pipelinesByAccount.get(accountId) || null) : pipeline,
+      pipelines: pipelinesByAccount ? (pipelinesByAccount.get(accountId) || []) : (pipeline ? [pipeline] : []),
       orderManager
     });
 

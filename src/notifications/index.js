@@ -130,6 +130,26 @@ function alert(alertKey, text, severity = 'warning') {
 }
 
 /**
+ * Post a report message (trade log, daily summary) to a Telegram topic.
+ * Never throws. Unlike alert(), it is silent before init (nothing to report
+ * to) and ignores quiet hours: it says what already happened.
+ *
+ * @param {string} topic - trade_log | daily_summary | system_alerts | general
+ * @param {string} alertKey - unique per message (dedup is per key)
+ * @param {string} html - message text, already HTML-escaped where needed
+ * @returns {{queued: boolean, suppressed: boolean, reason: string}}
+ */
+function post(topic, alertKey, html) {
+  if (!initialized) return { queued: false, suppressed: false, reason: 'not_initialized' };
+  try {
+    return router.route({ alertKey, text: html, severity: 'info', topic, html: true, ignoreQuietHours: true });
+  } catch (err) {
+    console.error(`[Notifications] could not queue ${topic} message ${alertKey}: ${err.message}`);
+    return { queued: false, suppressed: false, reason: 'error' };
+  }
+}
+
+/**
  * Send a notification.
  *
  * @param {string} alertKey - Unique identifier for this alert type
@@ -248,6 +268,7 @@ module.exports = {
   isInitialized,
   isTelegramConfigured,
   alert,
+  post,
   send,
   sendDirect,
   start,

@@ -88,8 +88,12 @@ function evaluate(context) {
     };
   }
 
-  // Check if instance is enabled
-  if (!instanceConfig.enabled) {
+  // A paused instance opens nothing (the risk gate blocks its entries) but
+  // keeps managing what it holds until it is flat. Stopping it outright could
+  // leave a position whose stop was just cancelled for an exit.
+  const enabled = context.enabled ?? instanceConfig.enabled;
+  const holding = (context.position?.quantity || 0) !== 0 || (context.pendingQuantity || 0) !== 0;
+  if (!enabled && !holding) {
     return {
       normalizedTarget: null,
       reason: 'Instance is disabled',

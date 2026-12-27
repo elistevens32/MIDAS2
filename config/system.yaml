@@ -73,6 +73,8 @@ hookup:
   # H3: MIDAS-side tripwires (stop, target, elapsed time) armed on entry fills
   # and evaluated on every bar close; a firing tripwire submits an exit.
   h3_tripwires: true
+  # Dashboard charts ask IBKR for past bars (display only, read-only requests)
+  chart_history: true
   # H4: alerts and connection visibility. h4: false switches off every h4_* step.
   h4: true
   h4_notifications: true       # H4.1 outbox delivers to Telegram (log only without it)
@@ -82,6 +84,7 @@ hookup:
   h4_probe: true               # H4.5 Gateway probe (down vs 2FA needed), gateway_probes table
   h4_clock_drift: true         # H4.7 IBKR server time vs local clock
   h4_request_tracker: true     # H4.8 timeouts for IBKR requests that never answer
+  h4_uptime: true              # sleep, freeze and battery alerts
   h4_health: true              # H4.9 health page knows market hours, 2FA, last probe
   # H5: data quality. h5: false switches off every h5_* step.
   h5: true
@@ -95,6 +98,10 @@ hookup:
   # H6: attribution on the strategies page, nightly decision-log rollup,
   # leak detection around Control harness runs, close-position button
   h6: true
+  # H7: several strategies at once (paper). h7: false switches off every h7_* step.
+  h7: true
+  h7_instances: true           # H7.1 every enabled instance gets its own pipeline (off = only the first per account)
+  h7_routing: true             # H7.2 an entry only goes to the account its instance was tied to at the open
 
 strategyState:
   # Maximum size of strategy state JSON (bytes) - 64KB limit enforced in code
@@ -102,8 +109,10 @@ strategyState:
 
 # Phase 3 - Notifications
 notifications:
+  # Telegram is on when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set, unless
+  # TELEGRAM_ENABLED=false (src/notifications/settings.js). Topic ids come from
+  # TELEGRAM_TOPIC_TRADE_LOG / _DAILY_SUMMARY / _SYSTEM_ALERTS.
   telegram:
-    enabled: ${TELEGRAM_ENABLED:-false}
     botToken: ${TELEGRAM_BOT_TOKEN}
     chatId: ${TELEGRAM_CHAT_ID}
     apiTimeout: 10000

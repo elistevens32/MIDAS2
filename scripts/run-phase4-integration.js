@@ -36,7 +36,11 @@ const decisionLog = require('../src/logging/decision-log');
 const HOST = process.env.IBKR_HOST || '127.0.0.1';
 const PORT = parseInt(process.env.IBKR_PORT, 10) || 4002;
 const CLIENT_ID = 996;
-const ACCOUNT_ID = process.env.IBKR_PAPER_ACCOUNT_ID || 'DUR448597';
+const ACCOUNT_ID = process.env.IBKR_PAPER_ACCOUNT_ID;
+if (!ACCOUNT_ID) {
+  console.error('Set IBKR_PAPER_ACCOUNT_ID in .env first.');
+  process.exit(1);
+}
 const INSTANCE_ID = 'harness-SPY';
 const SYMBOL = 'SPY';
 const BAR_SIZE_SECONDS = 5;

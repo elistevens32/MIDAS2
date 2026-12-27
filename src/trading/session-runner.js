@@ -60,7 +60,7 @@ class SessionRunner {
     // Components
     this.marketDataGate = null;
     this.snapshotManager = null;
-    this.pipeline = null;
+    this.pipelines = []; // one per strategy instance (Hookup H7.1)
     this.orderManager = null;
 
     // Session state
@@ -119,7 +119,7 @@ class SessionRunner {
   init(components) {
     this.marketDataGate = components.marketDataGate || new MarketDataGate({ accountId: this.accountId });
     this.snapshotManager = components.snapshotManager || new SnapshotQuoteManager({ accountId: this.accountId });
-    this.pipeline = components.pipeline;
+    this.pipelines = components.pipelines || (components.pipeline ? [components.pipeline] : []);
     this.orderManager = components.orderManager;
 
     console.log(`[SessionRunner:${this.accountId}] Initialized`);
@@ -402,10 +402,13 @@ class SessionRunner {
     // Data quality (H5): staleness sees the bars strategies act on
     barEvents.emitBar({ symbol, timeframe: `${this.config.barSizeSeconds}s`, openTime: time * 1000, source: 'realtime' });
 
-    // BAR CLOSE EVALUATION
-    if (this.config.evaluateOnBarClose && this.pipeline) {
+    // BAR CLOSE EVALUATION: every instance that trades this symbol, in turn.
+    // One that throws never stops the ones after it.
+    if (!this.config.evaluateOnBarClose) return;
+    for (const pipeline of this.pipelines) {
+      if (pipeline.symbols && !pipeline.symbols.includes(symbol)) continue;
       try {
-        const result = this.pipeline.evaluate({
+        const result = pipeline.evaluate({
           symbol,
           conId,
           barTimestamp: time * 1000, // Convert to milliseconds
@@ -420,7 +423,7 @@ class SessionRunner {
 
       } catch (err) {
         this.metrics.errors++;
-        console.error(`[SessionRunner:${this.accountId}] Evaluation error for ${symbol}:`, err.message);
+        console.error(`[SessionRunner:${this.accountId}] Evaluation error for ${pipeline.instanceId || 'pipeline'} on ${symbol}:`, err.message);
       }
     }
   }
@@ -619,7 +622,8 @@ class SessionRunner {
       hasMarketDataTypeHandler: true,
       hasBarConfirmationTimeoutHandler: this._onBarConfirmationTimeout !== null,
       orderManagerConnected: this.orderManager !== null,
-      pipelineConnected: this.pipeline !== null
+      pipelineConnected: this.pipelines.length > 0,
+      instances: this.pipelines.map(p => p.instanceId).filter(Boolean)
     };
   }
 
