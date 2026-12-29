@@ -107,7 +107,7 @@ describe('H1.4 wind-down', () => {
     await tickAt(h, AT(20, 47));
     const starts = db.query("SELECT 1 FROM events WHERE type = 'wind_down' AND detail LIKE '%wind_down_initiated%'");
     assert.strictEqual(starts.length, 1, 'wind_down_start did not run again');
-    // end_of_day_flatten stays off (swing strategies hold overnight; Eli 2026-12-22)
+    // taskYamlWith enabled only the wind-down tasks, so end_of_day_flatten is off here
     const eod = db.queryOne("SELECT enabled, next_run_at FROM scheduled_tasks WHERE id = 'end_of_day_flatten'");
     assert.strictEqual(eod.enabled, 0);
   });

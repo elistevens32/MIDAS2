@@ -98,7 +98,11 @@ function calculate(context, signal) {
   // Calculate max shares we could hold
   // maxValue = equity * maxPositionPercent
   // maxShares = maxValue / pricePerShare
-  const maxValueCents = equityCents * config.maxPositionPercent;
+  // params.maxPositionPercent overrides the global share of equity per position
+  const params = context.params || {};
+  const maxPositionPercent = params.maxPositionPercent > 0 && params.maxPositionPercent <= 1
+    ? params.maxPositionPercent : config.maxPositionPercent;
+  const maxValueCents = equityCents * maxPositionPercent;
   const maxShares = Math.floor(maxValueCents / priceCents);
 
   // Apply normalized target (-1.0 to +1.0)
@@ -111,12 +115,18 @@ function calculate(context, signal) {
   // Hard cap (e.g. the Control instance's 10 shares). Applied AFTER the
   // sizer so the sizer is still exercised and logged; only the cap is traded.
   const cap = Number.isInteger(context.maxShares) && context.maxShares > 0 ? context.maxShares : null;
-  const targetShares = cap !== null
+  let targetShares = cap !== null
     ? Math.sign(sizedTargetShares) * Math.min(Math.abs(sizedTargetShares), cap)
     : sizedTargetShares;
 
   // Get current position
   const currentShares = context.position?.quantity || 0;
+
+  // params.noAdds: once in, keep the size. An add has no stop or target of its
+  // own, and a half-filled stop would otherwise be bought back.
+  if (params.noAdds === true && currentShares !== 0 && Math.sign(normalizedTarget) === Math.sign(currentShares)) {
+    targetShares = currentShares;
+  }
 
   // Calculate delta
   const deltaShares = targetShares - currentShares;

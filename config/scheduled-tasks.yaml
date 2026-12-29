@@ -10,7 +10,8 @@
 # table at every startup. This file is the only switch: a task runs ONLY if it
 # says `enabled: true`. Policy (Eli, 2026-12-22): everything is off by
 # default and is switched on as its use case arrives. Restart MIDAS to apply.
-# end_of_day_flatten stays off: swing strategies will hold overnight.
+# end_of_day_flatten is on (Eli, 2026-12-29) while every strategy is a day
+# strategy. Switch it off before any strategy is meant to hold overnight.
 #
 # ───────────────────────────────────────────────────────────────────────────────
 # SCHEDULE EXPRESSION FORMS
@@ -148,7 +149,7 @@ tasks:
     description: Cancel working orders and close day positions before the bell (safety net; strategies close earlier)
     schedule: "close-3m"
     catch_up_policy: run_late
-    enabled: false
+    enabled: true
 
   - id: session_close
     name: session_close
