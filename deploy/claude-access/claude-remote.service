@@ -1,0 +1,48 @@
+# Claude Remote Control for this server.
+# Installed by deploy/claude-access/setup.sh. See docs/runbooks/server-access.md.
+#
+# Makes outbound HTTPS connections only, so it needs no open inbound port.
+# Independent of MIDAS and IB Gateway: starting, stopping or crashing this
+# unit never touches them, so it can never cause a Gateway login.
+
+[Unit]
+Description=Claude Remote Control (server access for Claude)
+Documentation=https://code.claude.com/docs/en/remote-control
+After=network-online.target
+Wants=network-online.target
+# Never stop retrying: after a long network outage nobody is here to restart it.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=claude-ops
+WorkingDirectory=/srv/midas-ops
+# Keep these arguments the same as RC_ARGS in setup.sh.
+ExecStart=/usr/bin/claude remote-control --name "MIDAS server" --spawn same-dir --capacity 3
+
+# The process gives up and exits after about 10 minutes without network.
+# Wait 30 s, then back off to 10 minutes between attempts.
+Restart=always
+RestartSec=30
+RestartSteps=5
+RestartMaxDelaySec=600
+
+# Same as Ctrl+C, which leaves sessions resumable for about 4 hours.
+KillSignal=SIGINT
+KillMode=mixed
+TimeoutStopSec=30
+
+# The server has under 4 GB of RAM and trading comes first: cap Claude and
+# everything it runs, and make it the first thing the kernel kills.
+MemoryHigh=1200M
+MemoryMax=1600M
+MemorySwapMax=1G
+OOMScoreAdjust=500
+OOMPolicy=continue
+CPUWeight=20
+
+# Do not add NoNewPrivileges or ProtectSystem: they break the sudo rules that
+# let Claude work as the midas user.
+
+[Install]
+WantedBy=multi-user.target

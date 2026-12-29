@@ -1,0 +1,27 @@
+# What Claude may do beyond its own account. Installed by
+# deploy/claude-access/setup.sh as /etc/sudoers.d/claude-ops.
+#
+# 1. Act as the midas user: deploy code, edit /opt/midas/.env, run tests.
+# 2. Start, stop, restart, enable or disable the three MIDAS services.
+# Nothing else as root. No wildcards on purpose.
+
+claude-ops ALL=(midas) NOPASSWD: ALL
+
+Cmnd_Alias MIDAS_SERVICES = \
+    /usr/bin/systemctl start midas-app, \
+    /usr/bin/systemctl stop midas-app, \
+    /usr/bin/systemctl restart midas-app, \
+    /usr/bin/systemctl enable midas-app, \
+    /usr/bin/systemctl disable midas-app, \
+    /usr/bin/systemctl start ibgateway-paper, \
+    /usr/bin/systemctl stop ibgateway-paper, \
+    /usr/bin/systemctl restart ibgateway-paper, \
+    /usr/bin/systemctl enable ibgateway-paper, \
+    /usr/bin/systemctl disable ibgateway-paper, \
+    /usr/bin/systemctl start xvfb@1, \
+    /usr/bin/systemctl stop xvfb@1, \
+    /usr/bin/systemctl restart xvfb@1, \
+    /usr/bin/systemctl enable xvfb@1, \
+    /usr/bin/systemctl disable xvfb@1
+
+claude-ops ALL=(root) NOPASSWD: MIDAS_SERVICES
