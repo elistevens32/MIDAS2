@@ -7,6 +7,8 @@
  * and scripts, so every style is inline and the layout is tables.
  */
 
+const { duration } = require('./watch');
+
 const ET = 'America/New_York';
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
@@ -43,27 +45,45 @@ const h2 = text => `<h2 style="font-size:16px;margin:24px 0 8px;">${esc(text)}</
 const note = text => `<p style="font-size:12px;color:${MUTED};margin:6px 0;">${esc(text)}</p>`;
 const money = cents => ({ text: signed(cents), style: color(cents) });
 
+/** 'none' or 'partial' when the strategies were not watching (all) the session. */
+const blind = report => (report.watch && report.watch.status !== 'full' ? report.watch.status : null);
+const watchedOf = w => `${duration(w.watchedMinutes)} of ${duration(w.sessionMinutes)}`;
+
 function headline(report) {
   if (!report.tradingDay) return `The market was closed${report.holiday ? ` for ${report.holiday}` : ''}.`;
   const t = report.total.today;
   if (report.total.strategies === 0) return 'No strategy is running yet. Only plumbing tests are listed below.';
-  if (t.trades === 0) return `No trades closed. ${plural(report.total.strategies, 'strategy', 'strategies')} watched the market.`;
-  return `${signed(t.netCents)} net on ${plural(t.trades, 'trade')}, after ${plain(t.commissionCents)} in commissions.`;
+  const result = t.trades === 0 ? 'No trades closed.'
+    : `${signed(t.netCents)} net on ${plural(t.trades, 'trade')}, after ${plain(t.commissionCents)} in commissions.`;
+  if (blind(report) === 'none') return `Problem: the strategies could not watch the market. ${result}`;
+  if (blind(report)) return `Problem: not every strategy had live prices all day (least: ${watchedOf(report.watch)}). ${result}`;
+  if (t.trades > 0 || !report.watch) return result;
+  const n = Object.keys(report.watch.byInstance).length;
+  return `${result} ${plural(n, 'strategy', 'strategies')} watched the market all day.`;
 }
 
 function subject(report) {
   const day = shortDate(report.date);
-  if (!report.tradingDay || report.total.today.trades === 0) return `MIDAS ${day}: no trades`;
-  return `MIDAS ${day}: ${signed(report.total.today.netCents)} net, ${plural(report.total.today.trades, 'trade')}`;
+  if (!report.tradingDay) return `MIDAS ${day}: no trades`;
+  const { trades, netCents } = report.total.today;
+  const problem = blind(report) === 'none' ? 'PROBLEM, strategies could not watch the market, '
+    : blind(report) ? `PROBLEM, live prices for only ${watchedOf(report.watch)}, ` : '';
+  return `MIDAS ${day}: ${problem}${trades === 0 ? 'no trades' : `${signed(netCents)} net, ${plural(trades, 'trade')}`}`;
 }
 
 function ratio(value, all, min) {
   return value === null ? { text: all.days < min ? `day ${all.days} of ${min}` : 'n/a', style: `color:${MUTED};` } : value.toFixed(2);
 }
 
+function watchCell(s, report) {
+  const n = report.watch ? report.watch.byInstance[s.id] : undefined;
+  if (n === undefined) return '-';
+  return { text: n ? duration(n) : 'not at all', style: n < report.watch.sessionMinutes * 0.9 ? `color:${RED};` : '' };
+}
+
 function strategyTables(list, report) {
   const today = table(
-    [['Strategy', 'left'], ['Net P&L', 'right'], ['Trades', 'right'], ['Won', 'right'], ['Avg win', 'right'], ['Avg loss', 'right'], ['Commissions', 'right'], ['Max drawdown', 'right'], ['Blocked', 'right']],
+    [['Strategy', 'left'], ['Net P&L', 'right'], ['Trades', 'right'], ['Won', 'right'], ['Avg win', 'right'], ['Avg loss', 'right'], ['Commissions', 'right'], ['Max drawdown', 'right'], ['Blocked', 'right'], ['Watched', 'right']],
     list.map(s => [
       s.id, money(s.today.netCents), s.today.trades,
       s.today.winRate === null ? '-' : pct(s.today.winRate * 100, 0),
@@ -71,7 +91,7 @@ function strategyTables(list, report) {
       s.today.avgLossCents === null ? '-' : signed(s.today.avgLossCents),
       plain(s.today.commissionCents),
       s.today.maxDrawdownCents ? plain(-s.today.maxDrawdownCents) : '-',
-      s.blocked.total || '-'
+      s.blocked.total || '-', watchCell(s, report)
     ])
   );
   const longer = table(
@@ -92,8 +112,14 @@ function body(report) {
   const tests = report.strategies.filter(s => s.isTest);
   const t = report.total;
   const out = [`<div style="${FONT}color:#212529;line-height:1.45;">`];
-  out.push(`<p style="font-size:20px;font-weight:600;margin:0 0 4px;${report.tradingDay ? color(t.today.netCents) : ''}">${esc(headline(report))}</p>`);
+  out.push(`<p style="font-size:20px;font-weight:600;margin:0 0 4px;${blind(report) ? `color:${RED};` : report.tradingDay ? color(t.today.netCents) : ''}">${esc(headline(report))}</p>`);
   if (report.earlyClose) out.push(note(`Short day: the market closed at ${report.earlyClose} New York time.`));
+
+  // A problem explains the numbers, so it comes before them
+  const checks = () => {
+    if (report.notes.length) out.push(h2('Check these'), `<ul style="font-size:13px;margin:0;padding-left:20px;">${report.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`);
+  };
+  if (blind(report)) checks();
 
   if (real.length) {
     out.push(table(
@@ -110,9 +136,7 @@ function body(report) {
     out.push(h2('Today by strategy'), tables.today, h2('Longer view by strategy'), tables.longer);
   }
 
-  if (report.notes.length) {
-    out.push(h2('Check these'), `<ul style="font-size:13px;margin:0;padding-left:20px;">${report.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`);
-  }
+  if (!blind(report)) checks();
 
   if (report.openPositions) {
     out.push(h2('Open positions'));

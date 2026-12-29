@@ -177,6 +177,7 @@ const WIRED = [
   'reports/daily-report',
   'reports/render',
   'reports/smtp',
+  'reports/watch', // did the strategies have live prices
   'reports/worksheet', // the .xlsx attached to the daily email
   'reports/xlsx',
   'startup/account-readiness', // H1.10
