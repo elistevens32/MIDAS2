@@ -242,7 +242,8 @@ describe('report, page and email', () => {
   });
 
   it('a strategy with larger positions is measured on its own capital', () => {
-    strategy('level-bounce-SPY', 'level-bounce');
+    // Migration 381 registers it, switched off, so it is not in the reports above
+    db.run("UPDATE strategy_instances SET enabled = 1 WHERE id = 'level-bounce-SPY'");
     const r = report.build('2026-12-23');
     const capital = Object.fromEntries(r.strategies.map(s => [s.id, s.capitalCents]));
     assert.strictEqual(capital['level-bounce-SPY'], 10000000);
