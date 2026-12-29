@@ -113,12 +113,31 @@ describe('report, page and email', () => {
     fx.fill(fx.submitOrder({ action: 'SELL', quantity: qty, decisionPriceCents: exit * 100, isEntry: false, instanceId }), qty, exit);
   }
 
+  /** Live minutes from the open: 1-minute bars, a heartbeat, and a decision per strategy. */
+  function watchDay(day, instanceIds, { from = 0, to = 390, bars = true, lateBy = 0, outcome = 'no_signal' } = {}) {
+    db.transaction(() => {
+      for (let m = from; m < to; m++) {
+        const at = et(2026, 12, day, 9, 30 + m);
+        if (bars) db.run(`INSERT INTO bars (symbol, con_id, timeframe, open_time, open_cents, high_cents, low_cents, close_cents, volume, source, created_at)
+          VALUES ('SPY', 756733, '1m', ?, 1, 1, 1, 1, 1, 'live', ?)`, [at, at + 60000 + lateBy]);
+        db.run("INSERT INTO events (type, source, created_at) VALUES ('heartbeat', 't', ?)", [at]);
+        for (const id of instanceIds) {
+          db.run(`INSERT INTO decision_log (account_id, tick_timestamp, bar_timestamp, instance_id, con_id, symbol, outcome, created_at)
+            VALUES (?, ?, ?, ?, 756733, 'SPY', ?, ?)`, [fx.ACCOUNT, at + 5000, at + 5000, id, outcome, at + 10000]);
+        }
+      }
+    });
+  }
+
   before(() => {
     fx.setup();
     report._reset();
     strategy('orb-v1', 'orb');
     strategy('orb-v2', 'orb');
     strategy('idle', 'primary-day');
+    const all = ['orb-v1', 'orb-v2', 'idle'];
+    watchDay(23, all, { from: 1 }); // the first bar takes a moment
+    watchDay(21, all);
     fx.setTime(et(2026, 12, 18, 10)); trade('orb-v1', 100, 450, 452);  // Friday of the week before
     fx.setTime(et(2026, 12, 22, 10)); trade('orb-v1', 100, 450, 449);
     fx.setTime(et(2026, 12, 23, 10)); trade('orb-v1', 100, 450, 451);
@@ -168,9 +187,60 @@ describe('report, page and email', () => {
 
   it('headlines for a trading day, a quiet day and a holiday', () => {
     assert.match(render.headline(report.build('2026-12-23')), /^\+\$9\d\.\d\d net on 3 trades, after \$/);
-    assert.match(render.headline(report.build('2026-12-21')), /^No trades closed\. 3 strategies/);
+    assert.match(render.headline(report.build('2026-12-21')), /^No trades closed\. 3 strategies watched the market all day\.$/);
     assert.strictEqual(render.headline(report.build('2026-12-25')), 'The market was closed for Christmas Day.');
     assert.match(render.subject(report.build('2026-12-23')), /^MIDAS Wed, Dec 23: \+\$/);
+  });
+
+  it('a day without live prices is a problem, not a quiet day', () => {
+    // December 17: MIDAS ran, but nothing arrived until everything was backfilled in the evening
+    watchDay(17, [], { lateBy: 8 * 3600000 });
+    let r = report.build('2026-12-17');
+    assert.strictEqual(r.watch.status, 'none');
+    assert.strictEqual(render.headline(r), 'Problem: the strategies could not watch the market. No trades closed.');
+    assert.match(render.subject(r), /^MIDAS Thu, Dec 17: PROBLEM, strategies could not watch the market, no trades$/);
+    assert.match(r.notes[0], /out of 6h 30m: .*idle not at all/);
+    assert.match(r.notes[1], /MIDAS itself was running, so/);
+    const html = render.body(r);
+    assert.ok(html.indexOf('Check these') < html.indexOf('Today by strategy'), 'the problem comes first');
+    assert.match(render.text(r), /Problem: .*[\s\S]*not at all/);
+
+    // December 16: nothing at all, not even MIDAS
+    r = report.build('2026-12-16');
+    assert.strictEqual(r.watch.status, 'none');
+    assert.match(r.notes[1], /MIDAS itself was running for 0m/);
+  });
+
+  it('part of a day, a strategy that fails, and prices without 1-minute bars', () => {
+    watchDay(15, ['orb-v1', 'orb-v2', 'idle'], { from: 260 });
+    let r = report.build('2026-12-15');
+    assert.strictEqual(r.watch.status, 'partial');
+    assert.match(render.subject(r), /PROBLEM, live prices for only 2h 10m of 6h 30m, no trades/);
+    assert.match(r.notes[1], /running for 2h 10m/);
+
+    watchDay(14, ['orb-v1', 'orb-v2']);
+    watchDay(14, ['idle'], { bars: false, outcome: 'error' });
+    r = report.build('2026-12-14');
+    assert.deepStrictEqual(r.watch.byInstance, { 'orb-v1': 390, 'orb-v2': 390, idle: 0 });
+    assert.strictEqual(r.watch.status, 'partial');
+
+    watchDay(11, ['orb-v1', 'orb-v2', 'idle'], { bars: false });
+    assert.strictEqual(report.build('2026-12-11').watch.status, 'none');
+  });
+
+  it('orders that could not be sent and paused strategies are named', () => {
+    watchDay(10, ['orb-v1', 'orb-v2', 'idle']);
+    const at = et(2026, 12, 10, 11);
+    db.run(`INSERT INTO decision_log (account_id, tick_timestamp, instance_id, con_id, symbol, outcome, created_at)
+      VALUES (?, ?, 'orb-v1', 756733, 'SPY', 'rejected_at_adapter', ?)`, [fx.ACCOUNT, at, at]);
+    db.run("INSERT INTO events (type, source, detail, created_at) VALUES ('circuit_opened', 't', ?, ?)", [JSON.stringify({ instanceId: 'idle' }), at]);
+    const { notes, watch } = report.build('2026-12-10');
+    assert.strictEqual(watch.status, 'full');
+    assert.deepStrictEqual(notes, ['orb-v1 wanted to trade, but its orders could not be sent (1 try).', 'idle was paused by MIDAS after repeated errors.']);
+  });
+
+  it('a short day is measured to 13:00', () => {
+    assert.strictEqual(report.build('2026-12-24').watch.sessionMinutes, 210);
   });
 
   it('the page, the CSV and bad dates', async () => {

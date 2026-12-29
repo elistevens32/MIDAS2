@@ -27,6 +27,7 @@ const db = require('../core/db');
 const clock = require('../core/clock');
 const marketDay = require('../core/market-day');
 const attribution = require('../logging/attribution');
+const watch = require('./watch');
 
 const MIN_DAYS_FOR_RATIOS = 20;
 const TRADING_DAYS_PER_YEAR = 252;
@@ -73,13 +74,18 @@ function tradingDays(from, to) {
   return out;
 }
 
+/** Open and close of a trading day. */
+function sessionOf(date) {
+  const at = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return marketDay.startOfDate(date) + (h * 60 + m) * 60000; };
+  return { open: at('09:30'), close: at(calendar().early.get(date) || '16:00') };
+}
+
 /** The newest trading day whose session has closed by `ts`. */
 function lastClosedDay(ts) {
   let date = marketDay.marketDate(ts);
   for (let i = 0; i < 15; i++, date = marketDay.addDays(date, -1)) {
     if (!isTradingDay(date)) continue;
-    const [h, m] = (calendar().early.get(date) || '16:00').split(':').map(Number);
-    if (ts >= marketDay.startOfDate(date) + (h * 60 + m) * 60000) return date;
+    if (ts >= sessionOf(date).close) return date;
   }
   return date;
 }
@@ -238,6 +244,12 @@ function build(date = lastClosedDay(clock.now())) {
 
   const real = strategies.filter(s => !s.isTest);
   const totalCapitalCents = sum(real, s => s.capitalCents);
+  const active = real.filter(s => s.enabled).map(s => s.id);
+  let watched = null;
+  if (isTradingDay(date)) {
+    const { open, close } = sessionOf(date);
+    watched = watch.build(active, { open, until: Math.min(close, clock.now()) });
+  }
   // Positions are current, so only a report on the newest day can show them
   const isLatest = date === lastClosedDay(clock.now()) || date === marketDay.marketDate(clock.now());
   return {
@@ -253,7 +265,8 @@ function build(date = lastClosedDay(clock.now())) {
     openPositions: isLatest
       ? db.query('SELECT instance_id AS instanceId, symbol, quantity, avg_entry_cents AS avgEntryCents, opened_at AS openedAt FROM positions WHERE quantity != 0 ORDER BY instance_id, symbol')
       : null,
-    notes: dataNotes(range, dayTrades)
+    watch: watched,
+    notes: [...watch.notes(watched, active, range), ...dataNotes(range, dayTrades)]
   };
 }
 
