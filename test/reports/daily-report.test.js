@@ -83,6 +83,22 @@ function unzip(file) {
   return out;
 }
 
+describe('options', () => {
+  const { groupIntoTrades } = require('../../src/logging/attribution');
+  const fill = (action, con_id, price_cents, filled_at) => ({
+    action, con_id, price_cents, filled_at, symbol: 'SPY', sec_type: 'OPT', multiplier: 100,
+    quantity: 2, commission_cents: 130, execution_id: `${con_id}-${filled_at}`, decision_price_cents: price_cents - 1
+  });
+  it('a contract counts 100 shares, and a call and a put on one symbol are two trades', () => {
+    const trades = groupIntoTrades([fill('BUY', 1, 250, 1), fill('BUY', 2, 300, 2), fill('SELL', 1, 400, 3), fill('SELL', 2, 200, 4)]);
+    assert.deepStrictEqual(trades.map(t => [t.symbol, t.isLong, t.quantity, t.entryPrice, t.exitPrice, t.netPnLCents]), [
+      ['SPY', true, 2, 250, 400, 30000 - 260],
+      ['SPY', true, 2, 300, 200, -20000 - 260]
+    ]);
+    assert.strictEqual(trades[0].slippageCents, 200 - 200, 'one cent worse in, one cent better out');
+  });
+});
+
 describe('report, page and email', () => {
   let server, base;
   const get = async p => { const r = await fetch(base + p); return { status: r.status, type: r.headers.get('content-type'), text: await r.text() }; };
