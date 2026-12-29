@@ -147,6 +147,49 @@ describe('H5.7 deferred tasks', () => {
     assert.strictEqual(deferredTasks.getAllPending().length, 0);
   });
 
+  it('a repair that keeps failing is tried until it works: every 5 minutes for an hour, then every 30', async () => {
+    db.run('DELETE FROM bars');
+    barStore.reset();
+    db.run('DELETE FROM watchlist');
+    db.run("INSERT INTO watchlist (account_id, symbol, con_id, mode, enabled, created_at) VALUES (?, 'SPY', ?, 'trade', 1, 0)", [ACCOUNT, SPY]);
+    let online = false;
+    let requests = 0;
+    const alerts = [];
+    const ib = {
+      reqHistoricalData(reqId) {
+        requests++;
+        setImmediate(() => {
+          if (online) dispatcher.dispatch(ACCOUNT, EventType.HISTORICAL_DATA_END, { reqId });
+          else dispatcher.dispatch(ACCOUNT, EventType.ERROR, { reqId, code: 10197, error: new Error('No market data during competing live session') });
+        });
+      },
+      cancelHistoricalData() {}
+    };
+    dataQuality.wire({ getIbkr: () => ({ accountId: ACCOUNT, ib }), sleep: async ms => clock.advanceTestTime(ms), sendAlert: a => alerts.push(a) });
+
+    await dataQuality.repairGaps({ reason: 'startup' });
+    const waits = [];
+    const next = async () => {
+      const pending = deferredTasks.getAllPending();
+      assert.strictEqual(pending.length, 1, `one retry waits after ${waits.length} retries`);
+      waits.push(Math.round((pending[0].run_after - clock.now()) / MIN));
+      clock.setTestTime(pending[0].run_after);
+      const before = requests;
+      const [run] = await dataQuality.processDeferred(clock.now());
+      assert.strictEqual(run.outcome, 'success');
+      assert.ok(requests > before, 'IBKR was asked again');
+    };
+    for (let i = 0; i < 15; i++) await next();
+    assert.deepStrictEqual(waits, [...Array(12).fill(5), 30, 30, 30]);
+    assert.strictEqual(gapCauses().length, 1);
+    assert.strictEqual(alerts.filter(a => a.alertKey === 'gap:unrepaired:SPY').length, 2, 'not one alert per retry');
+
+    online = true;
+    await next();
+    assert.strictEqual(gapCauses().length, 0);
+    assert.strictEqual(deferredTasks.getAllPending().length, 0);
+  });
+
   it('h5_deferred switched off: nothing runs', async () => {
     process.env.MIDAS_HOOKUP_H5_DEFERRED = 'false';
     let ran = false;

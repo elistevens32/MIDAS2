@@ -614,7 +614,8 @@ async function doRepairGaps({ timestamp, reason = 'manual', symbols, attempt = 0
 
   const restartGuard = backfill.getRestartGuardStatus();
   if (restartGuard.wouldEscalate) {
-    return { ran: false, reason: 'restart_loop' };
+    // Skipped, not dropped: look again when the restarts are behind us
+    return { ran: false, reason: 'restart_loop', retry: scheduleGapRetry(attempt, GAP_RETRY_SLOW_MS) };
   }
 
   const windows = recentSessionWindows(now);
@@ -670,11 +671,11 @@ async function doRepairGaps({ timestamp, reason = 'manual', symbols, attempt = 0
 
     if (s.unresolved === 0) {
       clearCause('market_data_gap', { resource: p.symbol, reason: `gaps repaired (${s.stored} bars stored)` });
-    } else {
+    } else if (gapAlertDue(attempt)) {
       sendAlert({
         severity: 'error',
         alertKey: `gap:unrepaired:${p.symbol}`,
-        message: `MISSING BARS NOT REPAIRED: ${p.symbol}\n\n${s.unresolved} gap(s) could not be fetched from IBKR (${s.error}).\n${p.symbol} stays in reduce_only (market_data_gap) until repaired.`
+        message: `MISSING BARS NOT REPAIRED: ${p.symbol}\n\n${s.unresolved} gap(s) could not be fetched from IBKR (${s.error}).\n${p.symbol} stays in reduce_only (market_data_gap) until repaired. MIDAS keeps trying.`
       });
     }
   }
@@ -1216,15 +1217,29 @@ async function fetchCalendars({ timestamp, reason = 'scheduled' } = {}) {
 
 const DEFERRED_GAP_REPAIR = 'data_quality.gap_repair';
 const GAP_RETRY_DELAY_MS = 5 * MIN_MS;
-const GAP_RETRY_MAX_ATTEMPTS = 12; // an hour of retries, then the alert stands
+const GAP_RETRY_SLOW_MS = 30 * MIN_MS;
+const GAP_RETRY_FAST_ATTEMPTS = 12; // an hour of quick retries, then slow ones
+const GAP_ALERTS_EVERY = 48;        // slow retries between reminders: a day
 
-function scheduleGapRetry(attempt) {
+/**
+ * Try again later, for as long as the gap is there: the symbol takes no new
+ * entries until it is repaired, and nobody may be around to restart MIDAS.
+ */
+function scheduleGapRetry(attempt, delayMs = attempt > GAP_RETRY_FAST_ATTEMPTS ? GAP_RETRY_SLOW_MS : GAP_RETRY_DELAY_MS) {
   if (!isEnabled('deferred')) return null;
-  if (attempt > GAP_RETRY_MAX_ATTEMPTS) return { scheduled: false, reason: 'max_attempts' };
-  const pending = deferredTasks.getAllPending().some(t => t.task_type === DEFERRED_GAP_REPAIR);
+  // A retry that is due is the one running now: its row is consumed only when
+  // it ends, so it must not count as the next one.
+  const now = clock.now();
+  const pending = deferredTasks.getAllPending().some(t => t.task_type === DEFERRED_GAP_REPAIR && t.run_after > now);
   if (pending) return { scheduled: false, reason: 'already_pending' };
-  const id = deferredTasks.scheduleAfter(DEFERRED_GAP_REPAIR, { attempt }, GAP_RETRY_DELAY_MS);
+  const id = deferredTasks.scheduleAfter(DEFERRED_GAP_REPAIR, { attempt }, delayMs);
   return { scheduled: true, id, attempt };
+}
+
+/** Alert on the first failure, when the quick retries end, then once a day. */
+function gapAlertDue(attempt) {
+  if (attempt < GAP_RETRY_FAST_ATTEMPTS) return attempt === 0;
+  return (attempt - GAP_RETRY_FAST_ATTEMPTS) % GAP_ALERTS_EVERY === 0;
 }
 
 /**
