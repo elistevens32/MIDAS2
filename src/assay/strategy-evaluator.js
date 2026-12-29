@@ -50,6 +50,8 @@ function evaluate({
     timestamp,
     targetPosition: null,
     nextState: null,
+    bracket: null, // optional { stopPriceCents, targetPriceCents } for an entry
+    reason: null,  // optional, for the decision log
     outcome: null,
     error: null,
     durationMs: null
@@ -151,6 +153,8 @@ function evaluate({
   // SUCCESS
   result.targetPosition = evalResult.targetPosition;
   result.nextState = evalResult.nextState;
+  result.bracket = evalResult.bracket || null;
+  result.reason = evalResult.reason || null;
   result.outcome = 'success';
   result.durationMs = clock.now() - startTime;
 

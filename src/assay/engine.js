@@ -147,8 +147,9 @@ function evaluate(context) {
   return {
     normalizedTarget: result.targetPosition,
     reason: result.outcome === 'success'
-      ? `Strategy ${instanceConfig.strategyName} signal`
+      ? result.reason || `Strategy ${instanceConfig.strategyName} signal`
       : result.error,
+    bracket: result.bracket,
     source: 'assay-engine',
     strategyName: instanceConfig.strategyName,
     evaluationOutcome: result.outcome,

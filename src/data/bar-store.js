@@ -188,7 +188,9 @@ function addToRingBuffer(buffer, bar) {
   };
 
   // Check if bar already exists (by openTime)
-  const existingIndex = buffer.bars.findIndex(b => b.openTime === bar.openTime);
+  let existingIndex = buffer.bars.length - 1; // sorted: newest first is the usual case
+  while (existingIndex >= 0 && buffer.bars[existingIndex].openTime > bar.openTime) existingIndex--;
+  if (existingIndex >= 0 && buffer.bars[existingIndex].openTime !== bar.openTime) existingIndex = -1;
   if (existingIndex >= 0) {
     // Update existing bar
     buffer.bars[existingIndex] = normalizedBar;
@@ -256,10 +258,11 @@ function getClosedBarsAsOf({ symbol, timeframe, asOf, count }) {
   // Try ring buffer first
   const buffer = ringBuffers.get(getBufferKey(symbol, timeframe));
   if (buffer && buffer.bars.length > 0) {
-    const closedBars = buffer.bars
-      .filter(bar => bar.openTime <= maxOpenTime)
-      .sort((a, b) => b.openTime - a.openTime) // Newest first
-      .slice(0, count);
+    // The buffer is kept oldest first: find the last closed bar from the end
+    // and copy only what was asked for (this runs several times per bar).
+    let end = buffer.bars.length;
+    while (end > 0 && buffer.bars[end - 1].openTime > maxOpenTime) end--;
+    const closedBars = buffer.bars.slice(Math.max(0, end - count), end).reverse(); // Newest first
 
     if (closedBars.length >= count) {
       return closedBars;

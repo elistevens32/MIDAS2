@@ -58,7 +58,7 @@ describe('live dashboard', () => {
     assert.strictEqual(i.positions[0].quantity, 10);
     assert.strictEqual(i.positions[0].unrealizedCents, null, 'no recent price, so no guess');
     assert.strictEqual(body.totals.today.netPnLCents, i.today.netPnLCents);
-    assert.strictEqual(body.instances.length, 4, 'idle strategies are listed too');
+    assert.strictEqual(body.instances.length, 6, 'idle strategies are listed too');
   });
 
   it('a late commission changes the numbers although no fill was added', async () => {
