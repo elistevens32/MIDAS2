@@ -13,11 +13,12 @@
  * - Handle session_open (start runners)
  * - Handle session_close (stop runners)
  * - Deferred start when connection not ready at market open
+ * - Start again, during the session, a runner that failed or went quiet
  */
 
 const clock = require('../core/clock');
 const db = require('../core/db');
-const { SessionRunner } = require('./session-runner');
+const { SessionRunner, SessionState } = require('./session-runner');
 const { MarketDataGate } = require('./market-data-gate');
 const { SnapshotQuoteManager } = require('./snapshot-quote');
 
@@ -37,6 +38,9 @@ const deferredStarts = new Map();
 
 // Configuration
 const DEFERRED_TIMEOUT_MS = 2 * 60 * 60 * 1000; // 2 hours
+
+// A running runner with no 5-second bar for this long is started again
+const STALLED_MS = 2 * 60 * 1000;
 
 /**
  * Get watchlist for an account from database.
@@ -168,7 +172,10 @@ async function startRunnerFor(accountId, getAdapter, options = {}) {
 
     // Register deferred start (one-time)
     if (!deferredStarts.has(accountId) && adapter.supervisor) {
+      const entry = { timeout: null, registered: clock.now() };
+      deferredStarts.set(accountId, entry);
       adapter.supervisor.once('ready', async () => {
+        if (deferredStarts.get(accountId) !== entry) return; // the session closed meanwhile
         console.log(`[SessionRunnerRegistry] ${accountId} now ready, starting deferred session`);
 
         // Clear mode cause
@@ -196,7 +203,7 @@ async function startRunnerFor(accountId, getAdapter, options = {}) {
       });
 
       // Set timeout alert
-      const timeout = setTimeout(() => {
+      entry.timeout = setTimeout(() => {
         if (deferredStarts.has(accountId)) {
           console.error(`[SessionRunnerRegistry] ALERT: ${accountId} still deferred after 2 hours`);
 
@@ -213,8 +220,6 @@ async function startRunnerFor(accountId, getAdapter, options = {}) {
           }
         }
       }, DEFERRED_TIMEOUT_MS);
-
-      deferredStarts.set(accountId, { timeout, registered: clock.now() });
     }
 
     return;
@@ -238,17 +243,75 @@ async function startRunnerFor(accountId, getAdapter, options = {}) {
       },
       requestMarketDataType: (type) => {
         api.reqMarketDataType(type);
-      }
+      },
+      cancelRealTimeBars: (reqId) => api.cancelRealTimeBars(reqId),
+      cancelMktData: (reqId) => api.cancelMktData(reqId)
     });
 
     if (result.started) {
       console.log(`[SessionRunnerRegistry] Started runner for ${accountId}`);
+      clearSessionCauses(accountId);
     } else {
       console.error(`[SessionRunnerRegistry] Failed to start runner for ${accountId}: ${result.reason}`);
     }
   } catch (err) {
     console.error(`[SessionRunnerRegistry] Error starting runner for ${accountId}:`, err.message);
   }
+}
+
+/**
+ * A started session ends both "it did not start" causes. They live in the
+ * database, so one from an earlier day or an earlier run of MIDAS would
+ * otherwise block entries forever.
+ */
+function clearSessionCauses(accountId) {
+  if (!enforcer) return;
+  for (const cause of ['session_deferred', 'session_never_started']) {
+    try {
+      enforcer.clearModeCause(cause, {
+        resource: accountId, clearedBy: 'session-runner-registry', reason: 'Session runner started'
+      });
+    } catch (err) {
+      console.error(`[SessionRunnerRegistry] Failed to clear ${cause}: ${err.message}`);
+    }
+  }
+}
+
+/**
+ * During market hours: start again every runner that failed (no live data yet,
+ * no first bar) or that runs but gets no bars any more (Gateway reconnected).
+ * Accounts that are not connected wait for the next call.
+ *
+ * @param {Function} getAdapter - Function to get adapter for account
+ * @returns {Promise<Array>} [{ accountId, why, state }] of the runners tried
+ */
+async function retryRunners(getAdapter) {
+  const tried = [];
+  for (const [accountId, runner] of sessionRunners) {
+    const quiet = runner.state === SessionState.RUNNING && clock.now() - runner.lastBarAt > STALLED_MS;
+    if (runner.state !== SessionState.ERROR && !quiet) continue;
+
+    let api = null;
+    try {
+      const adapter = getAdapter(accountId);
+      if (adapter.isConnected()) api = adapter.getApi();
+    } catch (err) {
+      console.warn(`[SessionRunnerRegistry] Cannot get adapter for ${accountId}: ${err.message}`);
+    }
+    if (!api) continue;
+
+    const why = quiet ? 'no 5-second bars' : 'start failed';
+    console.warn(`[SessionRunnerRegistry] ${accountId}: starting the runner again (${why})`);
+    if (quiet) {
+      runner.stop({
+        cancelRealTimeBars: (reqId) => api.cancelRealTimeBars(reqId),
+        cancelMktData: (reqId) => api.cancelMktData(reqId)
+      });
+    }
+    await startRunnerFor(accountId, getAdapter);
+    tried.push({ accountId, why, state: runner.state });
+  }
+  return tried;
 }
 
 /**
@@ -350,6 +413,7 @@ module.exports = {
   createSessionRunners,
   handleSessionOpen,
   handleSessionClose,
+  retryRunners,
   getRunner,
   getAllRunners,
   getStatus,

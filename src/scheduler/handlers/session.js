@@ -27,6 +27,8 @@
 const clock = require('../../core/clock');
 const db = require('../../core/db');
 const eventLog = require('../../core/event-log');
+const bell = require('../bell');
+const resourceRegistry = require('../../core/resource-registry');
 const systemKv = require('../../core/system-kv');
 const subscriptionManager = require('../../data/subscription-manager');
 const barStore = require('../../data/bar-store');
@@ -43,6 +45,10 @@ const initializedAccounts = new Set();
 
 // Accounts whose bar feed starts when IBKR connects
 const awaitingConnection = new Set();
+
+// While the market is open, runners that failed or went quiet are started again
+const RETRY_INTERVAL_MS = 3 * 60 * 1000;
+let retryTimer = null;
 
 // Track if session runners have been created
 let sessionRunnersCreated = false;
@@ -160,7 +166,29 @@ async function sessionOpen(context) {
     });
   }
 
+  if (!retryTimer) {
+    retryTimer = resourceRegistry.registerInterval('session-retry', () => {
+      retrySession().catch(err => console.error(`[SESSION] Retry failed: ${err.message}`));
+    }, RETRY_INTERVAL_MS);
+  }
+
   console.log(`[SESSION] Market open complete`);
+}
+
+/**
+ * Every few minutes from the open to the close: start failed or quiet runners
+ * again, so live data that arrives late or a Gateway reconnect does not cost
+ * the rest of the day. The 1-minute feed of those accounts is checked too.
+ */
+async function retrySession() {
+  const now = clock.now();
+  if (!MARKET_HOURS_PHASES.includes(bell.getPhase('SPY', now).phase)) return [];
+
+  const adapterRegistry = require('../../broker/adapter-registry');
+  const tried = await sessionRunnerRegistry.retryRunners((accountId) => adapterRegistry.getAdapter(accountId));
+  for (const { accountId } of tried) subscribeWatchlist(accountId);
+  if (tried.length > 0) eventLog.logEvent('session_runners_retried', 'scheduler', { timestamp: now, tried });
+  return tried;
 }
 
 /**
@@ -356,6 +384,8 @@ async function sessionClose(context) {
   const { timestamp } = context;
 
   console.log('[SESSION] Market close - stopping bar subscriptions');
+  if (retryTimer) resourceRegistry.clearInterval(retryTimer);
+  retryTimer = null;
 
   // Log the session close event
   eventLog.logEvent('session_close', 'scheduler', {
@@ -476,7 +506,7 @@ async function sessionCloseWarning(context) {
   // Future: stop new entries, allow only exits
 }
 
-const { PHASES: BELL_PHASES } = require('../bell');
+const BELL_PHASES = bell.PHASES;
 
 // Phases during which the session is open (from Bell).
 const MARKET_HOURS_PHASES = [
@@ -563,6 +593,7 @@ async function handleMissedTransition(context) {
 
 module.exports = {
   sessionOpen,
+  retrySession,
   endOfDayFlatten,
   prepareTradingForAccount,
   sessionClose,
