@@ -93,7 +93,7 @@ function setSessionCalculator(calculator) {
  */
 function build({ timestamp, instanceId, symbol, conId, instanceConfig, lastEvaluationAt }) {
   // Get bars (immutable view)
-  const bars = getBars(symbol, timestamp, instanceConfig.timeframes);
+  const bars = getBars(symbol, timestamp, instanceConfig.timeframes, lookbackBars(instanceConfig.params));
 
   // Get position state (this instance's)
   const position = getPosition(conId, instanceId);
@@ -167,10 +167,18 @@ function build({ timestamp, instanceId, symbol, conId, instanceConfig, lastEvalu
   return Object.freeze(context);
 }
 
+// Closed bars per timeframe a strategy sees unless its params set lookbackBars
+const DEFAULT_LOOKBACK_BARS = 500;
+
+function lookbackBars(params) {
+  const n = params && params.lookbackBars;
+  return Number.isInteger(n) && n > 0 ? n : DEFAULT_LOOKBACK_BARS;
+}
+
 /**
- * Get bars for symbol across timeframes.
+ * Get bars for symbol across timeframes (newest first, as the bar store returns them).
  */
-function getBars(symbol, asOfTimestamp, timeframes) {
+function getBars(symbol, asOfTimestamp, timeframes, count = DEFAULT_LOOKBACK_BARS) {
   const bars = {};
 
   for (const tf of timeframes) {
@@ -179,7 +187,7 @@ function getBars(symbol, asOfTimestamp, timeframes) {
         symbol,
         timeframe: tf,
         asOf: asOfTimestamp,
-        limit: 500 // Generous lookback
+        count
       });
     } catch (err) {
       // Fail closed - empty bars
@@ -413,6 +421,7 @@ module.exports = {
   setSessionCalculator,
   setPendingSource,
   toNewYorkParts,
+  lookbackBars,
   reset,
   OPENING_DRIVE_MINUTES
 };

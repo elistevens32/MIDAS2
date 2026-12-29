@@ -46,10 +46,20 @@ function provider() {
 // daily_summary approved by Eli 2026-12-23 (Telegram Daily Summary topic).
 // daily_report: Eli asked for a daily report email, 2026-12-24.
 const EXPECTED_ON = [
-  'backup_verify', 'cold_restart_pending', 'connection_daily_reset',
-  'connection_health', 'daily_report', 'daily_summary', 'database_backup_daily', 'escalation_check',
-  'gateway_restart_verify', 'healthcheck_ping', 'heartbeat',
-  'session_close', 'session_open'
+  'backup_verify',
+  'cold_restart_pending',
+  'connection_daily_reset',
+  'connection_health',
+  'daily_report',
+  'daily_summary',
+  'database_backup_daily',
+  'end_of_day_flatten',
+  'escalation_check',
+  'gateway_restart_verify',
+  'healthcheck_ping',
+  'heartbeat',
+  'session_close',
+  'session_open'
 ];
 
 describe('scheduled tasks from config/scheduled-tasks.yaml', () => {
@@ -76,7 +86,7 @@ describe('scheduled tasks from config/scheduled-tasks.yaml', () => {
     const on = tasks.filter(t => t.enabled === true).map(t => t.id).sort();
     assert.deepStrictEqual(on, EXPECTED_ON);
     const flatten = tasks.find(t => t.id === 'end_of_day_flatten');
-    assert.strictEqual(flatten.enabled, false, 'end-of-day flatten stays off (swing trading later)');
+    assert.strictEqual(flatten.enabled, true, 'end-of-day flatten is on while all strategies are day strategies (Eli, 2026-12-29)');
     assert.strictEqual(tasks.find(t => t.id === 'session_open').catch_up_policy, 'skip');
   });
 
@@ -146,10 +156,10 @@ describe('scheduled tasks from config/scheduled-tasks.yaml', () => {
 
   it('only: [...] limits the call to those tasks; enabled still decides', () => {
     db.run("UPDATE scheduled_tasks SET enabled = 1 WHERE id = 'journal_cleanup'"); // simulate drift
-    const r = taskConfig.loadFromConfig({ only: ['heartbeat', 'end_of_day_flatten'], now: NOW });
-    assert.deepStrictEqual(r.loaded.sort(), ['end_of_day_flatten', 'heartbeat']);
+    const r = taskConfig.loadFromConfig({ only: ['heartbeat', 'bar_retention_cleanup'], now: NOW });
+    assert.deepStrictEqual(r.loaded.sort(), ['bar_retention_cleanup', 'heartbeat']);
     assert.deepStrictEqual(r.enabled, ['heartbeat']);
-    assert.strictEqual(recurringTasks.getTask('end_of_day_flatten').enabled, 0);
+    assert.strictEqual(recurringTasks.getTask('bar_retention_cleanup').enabled, 0);
     assert.strictEqual(recurringTasks.getTask('journal_cleanup').enabled, 1, 'untouched by an only-call');
     taskConfig.loadFromConfig({ now: NOW });
     assert.strictEqual(recurringTasks.getTask('journal_cleanup').enabled, 0, 'a full load restores the YAML');
