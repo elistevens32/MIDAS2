@@ -98,9 +98,11 @@ function calculate(context, signal) {
   // Calculate max shares we could hold
   // maxValue = equity * maxPositionPercent
   // maxShares = maxValue / pricePerShare
-  const ownPercent = context.params && context.params.maxPositionPercent;
-  const percent = ownPercent > 0 && ownPercent <= 1 ? ownPercent : config.maxPositionPercent;
-  const maxValueCents = equityCents * percent;
+  // params.maxPositionPercent overrides the global share of equity per position
+  const params = context.params || {};
+  const maxPositionPercent = params.maxPositionPercent > 0 && params.maxPositionPercent <= 1
+    ? params.maxPositionPercent : config.maxPositionPercent;
+  const maxValueCents = equityCents * maxPositionPercent;
   const maxShares = Math.floor(maxValueCents / priceCents);
 
   // Apply normalized target (-1.0 to +1.0)
@@ -121,12 +123,15 @@ function calculate(context, signal) {
   const currentShares = context.position?.quantity || 0;
 
   // A strategy that sizes its own trades (signal.shares, from the distance to
-  // its stop) gets that many, never more than the limits above. While it holds
-  // in that direction the size stays put: no adding or trimming as prices move.
+  // its stop) gets that many, never more than the limits above.
   if (Number.isInteger(signal.shares) && signal.shares > 0) {
-    targetShares = currentShares !== 0 && Math.sign(currentShares) === Math.sign(normalizedTarget)
-      ? currentShares
-      : Math.sign(targetShares) * Math.min(Math.abs(targetShares), signal.shares);
+    targetShares = Math.sign(targetShares) * Math.min(Math.abs(targetShares), signal.shares);
+  }
+
+  // params.noAdds: once in, keep the size. An add has no stop or target of its
+  // own, and a half-filled stop would otherwise be bought back.
+  if (params.noAdds === true && currentShares !== 0 && Math.sign(normalizedTarget) === Math.sign(currentShares)) {
+    targetShares = currentShares;
   }
 
   // Calculate delta

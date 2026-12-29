@@ -95,6 +95,7 @@ function build(context, intent, signal) {
       parentOrderId: entryOrderId,
       clientOrderId: stopOrderId,
       decisionPriceCents,
+      bracket: signal && signal.bracket,
       now
     });
 
@@ -104,6 +105,7 @@ function build(context, intent, signal) {
       parentOrderId: entryOrderId,
       clientOrderId: targetOrderId,
       decisionPriceCents,
+      bracket: signal && signal.bracket,
       now
     });
 
@@ -169,12 +171,12 @@ function buildEntryOrder({ context, intent, clientOrderId, decisionPriceCents, n
 /**
  * Build stop loss order.
  */
-function buildStopOrder({ context, intent, parentOrderId, clientOrderId, decisionPriceCents, now }) {
+function buildStopOrder({ context, intent, parentOrderId, clientOrderId, decisionPriceCents, bracket, now }) {
   // Stop is on the opposite side of entry
   const stopAction = intent.action === 'BUY' ? 'SELL' : 'BUY';
 
   // Calculate stop price
-  const { stopPriceCents } = getBracketPrices(context, intent, decisionPriceCents);
+  const { stopPriceCents } = getBracketPrices(context, intent, decisionPriceCents, bracket);
 
   return {
     clientOrderId,
@@ -199,12 +201,12 @@ function buildStopOrder({ context, intent, parentOrderId, clientOrderId, decisio
 /**
  * Build profit target order.
  */
-function buildTargetOrder({ context, intent, parentOrderId, clientOrderId, decisionPriceCents, now }) {
+function buildTargetOrder({ context, intent, parentOrderId, clientOrderId, decisionPriceCents, bracket, now }) {
   // Target is on the opposite side of entry
   const targetAction = intent.action === 'BUY' ? 'SELL' : 'BUY';
 
   // Calculate target price
-  const { targetPriceCents } = getBracketPrices(context, intent, decisionPriceCents);
+  const { targetPriceCents } = getBracketPrices(context, intent, decisionPriceCents, bracket);
 
   return {
     clientOrderId,
@@ -249,11 +251,19 @@ function getDecisionPrice(context) {
 /**
  * Stop and target prices in cents for a bracket.
  *
- * Instance params stopOffsetPercent / targetOffsetPercent (e.g. 0.02 / 0.04,
- * as the Control instance has) take precedence; otherwise the fixed cent
+ * Prices the strategy set (signal.bracket) come first; the validator refuses
+ * them if the market has already passed one. Then instance params stopOffsetPercent / targetOffsetPercent (e.g. 0.02 / 0.04,
+ * as the Control instance has); otherwise the fixed cent
  * distances from builder config are used.
  */
-function getBracketPrices(context, intent, decisionPriceCents) {
+function getBracketPrices(context, intent, decisionPriceCents, bracket) {
+  if (bracket) {
+    const { stopPriceCents, targetPriceCents } = bracket;
+    if (!(Number.isInteger(stopPriceCents) && stopPriceCents > 0 && Number.isInteger(targetPriceCents) && targetPriceCents > 0)) {
+      throw new Error(`Strategy bracket prices must be positive whole cents: ${JSON.stringify(bracket)}`);
+    }
+    return { stopPriceCents, targetPriceCents };
+  }
   const params = context.params || {};
   const isLong = intent.action === 'BUY';
   if (params.stopOffsetPercent > 0 && params.targetOffsetPercent > 0) {

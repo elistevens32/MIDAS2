@@ -31,7 +31,7 @@ const DEFAULTS = Object.freeze({
   exitMinutesToClose: 15,
   entryTimeoutMs: 3 * MIN,
   rewardRisk: 2,
-  riskDollars: 50
+  riskDollars: 500
 });
 
 function createInitialState() {

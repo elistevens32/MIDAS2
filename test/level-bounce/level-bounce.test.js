@@ -96,9 +96,9 @@ describe('strategy decisions', () => {
     assert.strictEqual(up.m, 95);
     assert.strictEqual(up.state.side, 'long');
     assert.ok(up.state.stop < LEVEL && up.state.goal > 70690);
-    // $50 at risk, $100 to make
+    // $500 at risk, $1,000 to make
     const risk = 70690 - up.state.stop;
-    assert.strictEqual(up.state.shares, Math.floor(5000 / risk));
+    assert.strictEqual(up.state.shares, Math.floor(50000 / risk));
     assert.strictEqual(up.state.goal, 70690 + 2 * risk);
 
     const down = firstTrade(flip(bars), { daily: mirroredDaily });
@@ -154,7 +154,7 @@ describe('position sizer with a strategy-sized trade', () => {
   });
 
   it('holds without resizing, and closes in full', () => {
-    assert.strictEqual(size(1, 10, 7), 0);
+    assert.strictEqual(size(1, 10, 7, { noAdds: true }), 0);
     assert.strictEqual(size(0, null, 7), -7);
   });
 
@@ -265,13 +265,18 @@ describe('a day on paper (mock IB Gateway, SPY shares)', () => {
     assert.ok(filled.length >= 2, JSON.stringify(orders));
     assert.strictEqual(filled[0].action, 'BUY');
     const size = orders[0].quantity;
-    assert.ok(size >= 1 && size <= 34, `size ${size}`);
-    assert.ok(orders.every(o => o.quantity === size || o.quantity <= 34));
+    assert.ok(size >= 1 && size <= 130, `size ${size}`);
+    assert.ok(orders.every(o => o.quantity === size || o.quantity <= 130));
     const bought = filled.filter(o => o.action === 'BUY').reduce((n, o) => n + o.quantity, 0);
     const sold = filled.filter(o => o.action === 'SELL').reduce((n, o) => n + o.quantity, 0);
     assert.strictEqual(bought, sold);
     assert.ok(filled.length <= 6, `${filled.length} fills: the position was adjusted while held`);
-    assert.ok(orders.some(o => o.order_type === 'STP'), 'no protective stop');
+    const legs = db.query("SELECT order_type, stop_price_cents AS stop, limit_price_cents AS goal FROM orders WHERE instance_id = ? AND bracket_role IN ('stop', 'target') ORDER BY created_at, rowid", [INSTANCE]);
+    const stop = legs.find(o => o.order_type === 'STP').stop;
+    const goal = legs.find(o => o.order_type === 'LMT').goal;
+    // The strategy's own prices, not the 1.5% / 3% fallback (about 69,600 and 72,800)
+    assert.ok(stop > 69800 && stop < LEVEL, `stop ${stop}`);
+    assert.ok(goal > 70690 && goal < 72500, `target ${goal}`);
     const held = db.queryOne('SELECT COALESCE(SUM(quantity), 0) AS q FROM positions WHERE instance_id = ?', [INSTANCE]).q;
     assert.strictEqual(held, 0, 'still holding at the close');
     assert.strictEqual(mock.workingOrders().length, 0, 'orders left working');

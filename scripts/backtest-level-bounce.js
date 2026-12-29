@@ -3,7 +3,7 @@
 /**
  * Backtest the level-bounce signal on SPY shares, long and short.
  *
- * Usage: node scripts/backtest-level-bounce.js <5min.json> <30min.json> [--risk=50] [--max-shares=34] [--trades]
+ * Usage: node scripts/backtest-level-bounce.js <5min.json> <30min.json> [--risk=500] [--max-shares=130] [--trades]
  *
  * Input files hold parallel arrays: time (ISO), open, high, low, close, volume.
  * The 30-minute file supplies the daily bars for support and resistance.
@@ -24,7 +24,7 @@ const option = (name, fallback) => {
   return arg ? Number(arg.split('=')[1]) : fallback;
 };
 const RISK = option('risk', DEFAULTS.riskDollars);
-const MAX_SHARES = option('max-shares', 34);
+const MAX_SHARES = option('max-shares', 130);
 const SLIPPAGE = 0.01;
 
 function load(file) {

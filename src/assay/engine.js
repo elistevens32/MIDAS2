@@ -148,8 +148,9 @@ function evaluate(context) {
     normalizedTarget: result.targetPosition,
     shares: result.shares || null, // a strategy that sizes its own trades
     reason: result.outcome === 'success'
-      ? `Strategy ${instanceConfig.strategyName} signal`
+      ? result.reason || `Strategy ${instanceConfig.strategyName} signal`
       : result.error,
+    bracket: result.bracket,
     source: 'assay-engine',
     strategyName: instanceConfig.strategyName,
     evaluationOutcome: result.outcome,
