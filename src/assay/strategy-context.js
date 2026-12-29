@@ -176,6 +176,18 @@ function lookbackBars(params) {
 }
 
 /**
+ * A year of closed daily bars, newest first. MIDAS does not store daily bars;
+ * chart-history loads them from IBKR in the background, so this is empty for
+ * the first seconds after a start.
+ */
+function getDailyBars(symbol, asOf) {
+  const dayMs = 24 * 60 * 60 * 1000;
+  return require('../data/chart-history').getBars({ symbol, timeframe: '1d', count: 260 }).bars
+    .filter(b => b.openTime + dayMs <= asOf)
+    .sort((a, b) => b.openTime - a.openTime);
+}
+
+/**
  * Get bars for symbol across timeframes (newest first, as the bar store returns them).
  */
 function getBars(symbol, asOfTimestamp, timeframes, count = DEFAULT_LOOKBACK_BARS) {
@@ -183,6 +195,10 @@ function getBars(symbol, asOfTimestamp, timeframes, count = DEFAULT_LOOKBACK_BAR
 
   for (const tf of timeframes) {
     try {
+      if (tf === '1d') {
+        bars[tf] = getDailyBars(symbol, asOfTimestamp);
+        continue;
+      }
       bars[tf] = barStore.getClosedBarsAsOf({
         symbol,
         timeframe: tf,

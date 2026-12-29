@@ -1,6 +1,6 @@
 # Day trading strategies (paper)
 
-Two SPY strategies, one instance each. Files: `src/strategies/<name>.js`;
+Two SPY strategies, one instance each (a third is described at the end). Files: `src/strategies/<name>.js`;
 shared code in `src/strategies/lib/`. Registered, switched off, by migration 380.
 
 "Weighted volume at price" is read as volume-weighted price levels: a volume
@@ -43,3 +43,21 @@ result (81 trades, +0.22 R), so that filter is unproven too.
   `end_of_day_flatten` does, and is on in `config/scheduled-tasks.yaml` (close
   minus 3 minutes). Switch it off before any strategy holds overnight.
 - MIDAS must see at least one full earlier session. The feed loads 5 days at the open.
+
+## Third strategy: level-bounce
+
+SPY shares, long and short, from another trader's notes. Migration 381 registers
+it as `level-bounce-SPY`, switched off. File: `src/strategies/level-bounce.js`.
+
+- Entry: price touches support or resistance, then a 5-minute bar closes back
+  off it, in the direction of the 9 and 21 EMAs and on the right side of VWAP.
+  The notes give no trigger, so this rule is ours.
+- Levels: daily swing highs and lows, yesterday's high and low, and
+  yesterday's volume profile (busiest price and value area).
+- Size: loses $500 at the stop, makes $1,000 at the target, up to 130 shares or
+  95% of equity. A trade that would need more is made smaller, and risks less.
+- At most 3 trades a day, flat 15 minutes before the close.
+
+First check, 13 sessions (Dec 10 to 29), costs included: 14 trades, 5 wins,
+-$612. Too few to judge, but it does not support the 72% win rate in the notes.
+Rerun with `scripts/backtest-level-bounce.js`.

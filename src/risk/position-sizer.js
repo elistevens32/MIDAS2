@@ -122,6 +122,12 @@ function calculate(context, signal) {
   // Get current position
   const currentShares = context.position?.quantity || 0;
 
+  // A strategy that sizes its own trades (signal.shares, from the distance to
+  // its stop) gets that many, never more than the limits above.
+  if (Number.isInteger(signal.shares) && signal.shares > 0) {
+    targetShares = Math.sign(targetShares) * Math.min(Math.abs(targetShares), signal.shares);
+  }
+
   // params.noAdds: once in, keep the size. An add has no stop or target of its
   // own, and a half-filled stop would otherwise be bought back.
   if (params.noAdds === true && currentShares !== 0 && Math.sign(normalizedTarget) === Math.sign(currentShares)) {

@@ -152,6 +152,7 @@ function evaluate({
 
   // SUCCESS
   result.targetPosition = evalResult.targetPosition;
+  result.shares = Number.isInteger(evalResult.shares) && evalResult.shares > 0 ? evalResult.shares : null;
   result.nextState = evalResult.nextState;
   result.bracket = evalResult.bracket || null;
   result.reason = evalResult.reason || null;
