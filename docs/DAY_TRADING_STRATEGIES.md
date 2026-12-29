@@ -40,5 +40,6 @@ result (81 trades, +0.22 R), so that filter is unproven too.
 ## Known limits
 
 - The strategy's own exit does not know early closes (next: 2027-11-26).
-  `end_of_day_flatten` does, but is off in `config/scheduled-tasks.yaml`.
+  `end_of_day_flatten` does, and is on in `config/scheduled-tasks.yaml` (close
+  minus 3 minutes). Switch it off before any strategy holds overnight.
 - MIDAS must see at least one full earlier session. The feed loads 5 days at the open.
