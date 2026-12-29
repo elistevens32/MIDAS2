@@ -9,6 +9,11 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert');
 const net = require('net');
+const tls = require('tls');
+const fs = require('fs');
+const os = require('os');
+const zlib = require('zlib');
+const { spawnSync } = require('child_process');
 const path = require('path');
 const express = require('express');
 
@@ -19,6 +24,7 @@ const report = require('../../src/reports/daily-report');
 const render = require('../../src/reports/render');
 const smtp = require('../../src/reports/smtp');
 const email = require('../../src/reports/daily-email');
+const worksheet = require('../../src/reports/worksheet');
 const reporting = require('../../src/scheduler/handlers/reporting');
 
 const et = (y, m, d, h, min = 0) => Date.UTC(y, m - 1, d, h + 5, min); // winter
@@ -59,6 +65,23 @@ describe('ratios', () => {
     assert.strictEqual(report.stats([t(-100)]).maxDrawdownCents, 100);
   });
 });
+
+/** Read a zip through its directory, the way a spreadsheet program does. */
+function unzip(file) {
+  const out = {};
+  const end = file.lastIndexOf(Buffer.from('PK\x05\x06', 'latin1'));
+  let at = file.readUInt32LE(end + 16);
+  for (let n = file.readUInt16LE(end + 10); n > 0; n--) {
+    const size = file.readUInt32LE(at + 20);
+    const nameLength = file.readUInt16LE(at + 28);
+    const start = file.readUInt32LE(at + 42);
+    const name = file.toString('utf8', at + 46, at + 46 + nameLength);
+    const data = start + 30 + nameLength;
+    out[name] = zlib.inflateRawSync(file.subarray(data, data + size)).toString('utf8');
+    at += 46 + nameLength;
+  }
+  return out;
+}
 
 describe('report, page and email', () => {
   let server, base;
@@ -151,21 +174,39 @@ describe('report, page and email', () => {
     assert.strictEqual(JSON.parse((await get('/reports/daily.json')).text).date, '2026-12-24', 'default: the last closed day');
   });
 
+  it('worksheet: summary, trades of the day, all trades, and daily history', async () => {
+    const res = await fetch(`${base}/reports/daily.xlsx?date=2026-12-23`);
+    assert.strictEqual(res.headers.get('content-disposition'), 'attachment; filename="midas-report-2026-12-23.xlsx"');
+    const files = unzip(Buffer.from(await res.arrayBuffer()));
+    for (const name of ['Summary', 'Trades today', 'All trades', 'Daily P&amp;L']) assert.ok(files['xl/workbook.xml'].includes(`name="${name}"`), name);
+    const rows = n => (files[`xl/worksheets/sheet${n}.xml`].match(/<row /g) || []).length;
+    assert.strictEqual(rows(2), 1 + 4, 'three real trades and one test, as in the CSV');
+    assert.strictEqual(rows(3), 1 + 6, 'nothing from the 24th');
+    const { days } = report.history(report.build('2026-12-23'));
+    const v1 = days.filter(d => d.instanceId === 'orb-v1');
+    assert.deepStrictEqual(v1.map(d => d.date), ['2026-12-18', '2026-12-21', '2026-12-22', '2026-12-23']);
+    assert.strictEqual(v1[3].cumulativeCents, 20000 - fee(100, 100, 100, 100, 100, 100));
+    // One second past 10 AM New York on 2026-12-23, as a spreadsheet date
+    assert.ok(files['xl/worksheets/sheet2.xml'].includes(`<v>${Date.UTC(2026, 11, 23, 10, 0, 1) / 86400000 + 25569}</v>`));
+  });
+
   it('names from the database are escaped, and cannot become formulas in the CSV', () => {
     const r = report.build('2026-12-23');
     r.strategies[0].id = '<img src=x>';
     r.trades[0].instanceId = '=HYPERLINK("x")';
     assert.ok(!render.emailHtml(r).includes('<img'));
+    const sheet = unzip(worksheet.build(r))['xl/worksheets/sheet2.xml'];
+    assert.ok(sheet.includes('=HYPERLINK(&quot;x&quot;)') && !sheet.includes('<f>'), 'stored as text');
     assert.ok(render.csv(r).includes(`"'=HYPERLINK(""x"")"`));
   });
 
   const ENV = { REPORT_EMAIL_TO: 'to@example.com', REPORT_SMTP_USER: 'from@example.com', REPORT_SMTP_PASSWORD: 'app-pass' };
 
-  it('email: off without settings, once a day, three tries, then an alert', async () => {
-    const sent = []; const alerts = []; let fail = 0;
+  it('email: off without settings, once a day, with the worksheet, keeps trying, then an alert', async () => {
+    const sent = []; const alerts = []; let fail = 0; let waited = 0;
     const deps = {
       send: async (s, m) => { if (fail-- > 0) throw new Error('Mail connection failed: x'); sent.push(m); },
-      wait: async () => {}, alert: (key, text) => alerts.push(text)
+      wait: async (ms) => { waited += ms; }, alert: (key, text) => alerts.push(text)
     };
     assert.match((await email.sendDaily('2026-12-23', { env: {}, deps })).reason, /REPORT_SMTP_PASSWORD/);
     assert.strictEqual((await email.sendDaily('2026-12-23', { env: { ...ENV, REPORT_EMAIL_ENABLED: 'false' }, deps })).reason, 'switched off');
@@ -173,10 +214,15 @@ describe('report, page and email', () => {
     assert.strictEqual((await email.sendDaily('2026-12-23', { env: ENV, deps })).sent, true);
     assert.strictEqual((await email.sendDaily('2026-12-23', { env: ENV, deps })).reason, 'already sent');
     assert.strictEqual(sent.length, 1);
-    fail = 9;
+    assert.strictEqual(sent[0].attachments[0].filename, 'midas-report-2026-12-23.xlsx');
+    fail = 9; waited = 0;
     assert.strictEqual((await email.sendDaily('2026-12-22', { env: ENV, deps })).sent, false);
+    assert.ok(waited > 6 * 3600000, 'an outage of some hours does not lose the email');
     assert.strictEqual(alerts.length, 1);
     assert.ok(!alerts[0].includes('app-pass'));
+    fail = 0;
+    assert.match((await email.sendDaily('2026-12-22', { env: ENV, deps, test: true })).subject, /^TEST MIDAS/);
+    assert.strictEqual(email.sentAt('2026-12-22'), null, 'a test does not replace the real email');
   });
 
   it('the scheduled task answers at once and sends nothing without settings', async () => {
@@ -226,6 +272,56 @@ describe('smtp', () => {
     assert.ok(f.seen.message.split('\r\n').every(l => l.length <= 200));
   });
 
+  it('attachments arrive unchanged beside the text and HTML', () => {
+    const content = Buffer.from([0, 255, 13, 10, 46, 13, 10]);
+    const m = smtp.buildMessage({ ...SETTINGS, ...MESSAGE, attachments: [{ filename: 'a.xlsx', type: 'application/x', content }] });
+    assert.match(m, /multipart\/mixed[\s\S]*multipart\/alternative/);
+    assert.ok(m.includes(`filename="a.xlsx"\r\n\r\n${content.toString('base64')}\r\n--midas-`));
+    assert.throws(() => smtp.buildMessage({ ...SETTINGS, ...MESSAGE, attachments: [{ filename: 'a"\r\nX: y', type: 'x', content }] }), /Bad attachment/);
+  });
+
+  it('port 587: encrypts before the sign-in, and refuses a certificate it cannot trust', async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'midas-smtp-'));
+    const [key, cert] = [path.join(dir, 'key.pem'), path.join(dir, 'cert.pem')];
+    const made = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost',
+      '-addext', 'subjectAltName=DNS:localhost', '-keyout', key, '-out', cert]);
+    if (made.status !== 0) { fs.rmSync(dir, { recursive: true }); t.skip('no openssl'); return; }
+    const pem = { key: fs.readFileSync(key), cert: fs.readFileSync(cert) };
+    fs.rmSync(dir, { recursive: true });
+
+    const seen = [];
+    const answer = (s, secure) => {
+      let data = false; let buf = '';
+      s.on('error', () => {});
+      s.on('data', function onData(c) {
+        buf += c;
+        for (let i; (i = buf.indexOf('\r\n')) >= 0;) {
+          const line = buf.slice(0, i); buf = buf.slice(i + 2);
+          if (data) { if (line === '.') { data = false; s.write('250 queued\r\n'); } continue; }
+          seen.push([secure, line.split(' ')[0]]);
+          if (line === 'STARTTLS') {
+            s.removeListener('data', onData);
+            s.write('220 go\r\n');
+            answer(new tls.TLSSocket(s, { isServer: true, ...pem }), true);
+            return;
+          }
+          if (line.startsWith('AUTH')) s.write('235 ok\r\n');
+          else if (line === 'DATA') { data = true; s.write('354 go\r\n'); }
+          else s.write('250 ok\r\n');
+        }
+      });
+    };
+    const srv = net.createServer((s) => { s.write('220 ready\r\n'); answer(s, false); });
+    await new Promise(r => srv.listen(0, '127.0.0.1', r));
+    const options = { startTls: true, connect: () => net.connect(srv.address().port, '127.0.0.1'), timeoutMs: 3000 };
+    await smtp.send({ ...SETTINGS, host: 'localhost', port: 587 }, MESSAGE, { ...options, tlsOptions: { ca: pem.cert } });
+    assert.deepStrictEqual(seen.slice(0, 4), [[false, 'EHLO'], [false, 'STARTTLS'], [true, 'EHLO'], [true, 'AUTH']]);
+    seen.length = 0;
+    await assert.rejects(smtp.send({ ...SETTINGS, host: 'localhost', port: 587 }, MESSAGE, options), /Mail connection failed: self.signed/);
+    assert.ok(!seen.some(([, verb]) => verb === 'AUTH'));
+    srv.close();
+  });
+
   it('a refused sign-in is an error without the password', async () => {
     const f = await fakeServer({ AUTH: '535 bad credentials' });
     await assert.rejects(smtp.send(SETTINGS, MESSAGE, { connect: f.connect }), (e) => /refused at sign-in: 535/.test(e.message) && !e.message.includes('app-pass'));
@@ -242,7 +338,7 @@ describe('smtp', () => {
 
   it('the default connection insists on TLS', async () => {
     const f = await fakeServer(); // speaks plain text
-    await assert.rejects(smtp.send({ ...SETTINGS, host: '127.0.0.1', port: f.srv.address().port }, MESSAGE, { timeoutMs: 3000 }), /Mail connection failed|closed/);
+    await assert.rejects(smtp.send({ ...SETTINGS, host: '127.0.0.1', port: f.srv.address().port }, MESSAGE, { timeoutMs: 3000 }), /Mail connection failed|closed|refused at encryption/);
     f.srv.close();
     assert.ok(!f.seen.commands.some(c => c.startsWith('AUTH')));
   });

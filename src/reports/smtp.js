@@ -1,14 +1,16 @@
 'use strict';
 
 /**
- * Send one email over SMTP with TLS from the first byte (port 465, e.g.
- * smtp.gmail.com). Small on purpose: one message, one or more recipients,
- * AUTH PLAIN, no attachments, so MIDAS needs no mail package.
+ * Send one email over SMTP. Port 465 uses TLS from the first byte; any other
+ * port (587) must switch to TLS with STARTTLS before the sign-in. Hetzner
+ * blocks 465 for new servers and leaves 587 open. Small on purpose: one
+ * message, one or more recipients, AUTH PLAIN, so MIDAS needs no mail package.
  *
  * Never sends the password on an unencrypted connection, and never puts it in
  * an error message.
  */
 
+const net = require('net');
 const tls = require('tls');
 const os = require('os');
 const crypto = require('crypto');
@@ -21,10 +23,28 @@ function checkAddress(a) {
   return a;
 }
 
-/** Build the message: multipart/alternative, base64, so lines stay short. */
-function buildMessage({ from, to, subject, text, html, date = new Date() }) {
-  const boundary = `midas-${crypto.randomBytes(12).toString('hex')}`;
-  const part = (type, content) => [`--${boundary}`, `Content-Type: ${type}; charset=utf-8`, 'Content-Transfer-Encoding: base64', '', wrap(b64(content))];
+/**
+ * Build the message, base64 so lines stay short: text and HTML as
+ * multipart/alternative, inside multipart/mixed when there are attachments
+ * ([{ filename, type, content: Buffer }]).
+ */
+function buildMessage({ from, to, subject, text, html, attachments = [], date = new Date() }) {
+  const newBoundary = () => `midas-${crypto.randomBytes(12).toString('hex')}`;
+  const inner = newBoundary();
+  const outer = newBoundary();
+  const part = (type, content) => [`--${inner}`, `Content-Type: ${type}; charset=utf-8`, 'Content-Transfer-Encoding: base64', '', wrap(b64(content))];
+  const file = (a) => {
+    if (!/^[\w.-]+$/.test(a.filename)) throw new Error('Bad attachment name');
+    return [`--${outer}`, `Content-Type: ${a.type}`, 'Content-Transfer-Encoding: base64',
+      `Content-Disposition: attachment; filename="${a.filename}"`, '', wrap(a.content.toString('base64'))];
+  };
+  const alternative = [
+    `Content-Type: multipart/alternative; boundary="${inner}"`,
+    '',
+    ...part('text/plain', text),
+    ...part('text/html', html),
+    `--${inner}--`
+  ];
   return [
     `From: MIDAS <${checkAddress(from)}>`,
     `To: ${to.map(checkAddress).join(', ')}`,
@@ -32,29 +52,31 @@ function buildMessage({ from, to, subject, text, html, date = new Date() }) {
     `Date: ${date.toUTCString().replace('GMT', '+0000')}`,
     `Message-ID: <${crypto.randomUUID()}@midas.local>`,
     'MIME-Version: 1.0',
-    `Content-Type: multipart/alternative; boundary="${boundary}"`,
-    '',
-    ...part('text/plain', text),
-    ...part('text/html', html),
-    `--${boundary}--`,
+    ...(attachments.length
+      ? [`Content-Type: multipart/mixed; boundary="${outer}"`, '', `--${outer}`, ...alternative, ...attachments.flatMap(file), `--${outer}--`]
+      : alternative),
     ''
   ].join('\r\n');
 }
 
 /**
  * @param {object} settings - { host, port, user, password, from, to: string[] }
- * @param {object} message - { subject, text, html }
- * @param {object} [options] - { connect (tests), timeoutMs }
+ * @param {object} message - { subject, text, html, attachments? }
+ * @param {object} [options] - { connect, tlsOptions (tests), startTls, timeoutMs }
  * @returns {Promise<string>} the server's last answer
  */
 function send(settings, message, options = {}) {
   const { host, port = 465, user, password, from, to } = settings;
   const body = buildMessage({ from, to, ...message });
-  const connect = options.connect || (() => tls.connect({ host, port, servername: host, minVersion: 'TLSv1.2' }));
+  const tlsOptions = { servername: host, minVersion: 'TLSv1.2', ...options.tlsOptions };
+  const implicitTls = port === 465;
+  const connect = options.connect || (() => (implicitTls ? tls.connect({ host, port, ...tlsOptions }) : net.connect({ host, port })));
+  // A caller that brings its own connection says itself whether to upgrade it
+  const startTls = options.startTls ?? (!options.connect && !implicitTls);
+  const hello = `EHLO ${os.hostname().replace(/[^\w.-]/g, '') || 'midas'}`;
 
   return new Promise((resolve, reject) => {
-    const socket = connect();
-    socket.setEncoding('utf8');
+    let socket = null;
     let buffer = '';
     let step = 0;
     let finished = false;
@@ -70,7 +92,8 @@ function send(settings, message, options = {}) {
     // [what this step is for, command to send after the previous answer, expected code]
     const steps = [
       ['connect', null, 220],
-      ['greeting', `EHLO ${os.hostname().replace(/[^\w.-]/g, '') || 'midas'}`, 250],
+      ['greeting', hello, 250],
+      ...(startTls ? [['encryption', 'STARTTLS', 220], ['encrypted greeting', hello, 250]] : []),
       ['sign-in', `AUTH PLAIN ${b64(`\0${user}\0${password}`)}`, 235],
       ['sender', `MAIL FROM:<${checkAddress(from)}>`, 250],
       ...to.map(a => ['recipient', `RCPT TO:<${checkAddress(a)}>`, 250]),
@@ -92,14 +115,21 @@ function send(settings, message, options = {}) {
         return;
       }
       step++;
+      if (name === 'encryption') {
+        // Anything already received came unencrypted and must not be trusted
+        if (buffer) { finish(new Error('Mail server sent data before encryption started')); return; }
+        const plain = socket;
+        plain.removeAllListeners('data');
+        plain.setTimeout(0);
+        use(tls.connect({ socket: plain, ...tlsOptions }));
+        socket.once('secureConnect', () => socket.write(`${steps[step][1]}\r\n`));
+        return;
+      }
       socket.write(`${steps[step][1]}\r\n`);
     };
 
-    socket.setTimeout(options.timeoutMs || 30000, () => finish(new Error('Mail server did not answer in time')));
-    socket.on('error', err => finish(new Error(`Mail connection failed: ${err.message}`)));
-    socket.on('close', () => finish(new Error('Mail server closed the connection')));
-    socket.on('data', (chunk) => {
-      buffer += chunk;
+    const onData = (chunk) => {
+      buffer += chunk.toString('utf8');
       let end;
       while (!finished && (end = buffer.indexOf('\r\n')) !== -1) {
         const line = buffer.slice(0, end);
@@ -108,7 +138,16 @@ function send(settings, message, options = {}) {
         if (!m) { finish(new Error('Mail server sent an unexpected answer')); return; }
         if (m[2] === ' ') onReply(Number(m[1]), m[3]); // "250-" lines continue
       }
-    });
+    };
+
+    const use = (s) => {
+      socket = s;
+      s.setTimeout(options.timeoutMs || 30000, () => finish(new Error('Mail server did not answer in time')));
+      s.on('error', err => finish(new Error(`Mail connection failed: ${err.message}`)));
+      s.on('close', () => finish(new Error('Mail server closed the connection')));
+      s.on('data', onData);
+    };
+    use(connect());
   });
 }
 

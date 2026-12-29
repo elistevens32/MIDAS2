@@ -5,6 +5,7 @@
  *
  * GET  /reports/daily?date=YYYY-MM-DD   the report (default: last closed day)
  * GET  /reports/daily.csv?date=         that day's trades
+ * GET  /reports/daily.xlsx?date=        the worksheet that the email attaches
  * GET  /reports/daily.json?date=        the numbers
  * POST /reports/daily/email             email the report now { date }
  */
@@ -16,6 +17,7 @@ const marketDay = require('../src/core/market-day');
 const dailyReport = require('../src/reports/daily-report');
 const dailyEmail = require('../src/reports/daily-email');
 const render = require('../src/reports/render');
+const worksheet = require('../src/reports/worksheet');
 
 /** The asked-for date, or null if it is not a real one up to today. */
 function dateOf(value) {
@@ -67,6 +69,13 @@ router.get('/daily.csv', withReport((req, res, report) => {
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="midas-trades-${report.date}.csv"`);
   res.send(render.csv(report));
+}));
+
+router.get('/daily.xlsx', withReport((req, res, report) => {
+  const file = worksheet.build(report);
+  res.setHeader('Content-Type', worksheet.MIME);
+  res.setHeader('Content-Disposition', `attachment; filename="${worksheet.filename(report)}"`);
+  res.send(file);
 }));
 
 router.post('/daily/email', async (req, res) => {

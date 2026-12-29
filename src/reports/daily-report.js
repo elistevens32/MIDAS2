@@ -256,12 +256,39 @@ function build(date = lastClosedDay(clock.now())) {
   };
 }
 
+/**
+ * Everything behind a report, for the worksheet: each strategy's closed trades
+ * up to the report day, and its result on every trading day since its first
+ * trade (days without a trade count as zero).
+ */
+function history(report) {
+  const { until } = marketDay.dayRange(report.date);
+  const trades = [];
+  const days = [];
+  for (const s of report.strategies) {
+    const own = attribution.getTrades(s.id).filter(t => t.exitAt < until)
+      .map(t => ({ ...t, instanceId: s.id, isTest: s.isTest, date: marketDay.marketDate(t.exitAt) }));
+    trades.push(...own);
+    if (!own.length) continue;
+    const dates = new Set([...tradingDays(own[0].date, report.date), ...own.map(t => t.date)]);
+    let cumulativeCents = 0;
+    for (const date of [...dates].sort()) {
+      const day = stats(own.filter(t => t.date === date));
+      cumulativeCents += day.netCents;
+      days.push({ date, instanceId: s.id, isTest: s.isTest, ...day, cumulativeCents });
+    }
+  }
+  trades.sort((a, b) => a.exitAt - b.exitAt);
+  days.sort((a, b) => a.date.localeCompare(b.date));
+  return { trades, days };
+}
+
 function _reset() {
   capitalCache = null;
   calendarCache = null;
 }
 
 module.exports = {
-  build, stats, ratios, periodStarts, tradingDays, isTradingDay, lastClosedDay, virtualCapitalCents,
+  build, history, stats, ratios, periodStarts, tradingDays, isTradingDay, lastClosedDay, virtualCapitalCents,
   MIN_DAYS_FOR_RATIOS, _reset
 };
