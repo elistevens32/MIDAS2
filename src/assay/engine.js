@@ -146,6 +146,7 @@ function evaluate(context) {
   // Convert to pipeline-expected format
   return {
     normalizedTarget: result.targetPosition,
+    shares: result.shares || null, // a strategy that sizes its own trades
     reason: result.outcome === 'success'
       ? `Strategy ${instanceConfig.strategyName} signal`
       : result.error,
