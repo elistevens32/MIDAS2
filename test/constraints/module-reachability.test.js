@@ -177,6 +177,8 @@ const WIRED = [
   'reports/daily-report',
   'reports/render',
   'reports/smtp',
+  'reports/worksheet', // the .xlsx attached to the daily email
+  'reports/xlsx',
   'startup/account-readiness', // H1.10
   'startup/orchestrator',
   'startup/h4-wiring', // H4

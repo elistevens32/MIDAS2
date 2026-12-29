@@ -49,9 +49,11 @@ function loadFills(instanceId) {
       COALESCE(f.symbol, o.symbol) AS symbol,
       COALESCE(f.con_id, o.con_id) AS con_id,
       o.decision_price_cents,
-      o.client_order_id
+      o.client_order_id,
+      i.sec_type, i.multiplier
     FROM fills f
     JOIN orders o ON f.order_id = o.id
+    LEFT JOIN instruments i ON i.con_id = COALESCE(f.con_id, o.con_id)
     WHERE o.instance_id = ?
       AND (f.busted_at IS NULL OR f.busted_at = 0)
     ORDER BY f.filled_at ASC, f.id ASC
@@ -83,14 +85,17 @@ function buildLedger(fills) {
     if (qty === 0) continue;
     const sign = fill.action === 'SELL' ? -1 : 1;
     const price = fill.price_cents;
+    // One option contract covers 100 shares; prices stay per share
+    const multiplier = fill.multiplier || 1;
     const commission = fill.commission_cents == null ? 0 : fill.commission_cents;
     if (fill.commission_cents == null) totals.missingCommission++;
 
     totals.fillCount++;
     totals.commissionCents += commission;
-    totals.turnoverCents += price * qty;
+    totals.turnoverCents += price * qty * multiplier;
 
-    const key = fill.symbol;
+    // Options on one underlying share its symbol but are separate contracts
+    const key = fill.sec_type === 'OPT' ? `OPT:${fill.con_id}` : fill.symbol;
     if (!books.has(key)) books.set(key, { lots: [], trade: null });
     const book = books.get(key);
 
@@ -101,7 +106,7 @@ function buildLedger(fills) {
     // entry. They are left out of slippage and the round trip is labelled.
     const forced = isForcedClose(fill);
     const slip = fill.decision_price_cents && !forced
-      ? (price - fill.decision_price_cents) * qty * sign
+      ? (price - fill.decision_price_cents) * qty * sign * multiplier
       : 0;
 
     // Closing part: FIFO against lots of the opposite sign.
@@ -110,7 +115,7 @@ function buildLedger(fills) {
     while (remaining > 0 && book.lots.length > 0 && Math.sign(book.lots[0].qty) === -sign) {
       const lot = book.lots[0];
       const take = Math.min(remaining, Math.abs(lot.qty));
-      gross += (price - lot.priceCents) * take * -sign; // long lot (+) closed by SELL: (exit - entry)
+      gross += (price - lot.priceCents) * take * -sign * multiplier; // long lot (+) closed by SELL: (exit - entry)
       lot.qty += take * sign;
       remaining -= take;
       if (lot.qty === 0) book.lots.shift();
@@ -126,7 +131,7 @@ function buildLedger(fills) {
       const t = book.trade;
       t.grossPnLCents += gross;
       t.commissionCents += closeCommission;
-      t.turnoverCents += price * closedQty;
+      t.turnoverCents += price * closedQty * multiplier;
       t.slippageCents += Math.round(slip * closedQty / qty);
       t.exitFillIds.push(fill.execution_id);
       if (forced) t.forcedExit = true;
@@ -145,7 +150,8 @@ function buildLedger(fills) {
     if (remaining > 0) {
       if (!book.trade) {
         book.trade = {
-          symbol: key,
+          symbol: fill.symbol,
+          multiplier,
           isLong: sign > 0,
           entryAt: fill.filled_at,
           entryFillIds: [],
@@ -169,18 +175,17 @@ function buildLedger(fills) {
       t.quantity += remaining;
       t.entryNotionalCents += price * remaining;
       t.commissionCents += openCommission;
-      t.turnoverCents += price * remaining;
+      t.turnoverCents += price * remaining * multiplier;
       t.slippageCents += slip - (closedQty > 0 ? Math.round(slip * closedQty / qty) : 0);
     }
   }
 
   const open = [];
-  for (const [symbol, book] of books) {
+  for (const book of books.values()) {
     if (!book.trade) continue;
     const quantity = book.lots.reduce((s, l) => s + l.qty, 0);
     open.push({
       ...book.trade,
-      symbol,
       openQuantity: quantity,
       avgOpenPriceCents: Math.round(book.lots.reduce((s, l) => s + l.priceCents * Math.abs(l.qty), 0) / Math.abs(quantity))
     });
@@ -196,6 +201,7 @@ function isForcedClose(fill) {
 function finishTrade(t, exitAt) {
   return {
     symbol: t.symbol,
+    multiplier: t.multiplier,
     isLong: t.isLong,
     quantity: t.quantity,
     entryPrice: Math.round(t.entryNotionalCents / t.quantity),

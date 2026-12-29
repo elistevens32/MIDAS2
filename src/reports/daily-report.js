@@ -9,7 +9,8 @@
  * Conventions (to-do-plans/MULTI_STRATEGY_PLAN.md, section 6):
  *   - P&L is net of commissions and counts closed round trips on the New York
  *     market day of the exit. Slippage is already inside the fill prices.
- *   - Daily return = the day's net P&L / virtual capital ($25,000 a strategy).
+ *   - Daily return = the day's net P&L / virtual capital ($25,000 a strategy
+ *     unless config/strategies/defaults.yaml says otherwise for its instance).
  *     Days without a trade count as zero.
  *   - Sharpe = mean / standard deviation of daily returns x sqrt(252), with a
  *     risk-free rate of 0. Calmar = annualized mean return / max drawdown.
@@ -39,14 +40,13 @@ function readYaml(...parts) {
   return yaml.load(fs.readFileSync(path.join(__dirname, '..', '..', 'config', ...parts), 'utf8')) || {};
 }
 
-/** Virtual capital per strategy, in cents (config/strategies/defaults.yaml). */
-function virtualCapitalCents() {
+/** Virtual capital of a strategy instance, in cents (config/strategies/defaults.yaml). */
+function virtualCapitalCents(instanceId) {
   if (capitalCache === null) {
-    let dollars = DEFAULT_CAPITAL;
-    try { dollars = Number(readYaml('strategies', 'defaults.yaml').virtual_capital) || DEFAULT_CAPITAL; } catch (err) { /* no file */ }
-    capitalCache = Math.round(dollars * 100);
+    try { capitalCache = readYaml('strategies', 'defaults.yaml'); } catch (err) { capitalCache = {}; /* no file */ }
   }
-  return capitalCache;
+  const own = Number((capitalCache.virtual_capital_by_instance || {})[instanceId]);
+  return Math.round((own || Number(capitalCache.virtual_capital) || DEFAULT_CAPITAL) * 100);
 }
 
 function calendar() {
@@ -202,7 +202,6 @@ function dataNotes(range, todayTrades) {
 function build(date = lastClosedDay(clock.now())) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`Bad report date ${date}`);
   const range = marketDay.dayRange(date);
-  const capitalCents = virtualCapitalCents();
 
   const rows = db.query(`
     SELECT si.id, si.strategy_name, si.version, si.enabled,
@@ -217,6 +216,7 @@ function build(date = lastClosedDay(clock.now())) {
     if (!row.enabled && !row.traded) continue;
     const trades = attribution.getTrades(row.id).filter(t => t.exitAt < range.until);
     const isTest = TEST_STRATEGIES.includes(row.strategy_name);
+    const capitalCents = virtualCapitalCents(row.id);
     const today = trades.filter(t => t.exitAt >= range.since);
     if (!isTest) realTrades.push(...trades);
     dayTrades.push(...today.map(t => ({ ...t, instanceId: row.id, isTest })));
@@ -226,6 +226,7 @@ function build(date = lastClosedDay(clock.now())) {
       version: row.version,
       enabled: row.enabled === 1,
       isTest,
+      capitalCents,
       ...section(trades, date, capitalCents),
       blocked: blockedEntries(row.id, range)
     });
@@ -236,6 +237,7 @@ function build(date = lastClosedDay(clock.now())) {
   dayTrades.sort((a, b) => a.exitAt - b.exitAt);
 
   const real = strategies.filter(s => !s.isTest);
+  const totalCapitalCents = sum(real, s => s.capitalCents);
   // Positions are current, so only a report on the newest day can show them
   const isLatest = date === lastClosedDay(clock.now()) || date === marketDay.marketDate(clock.now());
   return {
@@ -244,9 +246,8 @@ function build(date = lastClosedDay(clock.now())) {
     tradingDay: isTradingDay(date),
     holiday: calendar().closed.get(date) || null,
     earlyClose: calendar().early.get(date) || null,
-    capitalCents,
     minDaysForRatios: MIN_DAYS_FOR_RATIOS,
-    total: { strategies: real.length, ...section(realTrades, date, capitalCents * Math.max(1, real.length)) },
+    total: { strategies: real.length, capitalCents: totalCapitalCents, ...section(realTrades, date, totalCapitalCents || virtualCapitalCents()) },
     strategies,
     trades: dayTrades,
     openPositions: isLatest
@@ -256,12 +257,39 @@ function build(date = lastClosedDay(clock.now())) {
   };
 }
 
+/**
+ * Everything behind a report, for the worksheet: each strategy's closed trades
+ * up to the report day, and its result on every trading day since its first
+ * trade (days without a trade count as zero).
+ */
+function history(report) {
+  const { until } = marketDay.dayRange(report.date);
+  const trades = [];
+  const days = [];
+  for (const s of report.strategies) {
+    const own = attribution.getTrades(s.id).filter(t => t.exitAt < until)
+      .map(t => ({ ...t, instanceId: s.id, isTest: s.isTest, date: marketDay.marketDate(t.exitAt) }));
+    trades.push(...own);
+    if (!own.length) continue;
+    const dates = new Set([...tradingDays(own[0].date, report.date), ...own.map(t => t.date)]);
+    let cumulativeCents = 0;
+    for (const date of [...dates].sort()) {
+      const day = stats(own.filter(t => t.date === date));
+      cumulativeCents += day.netCents;
+      days.push({ date, instanceId: s.id, isTest: s.isTest, ...day, cumulativeCents });
+    }
+  }
+  trades.sort((a, b) => a.exitAt - b.exitAt);
+  days.sort((a, b) => a.date.localeCompare(b.date));
+  return { trades, days };
+}
+
 function _reset() {
   capitalCache = null;
   calendarCache = null;
 }
 
 module.exports = {
-  build, stats, ratios, periodStarts, tradingDays, isTradingDay, lastClosedDay, virtualCapitalCents,
+  build, history, stats, ratios, periodStarts, tradingDays, isTradingDay, lastClosedDay, virtualCapitalCents,
   MIN_DAYS_FOR_RATIOS, _reset
 };

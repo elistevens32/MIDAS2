@@ -20,6 +20,7 @@
                             <% if (next) { %>
                             <a class="btn btn-sm btn-outline-secondary mr-3" href="/reports/daily?date=<%= next %>" aria-label="Next trading day"><i class="fas fa-chevron-right"></i></a>
                             <% } %>
+                            <a class="btn btn-sm btn-outline-secondary mr-1" href="/reports/daily.xlsx?date=<%= date %>">Worksheet</a>
                             <a class="btn btn-sm btn-outline-secondary mr-1" href="/reports/daily.csv?date=<%= date %>">Trades as CSV</a>
                             <button type="button" id="send-email" class="btn btn-sm btn-primary" <%= email.ready ? '' : 'disabled' %>>Email it now</button>
                         </form>

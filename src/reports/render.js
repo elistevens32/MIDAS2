@@ -75,10 +75,10 @@ function strategyTables(list, report) {
     ])
   );
   const longer = table(
-    [['Strategy', 'left'], ['Week', 'right'], ['Month', 'right'], ['Quarter', 'right'], ['Since start', 'right'], ['Return', 'right'], ['Trades', 'right'], ['Max drawdown', 'right'], ['Sharpe', 'right'], ['Calmar', 'right']],
+    [['Strategy', 'left'], ['Week', 'right'], ['Month', 'right'], ['Quarter', 'right'], ['Since start', 'right'], ['Capital', 'right'], ['Return', 'right'], ['Trades', 'right'], ['Max drawdown', 'right'], ['Sharpe', 'right'], ['Calmar', 'right']],
     list.map(s => [
       s.id, money(s.netCents.week), money(s.netCents.month), money(s.netCents.quarter), money(s.netCents.all),
-      pct(s.all.returnPct, 2), s.all.trades,
+      plain(s.capitalCents), pct(s.all.returnPct, 2), s.all.trades,
       s.all.maxDrawdownCents ? `${plain(-s.all.maxDrawdownCents)} (${pct(s.all.maxDrawdownPct)})` : '-',
       ratio(s.all.sharpe, s.all, report.minDaysForRatios), ratio(s.all.calmar, s.all, report.minDaysForRatios)
     ])
@@ -134,7 +134,7 @@ function body(report) {
     out.push(h2('Plumbing tests, not counted above'), strategyTables(tests, report).today);
   }
 
-  out.push(note(`Paper trading. P&L counts closed trades after commissions, on the New York day they closed. Returns use ${plain(report.capitalCents)} of virtual capital per strategy. Sharpe and Calmar appear after ${report.minDaysForRatios} trading days. Paper fills are optimistic: real fills would be worse.`));
+  out.push(note(`Paper trading. P&L counts closed trades after commissions, on the New York day they closed. Returns use the virtual capital shown for each strategy. Sharpe and Calmar appear after ${report.minDaysForRatios} trading days. Paper fills are optimistic: real fills would be worse.`));
   out.push('</div>');
   return out.join('\n');
 }
