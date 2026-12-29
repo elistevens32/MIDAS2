@@ -242,7 +242,7 @@ describe('report, page and email', () => {
   });
 
   it('a strategy with larger positions is measured on its own capital', () => {
-    strategy('level-bounce-SPY', 'level-bounce');
+    db.run("UPDATE strategy_instances SET enabled = 1 WHERE id = 'level-bounce-SPY'"); // added by migration 381
     const r = report.build('2026-12-23');
     const capital = Object.fromEntries(r.strategies.map(s => [s.id, s.capitalCents]));
     assert.strictEqual(capital['level-bounce-SPY'], 10000000);

@@ -3,8 +3,14 @@
 /**
  * Market Data Gate - Phase 0.5.2 + 0.5.3
  *
- * HARD GATE: reqMarketDataType must return type 1 (LIVE).
- * If it returns delayed, STOP AND REPORT.
+ * HARD GATE: market data must be type 1 (LIVE).
+ * If it is delayed, STOP AND REPORT.
+ *
+ * IBKR answers reqMarketDataType with nothing. The marketDataType event comes
+ * per request, right after a reqMktData (seen on the real Gateway 2026-12-29).
+ * So check() asks for live data and then for one symbol's quotes (the probe),
+ * and passes only when IBKR says that request is live. An IBKR error on the
+ * probe fails the check at once.
  *
  * Stops computed from a 15-minute-old price are meaningless
  * and the whole harness would be measuring nothing.
@@ -24,6 +30,13 @@
 const clock = require('../core/clock');
 const { dispatcher, EventType } = require('../broker/event-dispatcher');
 const { MARKET_DATA_TYPES, MARKET_DATA_TYPE_NAMES } = require('../broker/market-data-type');
+
+// Far from the ids of quotes (1000+), 5-second bars (2000+) and the data modules
+const PROBE_REQ_ID_BASE = 950000000;
+
+// IBKR messages about a request that do not refuse it: farm status notices,
+// and "part of the market data is not subscribed" (the type event decides).
+const isProbeRefusal = (code) => code !== 10090 && !(code >= 2100 && code < 2200);
 
 const GateStatus = {
   UNKNOWN: 'unknown',
@@ -64,6 +77,8 @@ class MarketDataGate {
 
     // Event handler (bound for proper removal)
     this._handleMarketDataType = this._onMarketDataType.bind(this);
+    this._handleError = this._onError.bind(this);
+    this._nextProbeReqId = PROBE_REQ_ID_BASE;
 
     // Registered flag
     this._handlersRegistered = false;
@@ -76,6 +91,7 @@ class MarketDataGate {
     if (this._handlersRegistered) return;
 
     dispatcher.on(this.accountId, EventType.MARKET_DATA_TYPE, this._handleMarketDataType);
+    dispatcher.on(this.accountId, EventType.ERROR, this._handleError);
 
     this._handlersRegistered = true;
     console.log(`[MarketDataGate:${this.accountId}] Event handlers registered`);
@@ -88,6 +104,7 @@ class MarketDataGate {
     if (!this._handlersRegistered) return;
 
     dispatcher.off(this.accountId, EventType.MARKET_DATA_TYPE, this._handleMarketDataType);
+    dispatcher.off(this.accountId, EventType.ERROR, this._handleError);
 
     this._handlersRegistered = false;
     console.log(`[MarketDataGate:${this.accountId}] Event handlers unregistered`);
@@ -101,6 +118,9 @@ class MarketDataGate {
   _onMarketDataType(event) {
     const { reqId, marketDataType } = event;
     const now = clock.now();
+
+    // During a check only the probe's own answer counts
+    if (this._pendingCheck && this._pendingCheck.reqId !== null && reqId !== this._pendingCheck.reqId) return;
 
     const previousStatus = this.status;
     const previousDataType = this.lastDataType;
@@ -141,14 +161,35 @@ class MarketDataGate {
 
     // Resolve pending check if any
     if (this._pendingCheck) {
-      this._pendingCheck.resolve({
+      this._settle({
         passed: this.status === GateStatus.PASSED,
         dataType: marketDataType,
         typeName,
         reason: this.failureReason
       });
-      this._pendingCheck = null;
     }
+  }
+
+  /** IBKR refused the probe: fail now instead of waiting for the timeout. */
+  _onError({ error, code, reqId }) {
+    const pending = this._pendingCheck;
+    if (!pending || pending.reqId === null || reqId !== pending.reqId || !isProbeRefusal(code)) return;
+    this.status = GateStatus.FAILED;
+    this.failureReason = `IBKR refused live market data (error ${code}: ${(error && error.message) || error})`;
+    console.error(`[MarketDataGate:${this.accountId}] FAILED - ${this.failureReason}`);
+    this._settle({ passed: false, code, reason: this.failureReason });
+  }
+
+  /** End the pending check: cancel the probe's quotes, then answer. */
+  _settle(result) {
+    const pending = this._pendingCheck;
+    this._pendingCheck = null;
+    if (pending.cancelProbe) {
+      try { pending.cancelProbe(pending.reqId); } catch (err) {
+        console.warn(`[MarketDataGate:${this.accountId}] Could not cancel the probe: ${err.message}`);
+      }
+    }
+    pending.resolve(result);
   }
 
   /**
@@ -188,13 +229,13 @@ class MarketDataGate {
   /**
    * Request a market data type check.
    *
-   * This initiates a check by requesting market data.
-   * The actual check happens when the marketDataType callback fires.
-   *
-   * @param {Function} requestFn - Function to request market data type
+   * @param {Function} requestFn - reqMarketDataType(type); called with 1 (live)
+   * @param {Object} [probe]
+   * @param {Function} [probe.request] - (reqId) => reqMktData for one symbol
+   * @param {Function} [probe.cancel] - (reqId) => cancelMktData
    * @returns {Promise<Object>} Check result
    */
-  async check(requestFn) {
+  async check(requestFn, probe = {}) {
     if (this._pendingCheck) {
       console.log(`[MarketDataGate:${this.accountId}] Check already in progress`);
       return this._pendingCheck.promise;
@@ -214,6 +255,8 @@ class MarketDataGate {
       promise,
       resolve: resolvePromise,
       reject: rejectPromise,
+      reqId: probe.request ? this._nextProbeReqId++ : null,
+      cancelProbe: probe.request ? probe.cancel : null,
       startedAt: clock.now()
     };
 
@@ -225,12 +268,11 @@ class MarketDataGate {
           ' (usually: no live market data subscription for the API on this account; IBKR answers live requests with error 420/10089)';
         console.error(`[MarketDataGate:${this.accountId}] FAILED - ${this.failureReason}`);
 
-        this._pendingCheck.resolve({
+        this._settle({
           passed: false,
           timeout: true,
           reason: this.failureReason
         });
-        this._pendingCheck = null;
       }
     }, this.checkTimeoutMs);
 
@@ -238,11 +280,15 @@ class MarketDataGate {
     promise.then(() => clearTimeout(timeoutId)).catch(() => clearTimeout(timeoutId));
 
     // Request market data type
-    if (requestFn) {
-      requestFn();
-    }
-
     console.log(`[MarketDataGate:${this.accountId}] Checking market data type...`);
+    try {
+      if (requestFn) requestFn(MARKET_DATA_TYPES.LIVE);
+      if (probe.request) probe.request(this._pendingCheck.reqId);
+    } catch (err) {
+      this.status = GateStatus.FAILED;
+      this.failureReason = `Market data request failed: ${err.message}`;
+      if (this._pendingCheck) this._settle({ passed: false, reason: this.failureReason });
+    }
     return promise;
   }
 
@@ -307,7 +353,7 @@ class MarketDataGate {
     this._continuousCheckTimer = setInterval(() => {
       if (this._requestFn) {
         console.log(`[MarketDataGate:${this.accountId}] Continuous check - requesting market data type...`);
-        this._requestFn();
+        this._requestFn(MARKET_DATA_TYPES.LIVE);
       }
     }, this.continuousCheckIntervalMs);
 

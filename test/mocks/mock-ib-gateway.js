@@ -46,6 +46,7 @@ class MockIBGateway extends EventEmitter {
     this.netLiquidation = options.netLiquidation ?? 100000;
     this.marketDataTypeValue = options.marketDataType ?? 1;
     this.accountsBeforeId = Boolean(options.accountsBeforeId);
+    this.noLiveData = Boolean(options.noLiveData); // refuse live data like an unsubscribed account
     this.connected = false;
 
     this.lastPrice = options.price || 500;
@@ -126,13 +127,18 @@ class MockIBGateway extends EventEmitter {
   // Market data
   // ─────────────────────────────────────────────────────────────────────────
 
+  /** No answer, as on the real Gateway: the type comes with each reqMktData. */
   reqMarketDataType(type) {
     this._call('reqMarketDataType', [type]);
-    this.emit('marketDataType', -1, this.marketDataTypeValue);
+    this.requestedDataType = type;
   }
 
   reqMktData(reqId, contract) {
     this._call('reqMktData', [reqId, contract]);
+    if (this.noLiveData && this.requestedDataType === 1) {
+      this.emit('error', new Error('Requested market data requires additional subscription for API. Delayed market data is available.'), 10089, reqId);
+      return;
+    }
     this.mktDataSubs.set(reqId, contract);
     this.emit('marketDataType', reqId, this.marketDataTypeValue);
     this._emitQuote(reqId);
@@ -152,6 +158,10 @@ class MockIBGateway extends EventEmitter {
 
   reqRealTimeBars(reqId, contract) {
     this._call('reqRealTimeBars', [reqId, contract]);
+    if (this.noLiveData) {
+      this.emit('error', new Error('Invalid Real-time Query: No market data permissions'), 420, reqId);
+      return;
+    }
     this.barSubs.set(reqId, contract);
   }
 

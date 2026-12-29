@@ -46,12 +46,12 @@ describe('SessionRunner', () => {
 
       const result = await runner.start({
         requestRealTimeBars: () => { realTimeBarsRequested = true; },
-        requestMktData: () => {},
-        requestMarketDataType: () => {
+        requestMarketDataType: () => {},
+        requestMktData: (reqId) => {
           // Simulate live market data
           setImmediate(() => {
             dispatcher.dispatch('test-account', EventType.MARKET_DATA_TYPE, {
-              reqId: 1,
+              reqId,
               marketDataType: MARKET_DATA_TYPES.LIVE
             });
           });
@@ -77,11 +77,11 @@ describe('SessionRunner', () => {
     it('fails to start with delayed market data (HARD GATE)', async () => {
       const result = await runner.start({
         requestRealTimeBars: () => {},
-        requestMktData: () => {},
-        requestMarketDataType: () => {
+        requestMarketDataType: () => {},
+        requestMktData: (reqId) => {
           setImmediate(() => {
             dispatcher.dispatch('test-account', EventType.MARKET_DATA_TYPE, {
-              reqId: 1,
+              reqId,
               marketDataType: MARKET_DATA_TYPES.DELAYED
             });
           });
@@ -97,11 +97,11 @@ describe('SessionRunner', () => {
       // Start (will be in AWAITING_BARS state)
       await runner.start({
         requestRealTimeBars: () => {},
-        requestMktData: () => {},
-        requestMarketDataType: () => {
+        requestMarketDataType: () => {},
+        requestMktData: (reqId) => {
           setImmediate(() => {
             dispatcher.dispatch('test-account', EventType.MARKET_DATA_TYPE, {
-              reqId: 1,
+              reqId,
               marketDataType: MARKET_DATA_TYPES.LIVE
             });
           });
@@ -122,11 +122,11 @@ describe('SessionRunner', () => {
     it('stops cleanly from RUNNING', async () => {
       await runner.start({
         requestRealTimeBars: () => {},
-        requestMktData: () => {},
-        requestMarketDataType: () => {
+        requestMarketDataType: () => {},
+        requestMktData: (reqId) => {
           setImmediate(() => {
             dispatcher.dispatch('test-account', EventType.MARKET_DATA_TYPE, {
-              reqId: 1,
+              reqId,
               marketDataType: MARKET_DATA_TYPES.LIVE
             });
           });
@@ -160,11 +160,11 @@ describe('SessionRunner', () => {
       // Start session
       await runner.start({
         requestRealTimeBars: () => {},
-        requestMktData: () => {},
-        requestMarketDataType: () => {
+        requestMarketDataType: () => {},
+        requestMktData: (reqId) => {
           setImmediate(() => {
             dispatcher.dispatch('test-account', EventType.MARKET_DATA_TYPE, {
-              reqId: 1,
+              reqId,
               marketDataType: MARKET_DATA_TYPES.LIVE
             });
           });
@@ -205,11 +205,11 @@ describe('SessionRunner', () => {
 
       await runner.start({
         requestRealTimeBars: () => {},
-        requestMktData: () => {},
-        requestMarketDataType: () => {
+        requestMarketDataType: () => {},
+        requestMktData: (reqId) => {
           setImmediate(() => {
             dispatcher.dispatch('test-account', EventType.MARKET_DATA_TYPE, {
-              reqId: 1,
+              reqId,
               marketDataType: MARKET_DATA_TYPES.LIVE
             });
           });
@@ -339,11 +339,11 @@ describe('SessionRunner', () => {
     it('reports correct status after first bar', async () => {
       await runner.start({
         requestRealTimeBars: () => {},
-        requestMktData: () => {},
-        requestMarketDataType: () => {
+        requestMarketDataType: () => {},
+        requestMktData: (reqId) => {
           setImmediate(() => {
             dispatcher.dispatch('test-account', EventType.MARKET_DATA_TYPE, {
-              reqId: 1,
+              reqId,
               marketDataType: MARKET_DATA_TYPES.LIVE
             });
           });
@@ -369,11 +369,11 @@ describe('SessionRunner', () => {
     it('reports AWAITING_BARS status before first bar', async () => {
       await runner.start({
         requestRealTimeBars: () => {},
-        requestMktData: () => {},
-        requestMarketDataType: () => {
+        requestMarketDataType: () => {},
+        requestMktData: (reqId) => {
           setImmediate(() => {
             dispatcher.dispatch('test-account', EventType.MARKET_DATA_TYPE, {
-              reqId: 1,
+              reqId,
               marketDataType: MARKET_DATA_TYPES.LIVE
             });
           });

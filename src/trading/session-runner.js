@@ -67,6 +67,7 @@ class SessionRunner {
     this.state = SessionState.CREATED;
     this.startedAt = null;
     this.stoppedAt = null;
+    this.lastBarAt = null; // when the last 5-second bar arrived
 
     // Real-time bar subscription
     this.symbolSubscriptions = new Map(); // symbol -> { conId, reqId }
@@ -190,9 +191,14 @@ class SessionRunner {
    * @param {Function} options.requestRealTimeBars - Function to call reqRealTimeBars
    * @param {Function} options.requestMktData - Function to call reqMktData
    * @param {Function} options.requestMarketDataType - Function to request market data type
+   * @param {Function} [options.cancelRealTimeBars] - Function to cancel real-time bars
+   * @param {Function} [options.cancelMktData] - Function to cancel market data
    * @returns {Promise<Object>} Start result
    */
-  async start({ requestRealTimeBars, requestMktData, requestMarketDataType }) {
+  async start({ requestRealTimeBars, requestMktData, requestMarketDataType, cancelRealTimeBars, cancelMktData }) {
+    // A failed start can be tried again: drop what it left behind first
+    if (this.state === SessionState.ERROR) this.stop({ cancelRealTimeBars, cancelMktData });
+
     if (this.state !== SessionState.CREATED && this.state !== SessionState.STOPPED) {
       return { started: false, reason: `Invalid state: ${this.state}` };
     }
@@ -207,7 +213,12 @@ class SessionRunner {
       // Phase 0.5.2: Check market data type (HARD GATE)
       if (requestMarketDataType) {
         console.log(`[SessionRunner:${this.accountId}] Checking market data type...`);
-        const gateResult = await this.marketDataGate.check(requestMarketDataType);
+        const gateResult = await this.marketDataGate.check(requestMarketDataType, this._probe(requestMktData, cancelMktData));
+
+        // The market closed while IBKR was answering
+        if (this.state !== SessionState.STARTING) {
+          return { started: false, reason: `Stopped while starting: ${this.state}` };
+        }
 
         if (!gateResult.passed) {
           this.state = SessionState.ERROR;
@@ -287,6 +298,18 @@ class SessionRunner {
     }
   }
 
+  /** The gate's probe: quotes for the first symbol, under the gate's own request id. */
+  _probe(requestMktData, cancelMktData) {
+    const first = this.config.symbols[0];
+    if (!requestMktData || !first) return {};
+    return {
+      request: (reqId) => requestMktData(reqId, {
+        conId: first.conId, symbol: first.symbol, secType: 'STK', exchange: 'SMART', currency: 'USD'
+      }),
+      cancel: cancelMktData
+    };
+  }
+
   /**
    * Stop the trading session.
    *
@@ -296,8 +319,9 @@ class SessionRunner {
    * @returns {Object} Stop result
    */
   stop({ cancelRealTimeBars, cancelMktData } = {}) {
-    // Phase 0.5.4: Allow stop from AWAITING_BARS state too
-    if (this.state !== SessionState.RUNNING && this.state !== SessionState.AWAITING_BARS) {
+    // Phase 0.5.4: Allow stop from AWAITING_BARS state too. Also while starting
+    // and after an error, or one failed start would block every later one.
+    if (![SessionState.RUNNING, SessionState.AWAITING_BARS, SessionState.STARTING, SessionState.ERROR].includes(this.state)) {
       return { stopped: false, reason: `Not running: ${this.state}` };
     }
 
@@ -391,6 +415,7 @@ class SessionRunner {
     }
 
     this.metrics.barsReceived++;
+    this.lastBarAt = clock.now();
 
     // Hookup H3.2: tripwires before the strategy, so an exit is in flight
     // before the pipeline evaluates this bar (switch: hookup.h3_tripwires).
@@ -591,6 +616,7 @@ class SessionRunner {
       isAwaitingBars: this.state === SessionState.AWAITING_BARS,
       startedAt: this.startedAt,
       stoppedAt: this.stoppedAt,
+      lastBarAt: this.lastBarAt,
       uptime: this.startedAt && this.state === SessionState.RUNNING
         ? clock.now() - this.startedAt
         : null,
