@@ -105,6 +105,49 @@ describe('H5.6 calendar: the 2026-12-24 half day', () => {
     assert.strictEqual(bell.getSession('SPY', NY(2026, 12, 24, 10, 0)).close, NY(2026, 12, 24, 13, 0));
   });
 
+  // SPY liquidHours from the paper Gateway on 2026-12-29: the overnight session is listed too
+  const WITH_OVERNIGHT = '20261229:0930-20261229:1600;20261230:0930-20261230:1600;20261231:0930-20261231:1600;' +
+    '20261231:2100-20270101:0000;20270103:2100-20270104:2000';
+
+  it('overnight hours never replace the regular session, and rows stored from them are removed', async () => {
+    clock.setTestTime(NY(2026, 12, 29, 17, 0));
+    db.run('UPDATE instruments SET trading_hours = ? WHERE con_id = ?', [JSON.stringify({ liquidHours: WITH_OVERNIGHT }), SPY]);
+    for (const [date, status, open, close] of [
+      ['2026-12-28', 'open', '21:00', '20:00'], ['2026-12-31', 'early_close', '21:00', '00:00'], ['2027-01-03', 'open', '21:00', '20:00']
+    ]) {
+      db.run(`INSERT INTO trading_calendar (date, exchange, status, open_time, close_time, source, fetched_at)
+              VALUES (?, 'NYSE', ?, ?, ?, 'ibkr', 0)`, [date, status, open, close]);
+    }
+
+    const r = await dataQuality.fetchCalendars();
+    assert.strictEqual(r.removed, 3);
+    assert.strictEqual(r.ibkr.stored, 3);
+    const row = date => db.queryOne("SELECT status, open_time, close_time FROM trading_calendar WHERE exchange = 'NYSE' AND date = ?", [date]);
+    assert.deepStrictEqual({ ...row('2026-12-31') }, { status: 'open', open_time: '09:30', close_time: '16:00' });
+    assert.ok(!row('2026-12-28'));
+    assert.ok(!row('2027-01-03'));
+    assert.strictEqual((await dataQuality.fetchCalendars()).removed, 0);
+
+    for (const day of [28, 29, 30, 31]) {
+      const s = bell.getSession('SPY', NY(2026, 12, day, 10, 0));
+      assert.deepStrictEqual([s.open, s.close, s.isHalfDay], [NY(2026, 12, day, 9, 30), NY(2026, 12, day, 16, 0), false], `12-${day}`);
+    }
+    assert.strictEqual(resolver.resolve('open+0m', { symbol: 'SPY', timestamp: NY(2026, 12, 31, 8, 0) }).resolved, NY(2026, 12, 31, 9, 30));
+    assert.strictEqual(bell.isHoliday('SPY', NY(2027, 1, 1, 10, 0)), true);
+    assert.strictEqual(bell.getSession('SPY', NY(2027, 1, 3, 12, 0)).open, null); // Sunday
+    assert.strictEqual(bell.getSession('SPY', NY(2027, 1, 4, 10, 0)).open, NY(2027, 1, 4, 9, 30));
+    for (const w of dataQuality.recentSessionWindows(NY(2026, 12, 29, 17, 0), 4)) assert.ok(w.start < w.end);
+  });
+
+  it('early closes and closed days count with overnight hours around them', () => {
+    const { parseTradingHours } = require('../../src/broker/ibkr-session-provider');
+    const p = parseTradingHours('20261224:0930-20261224:1300;20261224:2000-20261225:0350;20261225:CLOSED;20261225:2000-20261226:0350;' +
+      '20261228:0930-20261228:1200,20261228:1300-20261228:1600');
+    assert.deepStrictEqual(p['2026-12-24'], { openHour: 9, openMin: 30, closeHour: 13, closeMin: 0, halfDay: true });
+    assert.deepStrictEqual(p['2026-12-25'], { closed: true });
+    assert.deepStrictEqual(p['2026-12-28'], { openHour: 9, openMin: 30, closeHour: 16, closeMin: 0, halfDay: false });
+  });
+
   it('IBKR hours win over the static calendar; a difference is recorded', async () => {
     // IBKR (contract refresh) says 12-31 closes early; the static file says a regular day
     db.run('UPDATE instruments SET trading_hours = ? WHERE con_id = ?', [

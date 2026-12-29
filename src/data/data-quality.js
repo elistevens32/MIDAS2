@@ -1120,6 +1120,22 @@ function registerCalendarSources() {
   calendarFetcher.registerSource('ibkr', { fetch: async () => ibkrCalendarEntries() });
 }
 
+/**
+ * Until 2026-12-29 IBKR's overnight hours were stored as the day's session
+ * (such as 21:00-00:00). Dates IBKR no longer lists are never written again,
+ * so remove those rows; the static calendar or the default hours take over.
+ */
+function removeOvernightRows() {
+  const { changes } = db.run(
+    `DELETE FROM trading_calendar
+     WHERE exchange = ? AND source = 'ibkr' AND status != 'closed'
+       AND (open_time >= '16:00' OR close_time <= '09:30' OR close_time <= open_time)`,
+    [CALENDAR_EXCHANGE]
+  );
+  if (changes > 0) console.log(`[DataQuality] removed ${changes} calendar day(s) that held overnight hours`);
+  return changes;
+}
+
 /** Static vs IBKR for the same date: record where they disagree. */
 function recordCalendarDiscrepancies(staticEntries, ibkrEntries) {
   const calendarFetcher = require('../scheduler/calendar-fetcher');
@@ -1155,7 +1171,7 @@ async function fetchCalendars({ timestamp, reason = 'scheduled' } = {}) {
   const calendarFetcher = require('../scheduler/calendar-fetcher');
   registerCalendarSources();
 
-  const out = { ran: true, reason };
+  const out = { ran: true, reason, removed: removeOvernightRows() };
   out.static = await calendarFetcher.fetchCalendar('nyse_static');
 
   const ibkrEntries = ibkrCalendarEntries();
@@ -1184,7 +1200,8 @@ async function fetchCalendars({ timestamp, reason = 'scheduled' } = {}) {
     reason,
     static: { success: out.static.success, stored: out.static.stored },
     ibkr: { success: out.ibkr.success, stored: out.ibkr.stored, skipped: !!out.ibkr.skipped },
-    discrepancies: out.discrepancies
+    discrepancies: out.discrepancies,
+    removedOvernight: out.removed
   });
   return out;
 }

@@ -21,65 +21,70 @@ const db = require('../core/db');
 const clock = require('../core/clock');
 const instrumentSpec = require('./instrument-spec');
 
+// The regular US equity session, New York time
+const REGULAR_OPEN = '0930';
+const REGULAR_CLOSE = '1600';
+
 /**
  * Parse IBKR trading hours string.
  *
  * Two formats, both accepted:
  *   old:     "20241223:0930-1600;20241224:0930-1300;20241225:CLOSED"
  *   current: "20261223:0930-20261223:1600;20261224:0930-20261224:1300;20261225:CLOSED"
- * A day may have several ranges separated by "," (first open, last close).
+ * A day may have several ranges, separated by "," or as entries of their own
+ * (first open, last close).
+ *
+ * Only ranges within one date that overlap 09:30-16:00 count. liquidHours also
+ * lists the overnight session, under the date it starts on:
+ *   "20261231:0930-20261231:1600;20261231:2100-20270101:0000"
+ * A date with nothing but overnight hours gets no entry, so the market
+ * calendar or the default hours decide.
  *
  * @param {string} tradingHours - Trading hours string from IBKR
- * @returns {Object} Map of date -> { open, close, closed, halfDay }
+ * @returns {Object} Map of date -> { openHour, openMin, closeHour, closeMin, halfDay } or { closed }
  */
 function parseTradingHours(tradingHours) {
   if (!tradingHours || typeof tradingHours !== 'string') return {};
 
-  const result = {};
-  const entries = tradingHours.split(';');
+  const days = {}; // date -> { open, close } as "HHMM"
+  const closed = new Set();
 
-  // "0930" or "20261224:0930" -> "0930"
-  const timeOf = part => {
-    const t = part.includes(':') ? part.slice(part.indexOf(':') + 1) : part;
-    return /^\d{4}$/.test(t) ? t : null;
-  };
-
-  for (const entry of entries) {
-    const sep = entry.indexOf(':');
-    if (sep < 0) continue;
-    const dateStr = entry.slice(0, sep);
-    const timeRange = entry.slice(sep + 1);
-    if (!/^\d{8}$/.test(dateStr) || !timeRange) continue;
-
-    // Convert YYYYMMDD to YYYY-MM-DD
-    const dateKey = `${dateStr.slice(0, 4)}-${dateStr.slice(4, 6)}-${dateStr.slice(6, 8)}`;
-
-    if (timeRange === 'CLOSED') {
-      result[dateKey] = { closed: true };
+  for (const entry of tradingHours.split(';')) {
+    const m = /^(\d{8}):(.+)$/.exec(entry.trim());
+    if (!m) continue;
+    const date = m[1];
+    if (m[2] === 'CLOSED') {
+      closed.add(date);
       continue;
     }
 
-    const ranges = timeRange.split(',').map(r => r.split('-')).filter(r => r.length === 2);
-    if (ranges.length === 0) continue;
-    const openStr = timeOf(ranges[0][0]);
-    const closeStr = timeOf(ranges[ranges.length - 1][1]);
-    if (!openStr || !closeStr) continue;
+    for (const range of m[2].split(',')) {
+      const r = /^(?:(\d{8}):)?(\d{4})-(?:(\d{8}):)?(\d{4})$/.exec(range);
+      if (!r) continue;
+      const [, startDate = date, open, endDate = startDate, close] = r;
+      if (startDate !== endDate || open >= close) continue; // overnight
+      if (open >= REGULAR_CLOSE || close <= REGULAR_OPEN) continue; // outside the regular session
+      const day = days[startDate];
+      days[startDate] = day
+        ? { open: open < day.open ? open : day.open, close: close > day.close ? close : day.close }
+        : { open, close };
+    }
+  }
 
-    const openHour = parseInt(openStr.slice(0, 2), 10);
-    const openMin = parseInt(openStr.slice(2, 4), 10);
-    const closeHour = parseInt(closeStr.slice(0, 2), 10);
-    const closeMin = parseInt(closeStr.slice(2, 4), 10);
-
-    result[dateKey] = {
-      openHour,
-      openMin,
+  const keyOf = d => `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
+  const result = {};
+  for (const date of closed) result[keyOf(date)] = { closed: true };
+  for (const [date, { open, close }] of Object.entries(days)) {
+    const closeHour = Number(close.slice(0, 2));
+    result[keyOf(date)] = {
+      openHour: Number(open.slice(0, 2)),
+      openMin: Number(open.slice(2)),
       closeHour,
-      closeMin,
+      closeMin: Number(close.slice(2)),
       // Regular session closes at 16:00; an earlier close is a half day
       halfDay: closeHour < 16
     };
   }
-
   return result;
 }
 
