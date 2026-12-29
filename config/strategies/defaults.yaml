@@ -5,3 +5,8 @@
 # size orders yet; sizing comes with the first real strategy
 # (to-do-plans/MULTI_STRATEGY_PLAN.md, section 4.3).
 virtual_capital: 25000
+
+# Strategies whose positions are larger than that, by instance id. Measured on
+# $25,000, their returns and drawdowns in percent would look too large.
+virtual_capital_by_instance:
+  level-bounce-SPY: 100000   # up to 130 SPY shares, about $95,000

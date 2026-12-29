@@ -241,6 +241,16 @@ describe('report, page and email', () => {
     assert.strictEqual(email.sentAt('2026-12-22'), null, 'a test does not replace the real email');
   });
 
+  it('a strategy with larger positions is measured on its own capital', () => {
+    strategy('level-bounce-SPY', 'level-bounce');
+    const r = report.build('2026-12-23');
+    const capital = Object.fromEntries(r.strategies.map(s => [s.id, s.capitalCents]));
+    assert.strictEqual(capital['level-bounce-SPY'], 10000000);
+    assert.strictEqual(capital['orb-v1'], 2500000);
+    assert.strictEqual(r.total.capitalCents, 17500000, 'three at $25,000 and one at $100,000');
+    assert.strictEqual(r.total.all.returnPct, (r.total.all.netCents / 17500000) * 100);
+  });
+
   it('the scheduled task answers at once and sends nothing without settings', async () => {
     for (const k of Object.keys(ENV)) assert.strictEqual(process.env[k], undefined);
     assert.deepStrictEqual(await reporting.dailyReport({ timestamp: et(2026, 12, 23, 16, 35) }), { date: '2026-12-23' });

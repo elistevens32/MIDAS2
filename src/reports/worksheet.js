@@ -41,7 +41,7 @@ function summary(report) {
   ];
   const longer = (name, s) => [
     name, s.all.firstDay, s.all.days || null, s.all.trades, percent(s.all.winRate), usd(s.netCents.week), usd(s.netCents.month),
-    usd(s.netCents.quarter), usd(s.netCents.all), percent(s.all.returnPct / 100), usd(-s.all.maxDrawdownCents),
+    usd(s.netCents.quarter), usd(s.netCents.all), usd(s.capitalCents), percent(s.all.returnPct / 100), usd(-s.all.maxDrawdownCents),
     ratio(s.all.sharpe), ratio(s.all.calmar)
   ];
   const real = report.strategies.filter(s => !s.isTest);
@@ -56,13 +56,13 @@ function summary(report) {
     today('All strategies', report.total.today, real.reduce((n, s) => n + s.blocked.total, 0)),
     ...tests.map(s => today(named(s), s.today, s.blocked.total)),
     [],
-    header(['Since start', 'First trade closed', 'Trading days', 'Trades', 'Win rate', 'This week', 'This month', 'This quarter', 'Net P&L', 'Return', 'Max drawdown', 'Sharpe', 'Calmar']),
+    header(['Since start', 'First trade closed', 'Trading days', 'Trades', 'Win rate', 'This week', 'This month', 'This quarter', 'Net P&L', 'Virtual capital', 'Return', 'Max drawdown', 'Sharpe', 'Calmar']),
     ...real.map(s => longer(named(s), s)),
     longer('All strategies', report.total),
     ...tests.map(s => longer(named(s), s)),
     [],
     ...report.notes.map(n => [{ v: `Check: ${n}`, s: 'note' }]),
-    [{ v: `Paper trading. P&L is net of commissions, on closed trades. Returns use $${(report.capitalCents / 100).toLocaleString('en-US')} of virtual capital per strategy. Plumbing tests are not in the totals. Sharpe and Calmar appear after ${report.minDaysForRatios} trading days.`, s: 'note' }]
+    [{ v: `Paper trading. P&L is net of commissions, on closed trades. Returns use the virtual capital shown for each strategy. Plumbing tests are not in the totals. Sharpe and Calmar appear after ${report.minDaysForRatios} trading days.`, s: 'note' }]
   ];
 }
 
@@ -90,7 +90,7 @@ function dailyRows(days) {
 function build(report) {
   const { trades, days } = dailyReport.history(report);
   return xlsx.workbook([
-    { name: 'Summary', rows: summary(report), widths: [30, 18, 13, 9, 10, 12, 13, 13, 13, 13, 14, 15, 9] },
+    { name: 'Summary', rows: summary(report), widths: [30, 18, 13, 9, 10, 12, 13, 13, 13, 15, 14, 15, 9, 9] },
     { name: 'Trades today', rows: tradeRows(report.trades), widths: TRADE_WIDTHS, freezeRows: 1 },
     { name: 'All trades', rows: tradeRows(trades), widths: TRADE_WIDTHS, freezeRows: 1 },
     { name: 'Daily P&L', rows: dailyRows(days), widths: [12, 30, 8, 7, 7, 12, 13, 12, 16], freezeRows: 1 }
