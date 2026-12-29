@@ -125,10 +125,10 @@ tasks:
 
   - id: preopen_check
     name: preopen_check
-    description: Pre-open readiness check - verify connections, warm caches
+    description: Repair missing price bars before the open (blocks new entries in a symbol until done) and log readiness
     schedule: "open-15m"
     catch_up_policy: skip
-    enabled: false
+    enabled: true
 
   - id: session_open
     name: session_open

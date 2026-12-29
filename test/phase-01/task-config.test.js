@@ -45,6 +45,8 @@ function provider() {
 // escalation_check, gateway_restart_verify, healthcheck_ping.
 // daily_summary approved by Eli 2026-12-23 (Telegram Daily Summary topic).
 // daily_report: Eli asked for a daily report email, 2026-12-24.
+// end_of_day_flatten: Eli, 2026-12-29. preopen_check: on since 2026-12-29 for
+// unattended running (project coordinator's call, not yet confirmed by Eli).
 const EXPECTED_ON = [
   'backup_verify',
   'cold_restart_pending',
@@ -58,6 +60,7 @@ const EXPECTED_ON = [
   'gateway_restart_verify',
   'healthcheck_ping',
   'heartbeat',
+  'preopen_check',
   'session_close',
   'session_open'
 ];
