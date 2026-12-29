@@ -29,6 +29,8 @@ const db = require('../../core/db');
 const eventLog = require('../../core/event-log');
 const systemKv = require('../../core/system-kv');
 const subscriptionManager = require('../../data/subscription-manager');
+const barStore = require('../../data/bar-store');
+const { lookbackBars } = require('../../assay/strategy-context');
 const { wireMarketDataHandlers, isWired } = require('../../startup/wire-event-handlers');
 const sessionRunnerRegistry = require('../../trading/session-runner-registry');
 const pipelineFactory = require('../../startup/pipeline-factory');
@@ -38,6 +40,9 @@ const accountSummary = require('../../broker/account-summary');
 
 // Track which accounts have been initialized for subscriptions
 const initializedAccounts = new Set();
+
+// Accounts whose bar feed starts when IBKR connects
+const awaitingConnection = new Set();
 
 // Track if session runners have been created
 let sessionRunnersCreated = false;
@@ -72,6 +77,9 @@ async function sessionOpen(context) {
   // Get enabled accounts
   const accounts = db.query('SELECT id FROM accounts WHERE enabled = 1 AND id != ?', ['MIGRATION_PLACEHOLDER']);
 
+  // Keep every enabled strategy's look-back in memory
+  barStore.init({ maxLookbackBars: longestLookback() });
+
   let totalSubscriptions = 0;
 
   for (const account of accounts) {
@@ -81,37 +89,7 @@ async function sessionOpen(context) {
       // Initialize subscription infrastructure for this account if not already done
       await initializeAccountSubscriptions(accountId);
 
-      // Get watchlist for this account
-      const watchlist = db.query(`
-        SELECT symbol, con_id FROM watchlist
-        WHERE account_id = ? AND enabled = 1
-      `, [accountId]);
-
-      if (watchlist.length === 0) {
-        console.log(`[SESSION] No watchlist entries for account ${accountId}`);
-        continue;
-      }
-
-      // Subscribe to each symbol
-      for (const entry of watchlist) {
-        try {
-          const result = subscriptionManager.subscribe({
-            symbol: entry.symbol,
-            conId: entry.con_id,
-            instanceId: `session:${accountId}`,
-            lookbackDays: 5
-          });
-
-          if (result.isNew) {
-            console.log(`[SESSION] Subscribed to ${entry.symbol} (reqId=${result.requestId})`);
-            totalSubscriptions++;
-          } else {
-            console.log(`[SESSION] Already subscribed to ${entry.symbol}`);
-          }
-        } catch (err) {
-          console.error(`[SESSION] Failed to subscribe to ${entry.symbol}: ${err.message}`);
-        }
-      }
+      totalSubscriptions += subscribeWatchlist(accountId);
     } catch (err) {
       console.error(`[SESSION] Failed to initialize subscriptions for ${accountId}: ${err.message}`);
     }
@@ -183,6 +161,59 @@ async function sessionOpen(context) {
   }
 
   console.log(`[SESSION] Market open complete`);
+}
+
+/**
+ * Start (or restart) the 1-minute bar feed for an account's watchlist. When
+ * IBKR is not connected yet, do it again as soon as it is.
+ *
+ * @returns {number} new subscriptions
+ */
+function subscribeWatchlist(accountId) {
+  const watchlist = db.query('SELECT symbol, con_id FROM watchlist WHERE account_id = ? AND enabled = 1', [accountId]);
+  if (watchlist.length === 0) {
+    console.log(`[SESSION] No watchlist entries for account ${accountId}`);
+    return 0;
+  }
+
+  let added = 0;
+  for (const entry of watchlist) {
+    try {
+      const result = subscriptionManager.subscribe({
+        symbol: entry.symbol,
+        conId: entry.con_id,
+        instanceId: `session:${accountId}`,
+        lookbackDays: 5
+      });
+      console.log(`[SESSION] ${result.isNew ? 'Subscribed' : 'Already subscribed'} to ${entry.symbol} (reqId=${result.requestId}, ${result.state})`);
+      if (result.isNew) added++;
+    } catch (err) {
+      console.error(`[SESSION] Failed to subscribe to ${entry.symbol}: ${err.message}`);
+    }
+  }
+
+  if (!awaitingConnection.has(accountId)) {
+    try {
+      const adapter = require('../../broker/adapter-registry').getAdapter(accountId);
+      if (adapter.supervisor && !adapter.isConnected()) {
+        awaitingConnection.add(accountId);
+        adapter.supervisor.once('ready', () => {
+          awaitingConnection.delete(accountId);
+          subscribeWatchlist(accountId);
+        });
+      }
+    } catch (err) {
+      console.warn(`[SESSION] ${accountId}: no adapter to wait for (${err.message})`);
+    }
+  }
+  return added;
+}
+
+/** The longest params.lookbackBars of the enabled instances (default 500). */
+function longestLookback() {
+  return db.query('SELECT params FROM strategy_instances WHERE enabled = 1').reduce((max, row) => {
+    try { return Math.max(max, lookbackBars(JSON.parse(row.params || '{}'))); } catch (err) { return max; }
+  }, lookbackBars());
 }
 
 /**
@@ -292,47 +323,23 @@ async function initializeAccountSubscriptions(accountId) {
     wireMarketDataHandlers(accountId);
   }
 
-  // Try to initialize subscription-manager with API callbacks
-  // This requires an active IBKR connection via adapter-registry
-  try {
-    const adapterRegistry = require('../../broker/adapter-registry');
-
-    // Check if adapter registry is initialized
-    if (!adapterRegistry.hasAdapter(accountId)) {
-      // Try to get/create the adapter
-      const adapter = adapterRegistry.getAdapter(accountId);
-      const api = adapter.getApi();
-
-      if (api) {
-        // Initialize subscription-manager with IBKR API callbacks
-        subscriptionManager.init({
-          requestHistoricalData: (params) => {
-            api.reqHistoricalData(
-              params.reqId,
-              params.contract,
-              params.endDateTime,
-              params.durationStr,
-              params.barSizeSetting,
-              params.whatToShow,
-              params.useRTH,
-              params.formatDate,
-              params.keepUpToDate
-            );
-          },
-          cancelHistoricalData: (reqId) => {
-            api.cancelHistoricalData(reqId);
-          }
-        });
-
-        console.log(`[SESSION] Subscription-manager initialized with API for ${accountId}`);
-      } else {
-        console.warn(`[SESSION] No API available for ${accountId} - subscriptions will be queued`);
-      }
-    }
-  } catch (err) {
-    // Adapter may not be available yet (e.g., connection not established)
-    console.warn(`[SESSION] Could not initialize API callbacks for ${accountId}: ${err.message}`);
-  }
+  // Subscription-manager talks to IBKR through this account's adapter. The API
+  // object is looked up on every call: a reconnect replaces it. (This used to
+  // run only when no adapter existed yet; startup always creates one first, so
+  // the 1-minute bar feed never started.)
+  const adapterRegistry = require('../../broker/adapter-registry');
+  const requireApi = () => {
+    const api = adapterRegistry.getAdapter(accountId).getApi();
+    if (!api) throw new Error(`No IBKR API for ${accountId}`);
+    return api;
+  };
+  subscriptionManager.init({
+    requestHistoricalData: (p) => requireApi().reqHistoricalData(
+      p.reqId, p.contract, p.endDateTime, p.durationStr, p.barSizeSetting,
+      p.whatToShow, p.useRTH, p.formatDate, p.keepUpToDate
+    ),
+    cancelHistoricalData: (reqId) => requireApi().cancelHistoricalData(reqId)
+  });
 
   initializedAccounts.add(accountId);
 }

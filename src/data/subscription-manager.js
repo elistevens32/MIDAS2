@@ -125,6 +125,14 @@ function subscribe({ symbol, conId, instanceId, lookbackDays }) {
       existing.refCount++;
     }
 
+    // Never started (no connection at the time) or died on an error: start it
+    // again, so one bad session does not leave the symbol without bars forever.
+    if (config.requestHistoricalData &&
+        (existing.state === SUBSCRIPTION_STATE.PENDING || existing.state === SUBSCRIPTION_STATE.ERROR)) {
+      existing.requestId = nextRequestId++;
+      startSubscription(existing, lookbackDays || config.defaultLookbackDays);
+    }
+
     return {
       subscribed: true,
       isNew: false,
@@ -305,7 +313,7 @@ function handleBar({ reqId, bar }) {
     high: Math.round(bar.high * 100),
     low: Math.round(bar.low * 100),
     close: Math.round(bar.close * 100),
-    volume: bar.volume,
+    volume: bar.volume > 0 ? bar.volume : 0, // IBKR sends -1 (or nothing) for a minute without trades
     vwap: bar.wap ? Math.round(bar.wap * 100) : null,
     barCount: bar.count || null,
     source: subscription.state === SUBSCRIPTION_STATE.BACKFILLING ? 'backfill' : 'live'
